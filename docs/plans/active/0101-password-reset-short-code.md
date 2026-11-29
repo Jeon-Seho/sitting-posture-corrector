@@ -133,9 +133,9 @@
    이 API는 V2.8 DB에서 시작하지 않으므로 운영은 **020 적용 → 배포** 순서를 지킨다.
 8. 운영: 설정값 추가 없음.
 
-### 3. FE 담당 (PR #148이 develop에 들어간 뒤 그 위에서)
+### 3. FE 담당 (2026-11-29 PR #148에 합침)
 
-1. 브랜치: `feature/frontend-password-reset-code`.
+1. 브랜치: `feature/frontend-desktop-app-link`(PR #148). 처음에는 `feature/frontend-password-reset-code`로 따로 만들었다가 한 PR로 합쳤다(아래 결정 기록).
 2. `mailApi.ts`: `validate`·`reset`이 `{token}` 또는 `{email, code}`를 받게 한다(본문 그대로 보냄). 410 문구를
    「코드가 맞지 않거나 만료됐어요. 5번 틀리면 새 메일을 받아야 해요.」로(링크는 지금 문구 유지).
 3. `MailAccessPage.tsx` 재설정 「코드」 단계:
@@ -154,7 +154,7 @@
 - [x] 현재 구현 확인(`PasswordResetService`·`Repository`·`Mailer`, 가입 인증의 시도 세기)
 - [ ] DB: 020·V2.9·ERD
 - [ ] BE: 코드 발급·메일·API·시험·계약
-- [x] FE: 화면·시험·문서 — `feature/frontend-password-reset-code`(PR #148 위). **BE 배포 전에는 병합·배포하지 않는다**(코드 입력이 400이 됨)
+- [x] FE: 화면·시험·문서 — **PR #148에 합침**(`feature/frontend-desktop-app-link`). **BE 운영 배포 전에는 PR #148을 병합하지 않는다**(develop 병합 = Vercel 배포, 코드 입력이 400이 됨)
 - [ ] ADR 0050에 결정 추가(BE PR에서)
 - [ ] 운영: 020 적용 → BE 배포 → FE(Vercel) 배포 → 실제 메일로 확인
 - [ ] 결과 기록 뒤 `completed/`로
@@ -183,3 +183,5 @@
   틀린 코드의 410은 「코드가 맞지 않거나 만료됐어요. 5번 틀리면 새 메일을 받아야 해요.」, 링크는 이전 문구. 개발자 도구 합성 코드 `K7M-4QX`, 5번 틀리면 맞는 코드도 거절.
   확인: vitest 전체 1061개 중 1060 통과(실패 1개 `recordTimezone`은 이 변경 전에도 실패 — 이 PC에서 날짜가 「오전」 대신 「AM」으로 나옴), `tsc -b`·`vite build`·eslint 통과, 개발 서버에서 소문자 입력이 대문자로 보이고 이메일 없이 확인하면 안내가 뜨는 것을 봤다.
   남은 것: 실제 서버와 맞춰 보기는 BE 배포 뒤.
+- **2026-11-29 FE를 PR #148에 합침(FE 결정).** 따로 두면 #148(앱 링크·문구)은 먼저 나갈 수 있었지만, 같은 화면(`MailAccessPage`)을 두 번 리뷰·배포하지 않으려고 한 PR로 묶었다.
+  대가: **PR #148 병합(= Vercel 배포)은 020 적용과 BE 운영 배포 뒤**로 미뤄진다. 그 전에 병합하면 코드 입력이 400이 된다(링크·앱 넘기기는 정상).
