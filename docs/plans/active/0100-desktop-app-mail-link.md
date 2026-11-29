@@ -169,7 +169,7 @@
 - 메일 문구(같은 가짜 API, 브라우저): 실제 가입 흐름(약관 → 계정 정보 → 이메일 인증)에서 「인증 코드 받기」 → 503 `MAIL_UNAVAILABLE`(서버와 같은 본문 `{error, code, message}`)
   → 「메일을 보내지 못했어요. 1분 뒤 다시 요청해 주세요.」 + 버튼 「59초 후 다시 요청」. 통과.
 - 실제 등록(이 PC, 2026-11-29): 설치판(`release/win-unpacked/PoseGood.exe`)을 점검 모드 없이 한 번 실행 → `HKCU\Software\Classes\posegood\shell\open\command` =
-  `"…elease\win-unpacked\PoseGood.exe" "%1"`. `start posegood://password-reset?token=…` → Windows가 앱을 `posegood://password-reset/?token=…`(끝 `/` 붙음, 검사가 받음) 인자로 실행. 통과.
+  `"…\release\win-unpacked\PoseGood.exe" "%1"`. `start posegood://password-reset?token=…` → Windows가 앱을 `posegood://password-reset/?token=…`(끝 `/` 붙음, 검사가 받음) 인자로 실행. 통과.
   등록은 사람 확인(브라우저 「열기」)을 위해 남겨 두었다. 지우려면 `reg delete HKCU\Software\Classes\posegood /f`.
 
 계획했지만 아직 안 한 검증: 위 「내일 확인할 것」 3 가운데 실제 등록(HKCU)·브라우저 「열기」 묻기·portable EXE·연결 실패 뒤 인터넷 재연결로 이어 열기·꺼진 설치판을 링크로 시작.
