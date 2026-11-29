@@ -13,7 +13,7 @@
 
 - [이메일 인증·비밀번호 찾기 쉽게 읽는 인수인계](design/email-account-handoff.md)(2026-11-16, [계획 0089](plans/completed/0089-email-recovery-social-link.md)): 가입 코드 인증·찾기/재설정·Discord 충돌 연결 승인 FE/BE 구현, 기본 꺼짐. SMTP·Discord 운영 설정과 실제 발송 검증은 후속이다.
 - [Discord 로그인·비밀번호 재설정 인계](design/social-login-password-reset-handoff.md)(2026-11-11, [계획 0088](plans/active/0088-discord-login-and-password-reset.md)): BE·FE 구현(기본 꺼짐), DB 표 제안 V2.7과 DevOps 환경변수. 쉬운 설명: [소셜 로그인 쉽게 이해하기](design/social-login-eli5.md).
-- [같은 이메일 계정 연결과 가입 이메일 인증](plans/active/0096-account-email-link-and-verification.md)(계획 0096, 11/17, DB 반영·운영 적용 전, BE·FE 구현 전): 같은 이메일이면 Discord·이메일 계정을 하나로 묶고, 가입에 이메일 인증을 넣는다. 운영 V2.7에서 migration 018·019(V2.8)로 `password_hash`를 `local_credential`로 옮기고 `email_verification_token`을 더한다.
+- [같은 이메일 계정 연결과 가입 이메일 인증](plans/active/0096-account-email-link-and-verification.md)(계획 0096, 11/17, DB 반영·운영 적용 전, BE 1단계(비밀번호를 `local_credential`로)·2단계(가입 인증 대기를 DB로, 6자리 코드 유지 — 019 고침)는 PR #144, FE는 바꿀 것 없음): 같은 이메일의 Discord·이메일 계정은 기존 계정 확인과 승인 뒤 연결하고(#127), 가입 이메일 인증(6자리 코드)의 대기를 DB 표로 옮긴다. 운영 V2.7에서 migration 018·019(V2.8)로 `password_hash`를 `local_credential`로 옮기고 `email_verification_token`을 더한다.
 - [Kafka·처리 서비스 이름에서 버전 빼기](plans/active/0097-kafka-processing-remove-versions.md)(계획 0097, 11/18, 코드·문서 끝, 서버 전환 전): 토픽 `posture.*.v1` → `posture.*`, 그룹 `judge-v1` → `judge` 등, 처리 서비스 `/api/realtime/features`·`/judge/*`, Kafka 계약 파일 이름. 운영 kafka 모드를 켜기 전에 서버를 함께 바꾼다([infra](../infra/README.md)).
 
 - [프레임 RF 서비스 추론](plans/active/0098-frame-rf-service-inference.md)(계획 0098, 11/19): `POST /infer` 키포인트 계약과 RF 점수. local BE의 키포인트 요청 전환과 함께 병합·배포한다.
@@ -83,8 +83,8 @@
 | 어떻게 작업·실행하는가? | [AGENTS](../AGENTS.md), [개발 흐름](development.md), [프론트](../frontend/README.md), [백엔드](../backend/README.md) |
 | 브랜치·커밋 이름은? | [Git 명명 규칙](../CONTRIBUTING.md) |
 | 무엇을 검증하는가? | [품질 기준](quality.md) |
-| 데이터와 API의 경계는? | [계약](../contracts/README.md), [DB](../database/README.md), [아키텍처 v5.4 스택별 역할](design/architecture_v5.4_stack_roles.md), [Kafka 명세](design/kafka-spec.md)(처리 서비스 층 토픽·메시지·DLQ), [처리 서비스 HTTP API](design/processing-api-spec.md)(운영·확인용) |
-| 어떻게 배포·복원하는가? | [infra](../infra/README.md), 빅데이터 플랫폼(서버 PC)은 같은 문서의 "빅데이터 플랫폼" 절과 [아키텍처 v5.4 스택별 역할](design/architecture_v5.4_stack_roles.md) |
+| 데이터와 API의 경계는? | [계약](../contracts/README.md), [DB](../database/README.md), [아키텍처 v5.5 스택별 역할](design/architecture_v5.5_stack_roles.md), [Kafka 명세](design/kafka-spec.md)(처리 서비스 층 토픽·메시지·DLQ), [처리 서비스 HTTP API](design/processing-api-spec.md)(운영·확인용) |
+| 어떻게 배포·복원하는가? | [infra](../infra/README.md), 빅데이터 플랫폼(서버 PC)은 같은 문서의 "빅데이터 플랫폼" 절과 [아키텍처 v5.5 스택별 역할](design/architecture_v5.5_stack_roles.md) |
 | 연구 분할·학습은? | [프로토콜](research/protocol.md), [자료 준비](research/dataset-preparation.md), [개인 실험](research/personal-pilot-training.md), [프레임별 RF 파일럿](../model/analysis/frame_pilot/README.md), [웹캠 모델·규칙 비교](../model/analysis/live_comparison/README.md) |
 | 수집은? | [Lite 수집 v2](research/guided-collection-v2.md), [파일럿 CSV](research/pilot-csv.md), [수집 결정](decisions/0007-lite-pose-tracker.md) |
 | 시간·특징 정책은? | [ADR 0020](decisions/0020-single-api-decision-engine.md) 2절 시간 정책·3절 특징과 점수 |
