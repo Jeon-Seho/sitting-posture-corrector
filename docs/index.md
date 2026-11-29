@@ -15,7 +15,7 @@
 - [이메일 인증·비밀번호 찾기 쉽게 읽는 인수인계](design/email-account-handoff.md)(2026-11-16, [계획 0089](plans/completed/0089-email-recovery-social-link.md)): 가입 코드 인증·찾기/재설정·Discord 충돌 연결 승인 FE/BE 구현, 기본 꺼짐. SMTP·Discord 운영 설정과 실제 발송 검증은 후속이다.
 - [Discord 로그인·비밀번호 재설정 인계](design/social-login-password-reset-handoff.md)(2026-11-11, [계획 0088](plans/active/0088-discord-login-and-password-reset.md)): BE·FE 구현(기본 꺼짐), DB 표 제안 V2.7과 DevOps 환경변수. 쉬운 설명: [소셜 로그인 쉽게 이해하기](design/social-login-eli5.md).
 - [같은 이메일 계정 연결과 가입 이메일 인증](plans/active/0096-account-email-link-and-verification.md)(계획 0096, 11/17, DB 반영·운영 적용 전, BE 1단계(비밀번호를 `local_credential`로)·2단계(가입 인증 대기를 DB로, 6자리 코드 유지 — 019 고침)는 PR #144, FE는 바꿀 것 없음): 같은 이메일의 Discord·이메일 계정은 기존 계정 확인과 승인 뒤 연결하고(#127), 가입 이메일 인증(6자리 코드)의 대기를 DB 표로 옮긴다. 운영 V2.7에서 migration 018·019(V2.8)로 `password_hash`를 `local_credential`로 옮기고 `email_verification_token`을 더한다.
-- [비밀번호 재설정 메일에 6자리 코드](plans/active/0101-password-reset-short-code.md)(계획 0101, 11/29 방향 확정, 구현 전): 메일의 긴 「인증 코드」(43자 토큰)를 대문자+숫자 6자리(`0 O 1 I L` 제외, 5번 제한)로 바꾸고 링크는 유지. DB(020·V2.9) → BE → FE 순서, 파트별 할 일은 계획의 「누가 무엇을」.
+- [비밀번호 재설정 메일에 6자리 코드](plans/active/0101-password-reset-short-code.md)(계획 0101, 11/29 방향 확정, FE 구현 끝 — PR #148, DB·BE 전): 메일의 긴 「인증 코드」(43자 토큰)를 대문자+숫자 6자리(`0 O 1 I L` 제외, 5번 제한)로 바꾸고 링크는 유지. DB(020·V2.9) → BE → FE 순서, 파트별 할 일은 계획의 「누가 무엇을」. PR #148은 BE 운영 배포 뒤 병합.
 - [Kafka·처리 서비스 이름에서 버전 빼기](plans/active/0097-kafka-processing-remove-versions.md)(계획 0097, 11/18, 코드·문서 끝, 서버 전환 전): 토픽 `posture.*.v1` → `posture.*`, 그룹 `judge-v1` → `judge` 등, 처리 서비스 `/api/realtime/features`·`/judge/*`, Kafka 계약 파일 이름. 운영 kafka 모드를 켜기 전에 서버를 함께 바꾼다([infra](../infra/README.md)).
 
 웹캠 단일 앱, MySQL 이메일·비밀번호 계정, DB V2.6 저장과 API 안의 판정 엔진([ADR 0020](decisions/0020-single-api-decision-engine.md)), Compose·배포 자동화 설정의 코드가 있다.
@@ -25,7 +25,7 @@
 실제 참여자에 대한 모델 정확도·연구 효과·운영 배포 완료는 이 상태 설명에 포함되지 않는다.
 
 - 팀 서비스 요구사항: 기능·역할·수용 기준·협의 항목은 저장소 밖 팀 구글 시트(디스코드 공유)에서 관리한다. [문서 이동 안내](removed-docs.md#3-feklaod-tech-이-pr-작성자가-만든-문서-9개)는 이동 기록이며 요구사항 원문은 아니다. 실제 시트 주소는 저장소에 미기재다.
-- [데스크톱 앱에서 재설정 링크 이어 받기](plans/active/0100-desktop-app-mail-link.md)(0100, FE, 11/29): 브라우저 재설정 화면의 「PoseGood 앱에서 열기」 → `posegood://password-reset?token=` → 앱이 같은 재설정 화면을 연다. 재설정은 링크 유지(6자리 코드로 바꾸지 않음). 코드·단위 시험 끝, 설치판 실기 확인 전.
+- [데스크톱 앱에서 재설정 링크 이어 받기](plans/active/0100-desktop-app-mail-link.md)(0100, FE, 11/29): 브라우저 재설정 화면의 「PoseGood 앱에서 열기」 → `posegood://password-reset?token=` → 앱이 같은 재설정 화면을 연다. 링크는 유지하고 앱 사용자는 6자리 코드(계획 0101)로도 입력. 코드·단위 시험·설치판 점검 끝, 실제 메일 확인 전. PR #148(0100·0101·0102 함께).
 - [kafka 모드에서 끝낸 측정이 「측정 중」으로 남는 문제](plans/active/0098-kafka-measurement-release.md)(0098, BE, 11/19, D-98): 같은 계정의 새 측정이 409로 막히던 것을 고침. 단위 시험 완료, 서버 kafka 모드 통신 시험 전.
 - [실시간 판정 Kafka 전환](plans/active/0031-realtime-kafka-transition.md)(0031, 아키텍처 v5.2): API 안 판정을 Kafka 경로로 옮기는 단계·담당·차이 목록. 지운 계획 0022를 대신한다.
 - [Spark 배치 J2 → J3 → J1](plans/active/0085-spark-batch-jobs.md)(0085, DevOps/BE, 11/01): 일별 통계 `daily_stat`(J2, 매일 00:10)·탈퇴 최종 삭제(J3, 04:00)·HDFS 적재(J1, 매시간). 실행·cron은 [bigdata/README.md](../bigdata/README.md).
