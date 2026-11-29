@@ -98,6 +98,26 @@ describe('account email screens', () => {
     expect(api.validate).toHaveBeenCalledWith({ token: 'Ab3_-xYz0123456789abcdefghijklmnopqrstuvwxy' }, expect.any(AbortSignal))
   })
 
+  it('explains short, too long and reused passwords without showing the byte limit', async () => {
+    const alert = () => renderer.root.findByProps({ role: 'alert' }).children.join('')
+    window.location.hash = '#password-reset?token=synthetic-secret'
+    await act(async () => { renderer = create(<MailAccessPage api={api} onBack={vi.fn()} />) })
+    expect(JSON.stringify(renderer.toJSON())).not.toContain('바이트')
+    type('new-password', 'short'); type('password-again', 'short')
+    await submit()
+    expect(alert()).toBe('새 비밀번호는 12자 이상으로 입력해 주세요.')
+    type('new-password', '가'.repeat(25)); type('password-again', '가'.repeat(25))
+    await submit()
+    expect(alert()).toBe('새 비밀번호가 너무 길어요. 조금 줄여 주세요.')
+    expect(api.reset).not.toHaveBeenCalled()
+    // 기존 비밀번호와 같은지는 서버만 안다(PASSWORD_REUSED). 화면은 그 자리에서 다시 입력하게 한다.
+    api.reset.mockRejectedValueOnce(new MailApiError('PASSWORD_REUSED', '기존 비밀번호와 다른 새 비밀번호를 입력해 주세요.'))
+    type('new-password', 'synthetic-old-password'); type('password-again', 'synthetic-old-password')
+    await submit()
+    expect(alert()).toBe('기존 비밀번호와 다른 새 비밀번호를 입력해 주세요.')
+    expect(renderer.root.findAllByProps({ name: 'new-password' }).length).toBeGreaterThan(0)
+  })
+
   it('sends a signup code and only continues registration after confirmation', async () => {
     const onVerified = vi.fn()
     await act(async () => { renderer = create(<MailAccessPage purpose="verify" initialEmail="synthetic@example.test" api={api} onVerified={onVerified} onBack={vi.fn()} />) })

@@ -61,7 +61,9 @@ export function MailAccessPage({ purpose: initialPurpose = 'reset', initialEmail
       if ('code' in typed && !typed.email) { setError('비밀번호 찾기 메일을 받은 이메일을 입력해 주세요.'); return }
     }
     if (stage === 'password') {
-      if (!newPasswordValid(password)) { setError('새 비밀번호는 12자 이상, UTF-8 기준 72바이트 이하로 입력해 주세요.'); return }
+      // 서버 한도(UTF-8 72바이트)는 화면에 숫자로 보이지 않는다. 넘으면 줄여 달라고만 한다(영문 72자, 한글 24자쯤).
+      if (password.length < 12) { setError('새 비밀번호는 12자 이상으로 입력해 주세요.'); return }
+      if (!newPasswordValid(password)) { setError('새 비밀번호가 너무 길어요. 조금 줄여 주세요.'); return }
       if (password !== again) { setError('새 비밀번호가 서로 달라요.'); return }
     }
     const controller = new AbortController(); pending.current = controller; setBusy(true)
@@ -119,7 +121,7 @@ export function MailAccessPage({ purpose: initialPurpose = 'reset', initialEmail
     {stage === 'code' && purpose === 'reset' && <label className="field">메일의 6자리 코드<ValidatedInput className="input input-code" name="mail-token" validationLabel="6자리 코드" required maxLength={128} inputMode="text" autoCapitalize="characters" autoComplete="one-time-code" spellCheck={false} placeholder="예: K7M-4QX" value={token} disabled={busy} onChange={e => setToken(e.target.value)} /></label>}
     {stage === 'password' && <>
       <label className="field">새 비밀번호<ValidatedInput className="input" name="new-password" validationLabel="새 비밀번호" type="password" required minLength={12} maxLength={72} autoComplete="new-password" value={password} disabled={busy} onChange={e => setPassword(e.target.value)} /></label>
-      <p className="fine">12자 이상, UTF-8 기준 72바이트 이하로 입력해 주세요.</p>
+      <p className="fine">12자 이상, 기존 비밀번호와 다르게 입력해 주세요.</p>
       <label className="field">새 비밀번호 확인<ValidatedInput className="input" name="password-again" validationLabel="비밀번호 확인" type="password" required minLength={12} maxLength={72} autoComplete="new-password" value={again} disabled={busy} onChange={e => setAgain(e.target.value)} /></label>
     </>}
   </LoginPage>
