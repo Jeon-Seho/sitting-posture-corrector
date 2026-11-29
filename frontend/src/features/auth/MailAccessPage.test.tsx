@@ -19,7 +19,7 @@ describe('account email screens', () => {
   it('checks an email link before showing passwords and rejects mismatched confirmation', async () => {
     window.location.hash = '#password-reset?token=synthetic-secret'
     await act(async () => { renderer = create(<MailAccessPage api={api} onBack={vi.fn()} />) })
-    expect(api.validate).toHaveBeenCalledWith('synthetic-secret', expect.any(AbortSignal))
+    expect(api.validate).toHaveBeenCalledWith({ token: 'synthetic-secret' }, expect.any(AbortSignal))
     expect(window.history.replaceState).toHaveBeenCalledWith(null, '', '/')
     expect(renderer.root.findByType(LoginPage).props.title).toBe('비밀번호 재설정')
     type('new-password', 'synthetic-new-password')
@@ -28,7 +28,7 @@ describe('account email screens', () => {
     expect(api.reset).not.toHaveBeenCalled()
     type('password-again', 'synthetic-new-password')
     await submit()
-    expect(api.reset).toHaveBeenCalledWith('synthetic-secret', 'synthetic-new-password', expect.any(AbortSignal))
+    expect(api.reset).toHaveBeenCalledWith({ token: 'synthetic-secret' }, 'synthetic-new-password', expect.any(AbortSignal))
     expect(renderer.root.findAllByType('input')).toHaveLength(0)
   })
 
@@ -59,6 +59,43 @@ describe('account email screens', () => {
     api.validate.mockRejectedValueOnce(new MailApiError('INVALID_TOKEN', '만료된 링크예요.'))
     await act(async () => { renderer = create(<MailAccessPage api={api} onBack={vi.fn()} offerDesktopApp={() => true} />) })
     expect(appLinks()).toHaveLength(0)
+  })
+
+  it('accepts the 6-character mail code with the email, however it is typed', async () => {
+    const button = (text: string) => renderer.root.findAllByType('button').find(b => b.children.join('') === text)!
+    await act(async () => { renderer = create(<MailAccessPage api={api} onBack={vi.fn()} />) })
+    act(() => button('이미 받은 6자리 코드 입력').props.onClick())
+    // 이메일을 모르고 왔으니 코드 칸 위에 이메일 칸이 함께 보인다.
+    expect(renderer.root.findAll(node => node.type === 'input' && node.props.name === 'email')).toHaveLength(1)
+    type('mail-token', 'k7m-4qx')
+    await submit()
+    expect(api.validate).not.toHaveBeenCalled()
+    expect(renderer.root.findByProps({ role: 'alert' }).children.join('')).toContain('이메일을 입력')
+    type('email', ' Synthetic@Example.TEST ')
+    type('mail-token', 'k7m - 4qx')
+    await submit()
+    expect(api.validate).toHaveBeenCalledWith({ email: 'synthetic@example.test', code: 'K7M4QX' }, expect.any(AbortSignal))
+    type('new-password', 'synthetic-new-password')
+    type('password-again', 'synthetic-new-password')
+    await submit()
+    expect(api.reset).toHaveBeenCalledWith({ email: 'synthetic@example.test', code: 'K7M4QX' }, 'synthetic-new-password', expect.any(AbortSignal))
+  })
+
+  it('uses the requested email, keeps old long codes working and does not spend a try on a malformed code', async () => {
+    await act(async () => { renderer = create(<MailAccessPage initialEmail="synthetic@example.test" api={api} onBack={vi.fn()} />) })
+    await submit()
+    expect(renderer.root.findByProps({ role: 'status' }).children.join('')).toContain('6자리 코드')
+    expect(renderer.root.findAll(node => node.type === 'input' && node.props.name === 'email')).toHaveLength(0)
+    for (const bad of ['K7M4Q', 'K7M4QO', '12345678']) {
+      type('mail-token', bad)
+      await submit()
+      expect(renderer.root.findByProps({ role: 'alert' }).children.join('')).toBe('메일의 6자리 코드를 입력해 주세요.')
+    }
+    expect(api.validate).not.toHaveBeenCalled()
+    // 바뀌기 전 메일의 긴 코드는 대소문자를 그대로 링크 토큰으로 보낸다.
+    type('mail-token', ' Ab3_-xYz0123456789abcdefghijklmnopqrstuvwxy ')
+    await submit()
+    expect(api.validate).toHaveBeenCalledWith({ token: 'Ab3_-xYz0123456789abcdefghijklmnopqrstuvwxy' }, expect.any(AbortSignal))
   })
 
   it('sends a signup code and only continues registration after confirmation', async () => {

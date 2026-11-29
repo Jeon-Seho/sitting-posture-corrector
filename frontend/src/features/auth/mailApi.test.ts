@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createMailApi, mailRoute, newPasswordValid } from './mailApi'
+import { RESET_CODE_ALPHABET, createMailApi, mailRoute, newPasswordValid, normalizeResetCode, resetProof } from './mailApi'
 
 describe('future mail API connection', () => {
   it('does not make a request or claim success before backend activation', async () => {
@@ -22,7 +22,7 @@ describe('future mail API connection', () => {
   })
   it('reports an unavailable server once', async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(null, { status: 503 }))
-    await expect(createMailApi({ enabled: true, fetcher }).reset('token', 'new-password')).rejects.toMatchObject({ code: 'UNAVAILABLE' })
+    await expect(createMailApi({ enabled: true, fetcher }).reset({ token: 'token' }, 'new-password')).rejects.toMatchObject({ code: 'UNAVAILABLE' })
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
   it('tells a failed send apart from a slow or stopped server', async () => {
@@ -44,7 +44,7 @@ describe('future mail API connection', () => {
   })
   it('sends the proposed reset body without placing the bearer token in a URL', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(new Response(null, { status: 204 }))
-    await createMailApi({ enabled: true, fetcher }).reset('synthetic-secret', 'new-password')
+    await createMailApi({ enabled: true, fetcher }).reset({ token: 'synthetic-secret' }, 'new-password')
     expect(fetcher.mock.calls[0][0]).not.toContain('synthetic-secret')
     expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ token: 'synthetic-secret', new_password: 'new-password' })
   })
@@ -53,9 +53,28 @@ describe('future mail API connection', () => {
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'PASSWORD_REUSED' }), { status: 400 }))
     const api = createMailApi({ enabled: true, fetcher })
-    await api.validate('synthetic-token')
+    await api.validate({ token: 'synthetic-token' })
     expect(fetcher.mock.calls[0][0]).toBe('/api/auth/password-reset/validate')
-    await expect(api.reset('synthetic-token', 'synthetic-old-password')).rejects.toMatchObject({ code: 'PASSWORD_REUSED' })
+    await expect(api.reset({ token: 'synthetic-token' }, 'synthetic-old-password')).rejects.toMatchObject({ code: 'PASSWORD_REUSED' })
+  })
+  it('sends a typed reset code as {email, code} and explains the 5-try limit when it is wrong', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'RESET_TOKEN_INVALID' }), { status: 410 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'RESET_TOKEN_INVALID' }), { status: 410 }))
+    const api = createMailApi({ enabled: true, fetcher })
+    await api.reset({ email: 'a@example.com', code: 'K7M4QX' }, 'new-password')
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ email: 'a@example.com', code: 'K7M4QX', new_password: 'new-password' })
+    await expect(api.validate({ email: 'a@example.com', code: 'K7M4QX' })).rejects.toMatchObject({ message: expect.stringContaining('5번 틀리면') })
+    await expect(api.validate({ token: 'synthetic-token' })).rejects.toMatchObject({ message: expect.stringContaining('링크가 만료') })
+  })
+  it('turns typed input into the reset body the server expects', () => {
+    expect(normalizeResetCode(' k7m-4qx ')).toBe('K7M4QX')
+    expect(resetProof(' A@Example.com ', 'k7m 4qx')).toEqual({ email: 'a@example.com', code: 'K7M4QX' })
+    expect(resetProof('a@example.com', 'Ab3_-xYz0123456789')).toEqual({ token: 'Ab3_-xYz0123456789' })
+    // 서버가 만들지 않는 글자(0 O 1 I L)나 길이가 다른 값은 보내지 않는다.
+    for (const bad of ['K7M4Q', 'K7M4QO', 'K7M4Q1', 'K7M4QL', '', 'x'.repeat(129)]) expect(resetProof('a@example.com', bad)).toBeNull()
+    expect([...RESET_CODE_ALPHABET].some(c => '0O1IL'.includes(c))).toBe(false)
   })
   it('separates email confirmation from password reset links and ignores unrelated routes', () => {
     expect(mailRoute('#password-reset?token=example-token')).toEqual({ purpose: 'reset', token: 'example-token' })

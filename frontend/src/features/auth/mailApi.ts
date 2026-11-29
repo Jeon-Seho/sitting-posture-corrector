@@ -22,6 +22,28 @@ export function mailRoute(hash: string): { purpose: MailPurpose; token: string }
   return { purpose: path === 'password-reset' ? 'reset' : 'verify', token: token.length <= 512 ? token : '' }
 }
 
+/** 재설정 메일 코드 글자(계획 0101). 헷갈리는 0 O 1 I L은 서버가 만들지 않는다. */
+export const RESET_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
+const RESET_CODE = new RegExp(`^[${RESET_CODE_ALPHABET}]{6}$`)
+// 바뀌기 전 메일의 긴 코드(링크 토큰). 배포 전후 30분 동안 붙여 넣을 수 있게 받는다.
+const LEGACY_TOKEN = /^[A-Za-z0-9_-]{16,128}$/
+
+/** 링크로 왔으면 `{token}`, 화면에서 코드를 넣었으면 `{email, code}`. 서버 본문과 같은 모양이다. */
+export type ResetProof = { token: string } | { email: string; code: string }
+
+/** 서버와 같은 정리: 대문자로 바꾸고 공백·`-`를 뺀다. */
+export function normalizeResetCode(value: string) {
+  return value.toUpperCase().replace(/[\s-]/g, '')
+}
+
+/** 입력값을 서버에 보낼 본문으로 바꾼다. 6자리 코드도, 옛 긴 코드도 아니면 null(서버에 보내지 않는다). */
+export function resetProof(email: string, input: string): ResetProof | null {
+  const code = normalizeResetCode(input)
+  if (RESET_CODE.test(code)) return { email: email.trim().toLowerCase(), code }
+  const raw = input.trim()
+  return LEGACY_TOKEN.test(raw) ? { token: raw } : null
+}
+
 const NOT_CONNECTED = '메일 서비스 연결을 준비 중이에요. 잠시 후 다시 시도해 주세요.'
 
 export function createMailApi({ enabled = false, resetEnabled = enabled, verifyEnabled = enabled, base = '', fetcher = fetch, timeoutMs = 15_000 }: {
@@ -49,7 +71,9 @@ export function createMailApi({ enabled = false, resetEnabled = enabled, verifyE
       }
       if (response.status === 400 || response.status === 410) throw new MailApiError('INVALID_TOKEN', purpose === 'verify'
         ? '인증 코드가 올바르지 않거나 만료됐어요. 코드를 확인하거나 새 메일을 요청해 주세요.'
-        : '링크가 만료됐거나 이미 사용됐어요. 새 메일을 요청해 주세요.')
+        : 'code' in body
+          ? '코드가 맞지 않거나 만료됐어요. 5번 틀리면 새 메일을 받아야 해요.'
+          : '링크가 만료됐거나 이미 사용됐어요. 새 메일을 요청해 주세요.')
       if (response.status === 503) {
         const detail = await response.json().catch(() => null)
         // 서버는 보내지 못한 요청도 재발송 60초 간격에 넣는다(EmailVerificationService). 화면이 60초를 센다.
@@ -70,8 +94,8 @@ export function createMailApi({ enabled = false, resetEnabled = enabled, verifyE
     enabledFor,
     request: (purpose: MailPurpose, email: string, signal?: AbortSignal) =>
       post(purpose, purpose === 'reset' ? 'password-reset/requests' : 'email-verification/requests', { email: email.trim().toLowerCase() }, signal),
-    validate: (token: string, signal?: AbortSignal) => post('reset', 'password-reset/validate', { token }, signal),
-    reset: (token: string, password: string, signal?: AbortSignal) => post('reset', 'password-reset/confirm', { token, new_password: password }, signal),
+    validate: (proof: ResetProof, signal?: AbortSignal) => post('reset', 'password-reset/validate', { ...proof }, signal),
+    reset: (proof: ResetProof, password: string, signal?: AbortSignal) => post('reset', 'password-reset/confirm', { ...proof, new_password: password }, signal),
     verify: (token: string, signal?: AbortSignal) => post('verify', 'email-verification/confirm', { token }, signal),
   }
 }
