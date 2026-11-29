@@ -25,6 +25,23 @@ describe('future mail API connection', () => {
     await expect(createMailApi({ enabled: true, fetcher }).reset('token', 'new-password')).rejects.toMatchObject({ code: 'UNAVAILABLE' })
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
+  it('tells a failed send apart from a slow or stopped server', async () => {
+    const json = (status: number, code: string) => new Response(JSON.stringify({ error: { code } }), { status, headers: { 'Content-Type': 'application/json' } })
+    const mailFailed = vi.fn().mockResolvedValueOnce(json(503, 'MAIL_UNAVAILABLE'))
+    await expect(createMailApi({ enabled: true, fetcher: mailFailed }).request('verify', 'a@example.com'))
+      .rejects.toMatchObject({ code: 'MAIL_FAILED', message: expect.stringContaining('1분 뒤') })
+    const serverDown = vi.fn().mockResolvedValueOnce(json(503, 'SERVICE_UNAVAILABLE'))
+    await expect(createMailApi({ enabled: true, fetcher: serverDown }).request('verify', 'a@example.com'))
+      .rejects.toMatchObject({ code: 'UNAVAILABLE', message: expect.stringContaining('서버') })
+    const slow = vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) =>
+      init.signal!.addEventListener('abort', () => reject(init.signal!.reason))))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await expect(createMailApi({ enabled: true, fetcher: slow as unknown as typeof fetch, timeoutMs: 20 }).request('verify', 'a@example.com'))
+      .rejects.toMatchObject({ code: 'TIMEOUT', message: expect.stringContaining('서버 응답이 늦어요') })
+    const offline = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await expect(createMailApi({ enabled: true, fetcher: offline }).request('verify', 'a@example.com'))
+      .rejects.toMatchObject({ code: 'UNAVAILABLE', message: expect.stringContaining('네트워크') })
+  })
   it('sends the proposed reset body without placing the bearer token in a URL', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(new Response(null, { status: 204 }))
     await createMailApi({ enabled: true, fetcher }).reset('synthetic-secret', 'new-password')

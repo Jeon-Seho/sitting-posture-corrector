@@ -125,7 +125,7 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     act(() => [...listeners].forEach(listener => listener()))
     expect(replaceState).toHaveBeenCalledWith(null, '', '/')
     expect(renderer!.root.findAllByType(LoginPage)).toHaveLength(0)
-    expect(text(renderer!.root)).toContain('로그인 중이라 비밀번호 재설정 링크를 열지 않았어요')
+    expect(text(renderer!.root)).toContain('로그인한 상태에서는 비밀번호 재설정 링크를 열 수 없어요')
   })
 
   it('checks the typed credentials on the server and keeps a profile copy on this device', async () => {

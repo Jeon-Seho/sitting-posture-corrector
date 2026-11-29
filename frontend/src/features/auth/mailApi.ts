@@ -24,13 +24,13 @@ export function mailRoute(hash: string): { purpose: MailPurpose; token: string }
 
 const NOT_CONNECTED = '메일 서비스 연결을 준비 중이에요. 잠시 후 다시 시도해 주세요.'
 
-export function createMailApi({ enabled = false, resetEnabled = enabled, verifyEnabled = enabled, base = '', fetcher = fetch }: {
-  enabled?: boolean; resetEnabled?: boolean; verifyEnabled?: boolean; base?: string; fetcher?: typeof fetch
+export function createMailApi({ enabled = false, resetEnabled = enabled, verifyEnabled = enabled, base = '', fetcher = fetch, timeoutMs = 15_000 }: {
+  enabled?: boolean; resetEnabled?: boolean; verifyEnabled?: boolean; base?: string; fetcher?: typeof fetch; timeoutMs?: number
 } = {}) {
   const enabledFor = (purpose: MailPurpose) => (purpose === 'reset' ? resetEnabled : verifyEnabled)
   async function post(purpose: MailPurpose, path: string, body: Record<string, string>, signal?: AbortSignal) {
     if (!enabledFor(purpose)) throw new MailApiError('NOT_CONNECTED', NOT_CONNECTED)
-    const deadline = AbortSignal.timeout(15_000)
+    const deadline = AbortSignal.timeout(timeoutMs)
     const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline
     try {
       // No CSRF since the token login (BE ADR 0031, 2026-10-27): these routes need no sign-in.
@@ -50,10 +50,19 @@ export function createMailApi({ enabled = false, resetEnabled = enabled, verifyE
       if (response.status === 400 || response.status === 410) throw new MailApiError('INVALID_TOKEN', purpose === 'verify'
         ? '인증 코드가 올바르지 않거나 만료됐어요. 코드를 확인하거나 새 메일을 요청해 주세요.'
         : '링크가 만료됐거나 이미 사용됐어요. 새 메일을 요청해 주세요.')
+      if (response.status === 503) {
+        const detail = await response.json().catch(() => null)
+        // 서버는 보내지 못한 요청도 재발송 60초 간격에 넣는다(EmailVerificationService). 화면이 60초를 센다.
+        if (detail?.error?.code === 'MAIL_UNAVAILABLE' || detail?.code === 'MAIL_UNAVAILABLE')
+          throw new MailApiError('MAIL_FAILED', '메일을 보내지 못했어요. 1분 뒤 다시 요청해 주세요.')
+      }
+      if (response.status >= 500) throw new MailApiError('UNAVAILABLE', '서버가 잠시 요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.')
       throw new MailApiError('UNAVAILABLE', '요청을 완료하지 못했어요. 잠시 후 다시 시도해 주세요.')
     } catch (error) {
       if (signal?.aborted || error instanceof MailApiError) throw error
       console.error('[features/auth/mailApi.ts:post] Operation failed', error)
+      // 15초 안에 답이 없으면 인터넷이 아니라 서버가 늦은 경우가 많다(11/27 DB PC 멈춤).
+      if (deadline.aborted) throw new MailApiError('TIMEOUT', '서버 응답이 늦어요. 잠시 후 다시 시도해 주세요.')
       throw new MailApiError('UNAVAILABLE', '네트워크 연결을 확인한 뒤 다시 시도해 주세요.')
     }
   }

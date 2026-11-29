@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { LoginPage } from '../../pages/LoginPage'
 import { ValidatedInput } from '../../components/InlineForm'
-import { accountMailApi, mailRoute, newPasswordValid, type MailPurpose } from './mailApi'
+import { accountMailApi, MailApiError, mailRoute, newPasswordValid, type MailPurpose } from './mailApi'
 import { canOfferDesktopApp, desktopResetLink } from '../desktop/appLink'
+
+const SPAM_HINT = '메일이 보이지 않으면 스팸함도 확인해 주세요.'
 
 export function MailAccessPage({ purpose: initialPurpose = 'reset', initialEmail = '', onBack, onVerified,
   api = accountMailApi, offerDesktopApp = canOfferDesktopApp }: {
@@ -57,7 +59,9 @@ export function MailAccessPage({ purpose: initialPurpose = 'reset', initialEmail
         await api.request(purpose, email, controller.signal)
         if (controller.signal.aborted) return
         setCooldown(60); setStage('code'); setToken('')
-        setMessage(purpose === 'reset' ? '가입된 이메일이라면 비밀번호 찾기 안내를 보내드려요. 메일의 링크를 열어 주세요.' : '인증 메일을 요청했어요. 이 화면에 6자리 코드를 입력해 주세요.')
+        setMessage(purpose === 'reset'
+          ? `가입된 이메일이라면 비밀번호 찾기 안내를 보내드려요. 메일의 링크를 열어 주세요. ${SPAM_HINT}`
+          : `인증 메일을 보냈어요. 메일의 6자리 코드를 이 화면에 입력해 주세요. ${SPAM_HINT}`)
       } else if (stage === 'code' && purpose === 'reset') {
         await api.validate(token.trim(), controller.signal)
         if (!controller.signal.aborted) setStage('password')
@@ -69,7 +73,10 @@ export function MailAccessPage({ purpose: initialPurpose = 'reset', initialEmail
         setMessage(purpose === 'reset' ? '비밀번호를 재설정했어요. 모든 기기에서 로그아웃됐으니 새 비밀번호로 로그인해 주세요.' : '이메일 인증이 완료됐어요. 회원가입을 계속해 주세요.')
       }
     } catch (e) {
-      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : '요청을 완료하지 못했어요.')
+      if (controller.signal.aborted) return
+      setError(e instanceof Error ? e.message : '요청을 완료하지 못했어요.')
+      // 보내지 못했거나 너무 자주 요청했으면 서버가 60초 동안 다시 받지 않는다. 버튼에 남은 시간을 보인다.
+      if (stage === 'request' && e instanceof MailApiError && (e.code === 'MAIL_FAILED' || e.code === 'RATE_LIMITED')) setCooldown(60)
     } finally { if (!controller.signal.aborted) setBusy(false) }
   }
 
@@ -85,13 +92,13 @@ export function MailAccessPage({ purpose: initialPurpose = 'reset', initialEmail
       {!api.enabledFor(purpose) && <p className="fine mail-pending" role="status">메일 서비스 연결을 준비 중이에요. 잠시 후 다시 시도해 주세요.</p>}
       {appLink && stage === 'password' && <>
         <a className="btn btn-quiet" href={appLink}
-          onClick={() => setMessage('앱이 열리면 앱에서 새 비밀번호를 저장해 주세요. 앱이 없으면 여기서 계속하면 돼요.')}>PoseGood 앱에서 열기</a>
+          onClick={() => setMessage('앱이 열리면 앱에서 새 비밀번호를 저장해 주세요. 앱이 열리지 않으면 이 화면에서 계속하면 돼요.')}>PoseGood 앱에서 열기</a>
         <p className="fine">PoseGood 데스크톱 앱을 쓰고 있다면 앱에서 이어서 할 수 있어요.</p>
       </>}
       {message && <p role="status">{message}</p>}
       {error && <p role="alert" className="form-error">{error}</p>}
       {stage === 'request' && purpose === 'reset' && <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => setStage('code')}>이미 받은 링크·인증 코드 입력</button>}
-      {stage !== 'request' && stage !== 'done' && <button type="button" className="btn btn-quiet" disabled={busy} onClick={requestAgain}>메일 다시 요청하기</button>}
+      {stage !== 'request' && stage !== 'done' && <button type="button" className="btn btn-quiet" disabled={busy} onClick={requestAgain}>{cooldown ? `메일 다시 요청하기 (${cooldown}초 후)` : '메일 다시 요청하기'}</button>}
       {stage !== 'done' && <button type="button" className="btn btn-quiet" disabled={busy} onClick={onBack}>돌아가기</button>}
     </>}>
     {stage === 'request' && <label className="field">이메일<ValidatedInput className="input" name="email" validationLabel="이메일" type="email" required maxLength={254} value={email} disabled={busy} readOnly={purpose === 'verify' && !!onVerified} autoComplete="email" onChange={e => setEmail(e.target.value)} /></label>}

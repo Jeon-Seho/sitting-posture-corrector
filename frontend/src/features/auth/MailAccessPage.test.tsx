@@ -47,7 +47,7 @@ describe('account email screens', () => {
     await act(async () => { renderer = create(<MailAccessPage api={api} onBack={vi.fn()} offerDesktopApp={() => true} />) })
     expect(appLinks().map(node => node.props.href)).toEqual([`posegood://password-reset?token=${token}`])
     act(() => appLinks()[0].props.onClick())
-    expect(renderer.root.findByProps({ role: 'status' }).children.join('')).toContain('앱이 없으면 여기서 계속')
+    expect(renderer.root.findByProps({ role: 'status' }).children.join('')).toContain('앱이 열리지 않으면 이 화면에서 계속')
     act(() => renderer.unmount())
 
     // Inside the app (or not Windows) and for expired links there is nothing to hand over.
@@ -72,5 +72,22 @@ describe('account email screens', () => {
     expect(api.verify).toHaveBeenCalledWith('123456', expect.any(AbortSignal))
     await submit()
     expect(onVerified).toHaveBeenCalledOnce()
+  })
+
+  it('points to the spam folder after sending and counts down 60 seconds after a failed send', async () => {
+    const label = () => renderer.root.findByType(LoginPage).props.submitLabel
+    await act(async () => { renderer = create(<MailAccessPage purpose="verify" initialEmail="synthetic@example.test" api={api} onBack={vi.fn()} />) })
+    api.request.mockRejectedValueOnce(new MailApiError('MAIL_FAILED', '메일을 보내지 못했어요. 1분 뒤 다시 요청해 주세요.'))
+    await submit()
+    expect(renderer.root.findByProps({ role: 'alert' }).children.join('')).toContain('1분 뒤')
+    expect(label()).toBe('60초 후 다시 요청')
+    expect(renderer.root.findByType(LoginPage).props.submitDisabled).toBe(true)
+    act(() => renderer.unmount())
+
+    await act(async () => { renderer = create(<MailAccessPage purpose="verify" initialEmail="synthetic@example.test" api={api} onBack={vi.fn()} />) })
+    await submit()
+    expect(renderer.root.findByProps({ role: 'status' }).children.join('')).toContain('스팸함')
+    const again = renderer.root.findAllByType('button').find(b => String(b.children.join('')).startsWith('메일 다시 요청하기'))!
+    expect(again.children.join('')).toBe('메일 다시 요청하기 (60초 후)')
   })
 })

@@ -7,14 +7,15 @@ import { MailApiError, accountMailApi } from './mailApi'
 export function AccountFlowPreview({ onClose }: { onClose: () => void }) {
   const [flow, setFlow] = useState<'reset' | 'verify' | 'social'>('reset')
   const [expired, setExpired] = useState(false)
+  const [sendFails, setSendFails] = useState(false)
   const [result, setResult] = useState('')
   const api = useMemo(() => ({
     enabledFor: () => true,
-    request: async () => {},
+    request: async () => { if (sendFails) throw new MailApiError('MAIL_FAILED', '메일을 보내지 못했어요. 1분 뒤 다시 요청해 주세요.') },
     validate: async (token: string) => { if (expired || token !== 'synthetic-link-code') throw new MailApiError('INVALID_TOKEN', '링크가 만료됐어요. 새 메일을 요청해 주세요.') },
     verify: async (code: string) => { if (expired || code !== '123456') throw new MailApiError('INVALID_TOKEN', '인증 코드를 확인해 주세요.') },
     reset: async (_token: string, password: string) => { if (password === 'synthetic-old-password') throw new MailApiError('PASSWORD_REUSED', '기존 비밀번호와 다른 새 비밀번호를 입력해 주세요.') },
-  }), [expired])
+  }), [expired, sendFails])
   const social = useMemo(() => ({
     linkDraft: async () => ({ provider: 'discord', email: 'synthetic@example.test', verified: false }),
     verifyLink: async () => {},
@@ -25,6 +26,7 @@ export function AccountFlowPreview({ onClose }: { onClose: () => void }) {
     <p className="fine">합성 화면 점검 · 실제 메일 발송/계정 연결 없음. 가입 코드 123456, 찾기 코드 synthetic-link-code, 이전 비밀번호 synthetic-old-password.</p>
     <div className="dev-tool-actions">{(['reset', 'verify', 'social'] as const).map(id => <button className="chip" key={id} aria-pressed={flow === id} onClick={() => { setFlow(id); setResult('') }}>{id === 'reset' ? '비밀번호 찾기' : id === 'verify' ? '이메일 인증' : 'Discord 연결'}</button>)}
       <label><input type="checkbox" checked={expired} onChange={e => setExpired(e.target.checked)} />만료 응답</label>
+      <label><input type="checkbox" checked={sendFails} onChange={e => setSendFails(e.target.checked)} />발송 실패 응답</label>
     </div>
     {result ? <p role="status">{result}</p> : flow === 'social' ? <SocialAccountLinkPage social={social} onComplete={() => setResult('합성 연결·로그인 완료')} onCancel={onClose} onFindPassword={() => setFlow('reset')} /> : <MailAccessPage key={flow} purpose={flow} initialEmail="synthetic@example.test" api={api} onBack={onClose} onVerified={flow === 'verify' ? () => setResult('합성 인증 완료') : undefined} />}
   </>
