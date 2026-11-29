@@ -8,8 +8,12 @@ describe('개발자 옵션 알림 모양 확인', () => {
     act(() => renderer?.unmount())
     vi.unstubAllGlobals()
   })
-  const press = (label: string) =>
-    act(() => renderer!.root.findAll((n) => n.type === 'button' && n.children.join('') === label)[0].props.onClick())
+  const choose = (label: string) => act(() => {
+    const select = renderer!.root.findByProps({ 'aria-label': '알림 종류' })
+    select.props.onChange({ target: { value: select.findAllByType('option').find((n) => n.children.join('') === label)!.props.value } })
+  })
+  const show = () => renderer!.root.findAll((n) => n.type === 'button' && n.children.join('') === '띄우기')[0].props.onClick()
+  const press = (label: string) => { choose(label); act(show) }
   const has = (className: string) =>
     renderer!.root.findAll((n) => String(n.props.className ?? '').startsWith(className)).length > 0
 
@@ -29,12 +33,13 @@ describe('개발자 옵션 알림 모양 확인', () => {
     act(() => {
       renderer = create(<AlertPreview />)
     })
-    await act(async () => press('앱 밖 알림창'))
+    choose('앱 밖 알림창')
+    await act(async () => show())
     expect(JSON.stringify(renderer!.toJSON())).toContain('데스크톱 앱에서만 떠요')
 
     const showAlert = vi.fn(async () => 'popup' as const)
     vi.stubGlobal('window', { posegoodDesktop: { version: 1, showAlert } })
-    await act(async () => press('앱 밖 알림창'))
+    await act(async () => show())
     expect(showAlert).toHaveBeenCalledWith(expect.objectContaining({ preview: true }))
   })
 })

@@ -62,7 +62,7 @@ describe('camera failure user-flow previews', () => {
     act(() => { renderer = create(<CameraFaultTests compact />) })
     expect(renderer.root.findAllByType('button')).toHaveLength(1)
     act(() => renderer.root.findByProps({ 'aria-label': '복구 테스트 시나리오' }).props.onChange({ target: { value: 'timeout' } }))
-    click('선택한 흐름 재현')
+    act(() => renderer.root.findByProps({ 'aria-label': '복구 흐름 재현' }).props.onClick())
     await advance(2600)
     expect(text()).toContain('카메라 준비가 오래 걸려요')
   })
