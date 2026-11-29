@@ -311,8 +311,7 @@ describe('service recovery and saving with synthetic storage only', () => {
     login()
     vi.mocked(controls.camera.stop).mockClear()
     click('개발자 도구')
-    click('기록·수집')
-    click('기존 CSV 수집 열기')
+    act(() => renderer!.root.findByProps({ 'aria-label': '기존 CSV 수집 열기' }).props.onClick())
     // Leaving the measure tab already cancels an unfinished calibration once.
     const before = vi.mocked(controls.camera.cancelCalibration).mock.calls.length
     click('등록 취소')
@@ -358,8 +357,7 @@ describe('service recovery and saving with synthetic storage only', () => {
     login()
     vi.mocked(controls.camera.stop).mockClear()
     click('개발자 도구')
-    click('기록·수집')
-    click('기존 CSV 수집 열기')
+    act(() => renderer!.root.findByProps({ 'aria-label': '기존 CSV 수집 열기' }).props.onClick())
     click('오늘')
     expect(controls.camera.stop).not.toHaveBeenCalled()
     expect(text(renderer!.root)).not.toContain('카메라 사용 중')
