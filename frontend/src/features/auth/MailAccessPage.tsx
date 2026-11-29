@@ -2,13 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import { LoginPage } from '../../pages/LoginPage'
 import { ValidatedInput } from '../../components/InlineForm'
 import { accountMailApi, mailRoute, newPasswordValid, type MailPurpose } from './mailApi'
+import { canOfferDesktopApp, desktopResetLink } from '../desktop/appLink'
 
 export function MailAccessPage({ purpose: initialPurpose = 'reset', initialEmail = '', onBack, onVerified,
-  api = accountMailApi }: {
+  api = accountMailApi, offerDesktopApp = canOfferDesktopApp }: {
   purpose?: MailPurpose; initialEmail?: string; onBack: () => void; onVerified?: () => void
-  api?: typeof accountMailApi
+  api?: typeof accountMailApi; offerDesktopApp?: () => boolean
 }) {
   const [landing] = useState(() => mailRoute(window.location.hash))
+  // 메일 링크로 브라우저에서 연 재설정이면 같은 토큰으로 데스크톱 앱에서 이어 할 수 있게 한다(계획 0100).
+  const [appLink] = useState(() => landing?.purpose === 'reset' && landing.token && offerDesktopApp()
+    ? desktopResetLink(landing.token) : null)
   const purpose = landing?.purpose ?? initialPurpose
   const [token, setToken] = useState(landing?.token ?? '')
   const [stage, setStage] = useState<'request' | 'code' | 'password' | 'done'>(landing?.token ? 'code' : 'request')
@@ -79,6 +83,11 @@ export function MailAccessPage({ purpose: initialPurpose = 'reset', initialEmail
     submitDisabled={busy || (stage === 'request' && cooldown > 0)} onSubmit={() => void submit()}
     footer={<>
       {!api.enabledFor(purpose) && <p className="fine mail-pending" role="status">메일 서비스 연결을 준비 중이에요. 잠시 후 다시 시도해 주세요.</p>}
+      {appLink && stage === 'password' && <>
+        <a className="btn btn-quiet" href={appLink}
+          onClick={() => setMessage('앱이 열리면 앱에서 새 비밀번호를 저장해 주세요. 앱이 없으면 여기서 계속하면 돼요.')}>PoseGood 앱에서 열기</a>
+        <p className="fine">PoseGood 데스크톱 앱을 쓰고 있다면 앱에서 이어서 할 수 있어요.</p>
+      </>}
       {message && <p role="status">{message}</p>}
       {error && <p role="alert" className="form-error">{error}</p>}
       {stage === 'request' && purpose === 'reset' && <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => setStage('code')}>이미 받은 링크·인증 코드 입력</button>}

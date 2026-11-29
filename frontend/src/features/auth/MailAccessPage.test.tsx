@@ -40,6 +40,27 @@ describe('account email screens', () => {
     expect(renderer.root.findByProps({ role: 'alert' }).children.join('')).toContain('만료')
   })
 
+  it('offers the desktop app only for a checked reset link in a browser', async () => {
+    const token = 'Ab3_-xYz0123456789abcdefghijklmnopqrstuvwxy'
+    const appLinks = () => renderer.root.findAll(node => node.type === 'a' && String(node.props.href).startsWith('posegood://'))
+    window.location.hash = `#password-reset?token=${token}`
+    await act(async () => { renderer = create(<MailAccessPage api={api} onBack={vi.fn()} offerDesktopApp={() => true} />) })
+    expect(appLinks().map(node => node.props.href)).toEqual([`posegood://password-reset?token=${token}`])
+    act(() => appLinks()[0].props.onClick())
+    expect(renderer.root.findByProps({ role: 'status' }).children.join('')).toContain('앱이 없으면 여기서 계속')
+    act(() => renderer.unmount())
+
+    // Inside the app (or not Windows) and for expired links there is nothing to hand over.
+    window.location.hash = `#password-reset?token=${token}`
+    await act(async () => { renderer = create(<MailAccessPage api={api} onBack={vi.fn()} offerDesktopApp={() => false} />) })
+    expect(appLinks()).toHaveLength(0)
+    act(() => renderer.unmount())
+    window.location.hash = `#password-reset?token=${token}`
+    api.validate.mockRejectedValueOnce(new MailApiError('INVALID_TOKEN', '만료된 링크예요.'))
+    await act(async () => { renderer = create(<MailAccessPage api={api} onBack={vi.fn()} offerDesktopApp={() => true} />) })
+    expect(appLinks()).toHaveLength(0)
+  })
+
   it('sends a signup code and only continues registration after confirmation', async () => {
     const onVerified = vi.fn()
     await act(async () => { renderer = create(<MailAccessPage purpose="verify" initialEmail="synthetic@example.test" api={api} onVerified={onVerified} onBack={vi.fn()} />) })
