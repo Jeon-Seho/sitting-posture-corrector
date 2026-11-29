@@ -1,7 +1,7 @@
 """
 (D-21) posture.features → posture.inference 변환 단위 테스트.
 
-(계획 0098) features 본문은 좌표 구간(프레임 9점 + 기준 9점)이고, 점수는 HTTP /infer와 같은 프레임 RF다.
+(계획 0101) features 본문은 좌표 구간(프레임 9점 + 기준 9점)이고, 점수는 HTTP /infer와 같은 프레임 RF다.
 팀 계약 예제(contracts/realtime/examples)와 합성 좌표만 쓴다. Kafka에는 접속하지 않는다.
 """
 import copy

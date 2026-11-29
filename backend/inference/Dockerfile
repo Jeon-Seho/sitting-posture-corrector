@@ -1,5 +1,5 @@
 # 빌드 위치는 저장소 루트다(infra/compose/bigdata.yaml: context ../.., dockerfile backend/inference/Dockerfile).
-# (계획 0098) HTTP /infer와 같은 특징 계산·프레임 RF 코드(model/inference)와 가중치를 함께 넣는다.
+# (계획 0101) HTTP /infer와 같은 특징 계산·프레임 RF 코드(model/inference)와 가중치를 함께 넣는다.
 FROM python:3.11-slim
 
 WORKDIR /app

@@ -1,21 +1,21 @@
 # 백엔드 개발 상태
 
-> 기준: 2026-11-22 · 작업 브랜치 `feature/repo-realtime-message-simplification`, origin/develop `1794cf5f` 통합·목적별 커밋 완료, DB V2.7. 코드 구현·검증 상태와 운영 배포 상태를 구분한다.
+> 기준: 2026-11-30 · 작업 브랜치 `feature/repo-frame-rf-integration`, origin/develop `baa61afd` 통합, DB V2.8. 코드 구현·검증 상태와 운영 배포 상태를 구분한다.
 > 갱신 규칙: backend/AGENTS.md. 할 일은 계획, 결정 이유는 ADR을 본다.
 > 코드 경로: `backend/api/src/main/java/org/posegood/api/` 기준(시험은 `src/test/...`).
 
 ## 1. 요약
 
-- [계획 0100](plans/active/0100-kafka-frame-rf-integration.md) 통합 브랜치에서는 local의 목업 HTTP와 Kafka RF가 같은 단일 프레임·기준 자세 입력을 사용한다. 특징 계산은 Python이 담당한다. RF 품질 정책과 좌표 적재·DLQ 보관은 협의 중이다.
+- [계획 0100](plans/active/0100-kafka-frame-rf-integration.md) 통합 브랜치에서는 local의 목업 HTTP와 Kafka RF가 같은 단일 프레임·기준 자세 입력을 사용한다. 특징 계산은 Python이 담당한다. RF 필터·좌표 적재·DLQ 정책을 합의했으며 단일 추론 이미지와 함께 구현할 예정이다.
 
-- 서버는 local(기본값)·Kafka 경로를 모두 구현했다. local은 `/realtime` → `FrameFeatures` → FastAPI `/infer` → `engine/SessionEngine` → MySQL이고,
+- 서버는 local(기본값)·Kafka 경로를 모두 구현했다. local은 `/realtime` → API의 좌표 전달 → FastAPI `/infer` → `engine/SessionEngine` → MySQL이고,
   Kafka는 `KafkaPipeline` → 추론·판정·저장 서비스 → `KafkaResults`로 이어진다([계획 0031](plans/active/0031-realtime-kafka-transition.md)).
 - [계획 0099](plans/active/0099-realtime-message-simplification.md)의 평탄화 WS·구형 호환, ack·특징 평균·서버 목업 필터 제거와
   단일 토픽·파일 좌표 적재를 구현·검증했다. 같은 계정의 동시 로그인은 허용하되 동시 측정은 거절한다.
-- 사용자 검토·승인과 목적별 커밋을 완료했다. FE 최종 인계·실제 신형 FE 공동 확인이 남았다. 원격 push·운영 배포는 수행하지 않았다.
+- 평탄화 작업은 PR #143으로 `develop`에 반영했다. 실제 신형 FE 공동 확인과 RF 통합 배포는 남아 있다.
 - 큰 한계:
   - 진행 중 세션 상태가 API 메모리에만 있어 한 인스턴스로만 돌린다. 재시작하면 진행 중이던 세션은 `404 SESSION_LOST`(끝난 세션은 S4가 DB로 답함, BE-11).
-  - 최종 임시 Docker MySQL 통합은 전부 통과했다(2.7). 실제 SMTP·Discord·운영 서버와 신형 FE 브라우저 연동은 별도 확인이다.
+  - 평탄화 작업에서 임시 Docker MySQL 통합을 통과했다(2.7). 실제 SMTP·Discord·운영 서버와 신형 FE 브라우저 연동은 별도 확인이다.
 
 ## 2. 영역별 현황
 

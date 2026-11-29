@@ -1,8 +1,8 @@
-# 0098 프레임 RF를 서비스 추론에 연결
+# 0101 프레임 RF를 서비스 추론에 연결
 
 - 상태: in_progress (2026-11-19 시작, 브랜치 `feature/repo-frame-rf-inference`)
 - 담당: ML(jisung)은 추론 서버(HTTP `/infer`, Kafka 소비자 `backend/inference`)와 계약을 담당한다. Java API의 키포인트 요청 전환(Kafka `posture.features`)은 BE가 담당한다.
-- 관련: [ADR 0050](../../decisions/0050-frame-rf-service-inference.md), [ADR 0020](../../decisions/0020-single-api-decision-engine.md), [ADR 0047](../../decisions/0047-posture-from-deviation-probability.md),
+- 관련: [ADR 0054](../../decisions/0054-frame-rf-service-inference.md), [ADR 0020](../../decisions/0020-single-api-decision-engine.md), [ADR 0047](../../decisions/0047-posture-from-deviation-probability.md),
   [RF 후보](../../../model/pretrained/frame-rf-100x/README.md)
 
 > 통합 시점의 계약은 [계획 0100](0100-kafka-frame-rf-integration.md)에 따른다. 아래 내용은 RF 브랜치에서 좌표 배열 입력을 설계·검증한 당시 기록이다. 통합 입력은 단일 프레임이고 local은 개발용 HTTP로 유지한다.
@@ -118,7 +118,7 @@ BE가 자체 판정 가능 검사를 지워도 판정 불가 사유를 추론 �
 | Python | `model/inference/*`, `model/inference/requirements.txt`(신규), `infra/docker/inference.Dockerfile`, `compose.yaml`(inference 환경변수만), `tests/test_inference.py` |
 | Python (Kafka) | `backend/inference/app/*`, `backend/inference/tests/*`, `backend/inference/Dockerfile`·`requirements.txt`·`pytest.ini`, `infra/compose/bigdata.yaml`(빌드 위치만) |
 | 계약 (Kafka) | `contracts/realtime/kafka-features.schema.json`, `contracts/realtime/examples/features-features.json`, `contracts/realtime/README.md`, `docs/design/kafka-spec.md` |
-| 문서 | `contracts/inference-request.schema.json`·`contracts/examples/inference/*`(합성)·`contracts/README.md`, `model/BACKEND_DATA_FLOW.md`, `model/pretrained/frame-rf-100x/README.md`, `docs/decisions/0050-frame-rf-service-inference.md`, `docs/index.md` 한 줄, `backend/README.md`의 추론 설명 |
+| 문서 | `contracts/inference-request.schema.json`·`contracts/examples/inference/*`(합성)·`contracts/README.md`, `model/BACKEND_DATA_FLOW.md`, `model/pretrained/frame-rf-100x/README.md`, `docs/decisions/0054-frame-rf-service-inference.md`, `docs/index.md` 한 줄, `backend/README.md`의 추론 설명 |
 
 ## 속도 개선
 

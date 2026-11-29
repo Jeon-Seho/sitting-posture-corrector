@@ -2,25 +2,25 @@
 
 이 문서는 프런트의 키포인트가 추론·판정을 거쳐 화면으로 돌아오는 흐름을 정리한다. 아래 숫자와 UUID는 **합성 예시**다.
 
-추론 서버는 `POST /infer`에서 [100배 증강 프레임 RF](pretrained/frame-rf-100x/README.md)를 기본으로 제공한다. 현재 develop의 Java API는 같은 주소에 특징 변화량을 보내므로 이 추론 서버와 연결하면 422를 받는다. BE가 프레임과 기준 자세를 보내도록 전환할 때 함께 병합·배포한다. [계획 0098](../docs/plans/active/0098-frame-rf-service-inference.md)
+RF 통합 브랜치에서 `local`의 `POST /infer`와 Kafka `posture.features`는 현재 프레임 한 장과 기준 자세 좌표를 공통으로 받는다. 기본 모델은 `local`의 규칙 점수와 Kafka의 [100배 증강 프레임 RF](pretrained/frame-rf-100x/README.md)다. [통합 계획 0100](../docs/plans/active/0100-kafka-frame-rf-integration.md) · [RF 설계 기록 0101](../docs/plans/active/0101-frame-rf-service-inference.md)
 
-## 1. BE 연결 후 local 서비스 경로
+## 1. RF 통합 브랜치의 local 서비스 경로
 
 ```text
 프런트
   → WebSocket /realtime: 키포인트 9개
   → API 서버: 프레임 9점 좌표와 기준 자세 9점 전달
-  → 추론 서버 POST /infer: 6개 특징 계산, 프레임 RF, 구간 점수 변환
+  → 추론 서버 POST /infer: Python 특징 계산과 규칙 점수(기본값)
   → API 서버 내부 판정 엔진: 이탈 지속·복귀·알림 판단
   → WebSocket /realtime: observation / decision / alert / progress
   → 프런트
 ```
 
-시간 판정은 API 판정 엔진이 담당한다. Kafka 경로(BE → `posture.features` → 추론 → `posture.inference` → 판정 → BE)는 설정으로 켠다. Kafka features 본문은 `/infer`와 같은 키포인트 요청이고, Kafka 추론 소비자(`backend/inference`)가 같은 특징 계산·프레임 RF로 점수를 낸다(계획 0098). [Kafka features 계약](../contracts/realtime/kafka-features.schema.json), [Kafka 전환 계획](../docs/plans/active/0031-realtime-kafka-transition.md)
+시간 판정은 API 판정 엔진이 담당한다. Kafka 경로(BE → `posture.features` → 추론 → `posture.inference` → 판정 → BE)는 설정으로 켠다. Kafka features 본문은 `/infer`와 같은 키포인트 요청이고, Kafka 추론 소비자(`backend/inference`)가 같은 특징 계산·프레임 RF로 점수를 낸다(계획 0100). 시간 판정은 Kafka 경로의 Java 처리 서비스가 맡는다. [Kafka features 계약](../contracts/realtime/kafka-features.schema.json), [Kafka 전환 계획](../docs/plans/active/0031-realtime-kafka-transition.md)
 
 ### 1-1. 프런트 → API 서버: 키포인트
 
-세션 생성과 WebSocket `hello`·`ready` 이후, 앱은 `/realtime`에 아래처럼 보낸다. 구간과 프레임의 시간은 세션 시작 기준 밀리초다. 앱의 현재 전송은 메시지마다 보통 프레임 하나다.
+세션 생성과 WebSocket `hello`·`ready` 이후, 앱은 `/realtime`에 좌표를 보낸다. 아래는 호환 기간에 지원하는 구형 배열 입력이다. [평탄화 예시](../contracts/realtime/examples-ws/ws-features.json)를 현재 입력 기준으로 삼는다. 구간과 프레임의 시간은 세션 시작 기준 밀리초다. 앱의 현재 전송은 메시지마다 보통 프레임 하나다.
 
 ```json
 {
@@ -170,4 +170,4 @@ RF는 9점 모두 유한하고 좌표가 0~1, visibility가 0.65 이상인 프�
 
 ## 3. 서비스 연결의 남은 한계
 
-서비스의 기준 자세는 visibility를 저장하지 않아 기준 9점이 학습 때와 같은 품질 조건을 충족하는지 확인할 수 없다. RF 후보의 독립 시험과 0.5 운영 기준 검증도 남아 있다. 9점 검사에서 제외되는 구간이 늘면 열린 사건의 중단이 더 잦아질 수 있다. 이탈이 계속되면 3초 뒤 새 사건으로 확정돼 새 최초 알림이 나갈 수 있다. [ADR 0050](../docs/decisions/0050-frame-rf-service-inference.md)
+서비스의 기준 자세는 visibility를 저장하지 않아 기준 9점이 학습 때와 같은 품질 조건을 충족하는지 확인할 수 없다. RF 후보의 독립 시험과 0.5 운영 기준 검증도 남아 있다. 9점 검사에서 제외되는 구간이 늘면 열린 사건의 중단이 더 잦아질 수 있다. 이탈이 계속되면 3초 뒤 새 사건으로 확정돼 새 최초 알림이 나갈 수 있다. [ADR 0054](../docs/decisions/0054-frame-rf-service-inference.md)

@@ -1,8 +1,8 @@
-# ADR 0050: 서비스 추론에 프레임별 2단계 RF를 연결한다
+# ADR 0054: 서비스 추론에 프레임별 2단계 RF를 연결한다
 
 - 상태: accepted
 - 날짜: 2026-11-19
-- 관련: [계획 0098](../plans/active/0098-frame-rf-service-inference.md), [ADR 0020](0020-single-api-decision-engine.md), [ADR 0047](0047-posture-from-deviation-probability.md), [100배 증강 RF 후보](../../model/pretrained/frame-rf-100x/README.md)
+- 관련: [계획 0101](../plans/active/0101-frame-rf-service-inference.md), [ADR 0020](0020-single-api-decision-engine.md), [ADR 0047](0047-posture-from-deviation-probability.md), [100배 증강 RF 후보](../../model/pretrained/frame-rf-100x/README.md)
 
 > 통합 시점의 계약은 [계획 0100](../plans/active/0100-kafka-frame-rf-integration.md)에 따른다. 아래 내용은 RF 브랜치에서 좌표 배열 입력을 설계·검증한 당시 기록이다. 통합 입력은 단일 프레임이고 local은 개발용 HTTP로 유지한다.
 
