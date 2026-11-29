@@ -322,6 +322,8 @@ async function createWindow() {
   if (!app.isPackaged) {
     try {
       await window.loadURL(takeLinkURL(DEV_URL))
+      // 여는 동안 받은 링크는 화면이 열린 뒤 붙인다(설치판의 openApp과 같음).
+      if (pendingLink) openDeepLink(pendingLink)
     } catch {
       dialog.showErrorBox('화면을 열 수 없습니다', '개발 서버를 켜거나 바탕화면 바로가기로 다시 실행해 주세요.')
       app.quit()
@@ -361,7 +363,9 @@ async function openApp(window) {
     clearTimeout(timeout)
     opening = false
   }
-  if (failed) showOffline(window)
+  if (failed) { showOffline(window); return }
+  // 여는 동안 브라우저가 넘긴 링크는 열 주소에 못 붙었다. 화면이 열렸으니 이제 해시로 붙인다.
+  if (pendingLink) openDeepLink(pendingLink)
 }
 
 /** 기다리던 재설정 링크가 있으면 해시를 붙인 주소를 주고 비운다. */

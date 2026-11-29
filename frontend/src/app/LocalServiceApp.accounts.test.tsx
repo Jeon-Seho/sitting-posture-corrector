@@ -103,6 +103,31 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     expect(input('new-password')).toBeTruthy()
   })
 
+  it('tells a signed-in user why a reset link did not open and drops the token from the address', async () => {
+    const listeners: Array<() => void> = []
+    const location = { hash: '', pathname: '/', search: '' }
+    const replaceState = vi.fn()
+    vi.stubGlobal('window', {
+      location, history: { replaceState },
+      addEventListener: vi.fn((name: string, listener: () => void) => { if (name === 'hashchange') listeners.push(listener) }),
+      removeEventListener: vi.fn((name: string, listener: () => void) => {
+        const index = listeners.indexOf(listener)
+        if (name === 'hashchange' && index >= 0) listeners.splice(index, 1)
+      }),
+    })
+    await mount()
+    type('email', VIEW.email)
+    type('password', 'synthetic-password-12')
+    await submit()
+    expect(renderer!.root.findAllByType(LoginPage)).toHaveLength(0)
+    // The desktop app hands a reset link over by changing only the hash (plan 0100).
+    location.hash = '#password-reset?token=synthetic-link-token-0123456789'
+    act(() => [...listeners].forEach(listener => listener()))
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/')
+    expect(renderer!.root.findAllByType(LoginPage)).toHaveLength(0)
+    expect(text(renderer!.root)).toContain('로그인 중이라 비밀번호 재설정 링크를 열지 않았어요')
+  })
+
   it('checks the typed credentials on the server and keeps a profile copy on this device', async () => {
     await mount()
     type('email', VIEW.email)

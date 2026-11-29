@@ -97,7 +97,13 @@ export function LocalServiceApp({
   useEffect(() => {
     const receiveMailLink = () => {
       const route = mailRoute(window.location.hash)
-      if (!route || authed) return
+      if (!route) return
+      if (authed) {
+        // 로그인 중에는 메일 링크를 열지 않는다. 토큰이 주소에 남지 않게 지우고, 왜 아무 일도 없는지 알린다(계획 0100).
+        window.history?.replaceState(null, '', window.location.pathname + window.location.search)
+        if (route.purpose === 'reset') setError('로그인 중이라 비밀번호 재설정 링크를 열지 않았어요. 로그아웃한 뒤 메일의 링크를 다시 열어 주세요.')
+        return
+      }
       setMailPurpose(route.purpose)
       setMailReturn('login')
       setMailEntry(v => v + 1)
