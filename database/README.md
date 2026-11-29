@@ -110,10 +110,10 @@ database/
 │   └── 020_add_password_reset_code.sql
 ├── tests/
 │   └── integrity_check.py             ← 무결성 검사 (8장)
-└── erd/                               ← V2.8
-    ├── posture_erd_V2_8.drawio        ← 원본 (개념·논리 2페이지)
-    ├── posture_erd_V2_8-개념 ERD.png   ← draw.io에서 내보낸 그림
-    └── posture_erd_V2_8-논리 ERD.png
+└── erd/                               ← V2.9
+    ├── posture_erd_V2_9.drawio        ← 원본 (개념·논리 2페이지)
+    ├── posture_erd_V2_9-개념 ERD.png   ← draw.io에서 내보낸 그림
+    └── posture_erd_V2_9-논리 ERD.png
 ```
 
 ---
@@ -320,7 +320,7 @@ database/
 | 3 | 애플리케이션 기동 → 연결·기본 조회 성공 | **백엔드 연결 후 확인** — 대신 아래 무결성 검사로 기본 쓰기·조회를 확인 |
 | 4 | 롤백(데이터베이스 삭제 후 재적용) 1회 성공 | 통과 |
 
-**V2.9 로컬 확인 (2026-11-29, Windows MySQL 8.0.31, 임시 DB 이름으로 만든 뒤 지움)** — DB CI와 같은 순서로 실행했다. `schema_V2_9.sql` + 시드 → 표·컬럼·UK·FK·CHECK 18·129·12·17·62(스키마 끝줄과 같음), `schema_V2_7.sql` + 시드 + migration 018·019·020과 구조·설명·마스터 데이터 455줄이 모두 같음, `schema_V2_8.sql` + 시드 + 020과도 같음. 020은 V2.8 DB에 넣어 둔 행이 `code_hash` NULL·`attempt_count` 0으로 남음, V2.8 API와 같은 INSERT(새 칼럼 없이) 성공, 63자 `code_hash` 거부(3819)·64자 허용, 머리말의 되돌리기 뒤 칼럼 6개·행 그대로를 확인했다. 무결성 검사는 로컬에 `pymysql`이 없어 실행하지 못했다(검사 항목은 바꾸지 않음 — DB CI에서 확인). ERD는 아직 V2.8이다. 원격 DB CI 결과는 PR에서 확인한다.
+**V2.9 로컬 확인 (2026-11-29, Windows MySQL 8.0.31, 임시 DB 이름으로 만든 뒤 지움)** — DB CI와 같은 순서로 실행했다. `schema_V2_9.sql` + 시드 → 표·컬럼·UK·FK·CHECK 18·129·12·17·62(스키마 끝줄과 같음), `schema_V2_7.sql` + 시드 + migration 018·019·020과 구조·설명·마스터 데이터 455줄이 모두 같음, `schema_V2_8.sql` + 시드 + 020과도 같음. 020은 V2.8 DB에 넣어 둔 행이 `code_hash` NULL·`attempt_count` 0으로 남음, V2.8 API와 같은 INSERT(새 칼럼 없이) 성공, 63자 `code_hash` 거부(3819)·64자 허용, 머리말의 되돌리기 뒤 칼럼 6개·행 그대로를 확인했다. 무결성 검사는 로컬에 `pymysql`이 없어 실행하지 못했다(검사 항목은 바꾸지 않음 — DB CI에서 확인). ERD는 `posture_erd_V2_9.drawio`와 PNG 2장으로 바꿨다(2026-11-30 내보냄. 논리 ERD의 `password_reset_token`에 칼럼 2개, 페이지·그룹 이름 V2.9, 개념 ERD는 배치만 바뀌고 내용은 그대로). 원격 DB CI 결과는 PR에서 확인한다.
 
 **019 코드 방식 로컬 확인 (2026-11-23, Windows MySQL 8.0.31, 임시 DB 이름으로 만든 뒤 지움)** — DB CI와 같은 순서로 다시 실행했다. `schema_V2_8.sql` + 시드 → 표·컬럼·UK·FK·CHECK 18·127·12·17·61(스키마 끝줄과 같음)·`threshold_policy` 1행, 무결성 검사 205개 모두 통과, `schema_V2_7.sql` + 시드 + migration 018·019와 구조·설명·마스터 데이터 451줄이 모두 같음. ERD 원본(`.drawio`)은 고쳤고 PNG 2장은 다시 내보내기 전이다. 원격 DB CI 결과는 PR에서 확인한다.
 
