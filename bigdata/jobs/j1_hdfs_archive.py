@@ -21,7 +21,7 @@
    - 파일을 먼저 쓰고(덮어쓰기) 행을 넣는다 — 중간에 멈추면 다음 실행이 다시 쓴다.
 3. 임시 폴더 정리: date 폴더가 보존 일수(기본 7일)보다 오래되면 지운다.
 
-features 본문은 특징 변화량이고(계약 kafka-spec 3.1) 좌표는 keypoints에만 있다(관절 9개 [x, y, visibility],
+features 본문은 추론용 프레임 좌표와 기준 좌표, keypoints는 선택 적재용 프레임 좌표다(관절 9개 [x, y, visibility],
 계약 contracts/realtime/kafka-keypoints.schema.json). 이메일은 어디에도 없다. 로그·출력에는 개수만 남긴다(좌표 금지).
 실행: tools/platform/batch.sh j1 [--session UUID] [--settle-sec N] [--dry-run] [--skip-ingest]
 """

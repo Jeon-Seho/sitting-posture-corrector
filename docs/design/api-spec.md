@@ -1107,28 +1107,12 @@ S1·S4 응답과 WebSocket `decision`·`progress`가 이 구조(또는 그 `summ
 
 ### Observation — 추론 결과 (schema 2.0)
 
-API가 FastAPI `POST /infer`에서 받는 응답이다(앱에는 보내지 않는다). 아래는 계약 예시 요청 [`synthetic-feature-request.json`](../../contracts/examples/inference/synthetic-feature-request.json)(`lateral_offset_delta` 0.2)을 실제 추론 코드에 보낸 응답이다. 점수 = min(1, 0.2 ÷ 0.20) × 0.7 = 0.7.
-
-**응답 200 (실제)**
-
-```json
-{
-  "schema_version": "2.0",
-  "sequence": 0,
-  "start_ms": 0,
-  "end_ms": 1000,
-  "phase": "running",
-  "valid": true,
-  "collapse_probability": 0.7,
-  "deviation_type": "left_lean",
-  "model_version": "reference-feature-rule-v1"
-}
-```
+local의 FastAPI `POST /infer`와 Kafka 워커는 같은 [평탄화 키포인트 입력](../../contracts/inference-request.schema.json)을 사용한다. 추론의 [합성 응답](../../contracts/examples/inference/synthetic-inference-response.json)은 앱 관측과 구분된다.
 
 | 필드 | 타입 | 설명 |
 |---|---|---|
-| `sequence` · `start_ms` · `end_ms` · `phase` | - | 요청과 반드시 같다. 다르면 API가 추론 실패로 본다(실시간 연결에는 `stalled`). |
-| `valid` | boolean | 판정에 쓸 수 있는 구간인지. `phase`가 running이 아니거나, `measurement_quality`가 poor이거나, 특징이 없으면 반드시 false. |
+| `sequence` · `start_ms` · `end_ms` · `phase` | - | 순번과 구간은 요청과 같다. 요청의 `unmeasurable`은 관측에서 `running`으로 정규화한다. |
+| `valid` | boolean | 판정에 쓸 수 있는 구간인지. 측정 불가, 휴식, 자리 비움은 false. |
 | `collapse_probability` | 0 ~ 1 | 붕괴 확률. 정책의 `threshold` 이상이면 이탈 후보. `valid=false`이면 0. |
 | `deviation_type` | enum | `none` · `forward_slouch` · `left_lean` · `right_lean` · `unspecified` |
 | `model_version` | string | API 설정값(`reference-feature-rule-v1`)과 같아야 한다. |
@@ -1209,7 +1193,7 @@ R1 응답(`records[]`)과 W1 응답(`records`)에 쓰는 앱 형식이다. 실�
 
 <a id="websocket-v2-연결"></a>
 
-연결 하나가 **측정 한 번**(`purpose: "measure"`)이다. 자세 등록은 B1으로 한다(WebSocket 등록은 2026-10-27 삭제). 앱은 관절 9개 좌표를 프레임마다 구간 하나로 보내고(2026-10-27부터, 그 전에는 0.5초 구간), API가 기준 대비 특징 변화량을 계산해 추론(`POST /infer`)·판정에 넣는다. 결과는 같은 연결로 push한다.
+연결 하나가 **측정 한 번**(`purpose: "measure"`)이다. 자세 등록은 B1으로 한다(WebSocket 등록은 2026-10-27 삭제). 앱은 관절 9개 좌표를 프레임마다 구간 하나로 보내고(2026-10-27부터, 그 전에는 0.5초 구간), API는 한 프레임과 기준 자세를 HTTP 또는 Kafka로 추론에 보낸다. 추론 서비스가 기준 대비 특징을 계산하고 관측을 판정 흐름에 전달한다. 결과는 같은 연결로 push한다.
 
 계약: [`realtime-ws.schema.json`](../../contracts/realtime/realtime-ws.schema.json), 구간 형식 [`posture-frames`](../../contracts/realtime/frames/posture-frames.schema.json), 예시 [`examples-ws/`](../../contracts/realtime/examples-ws/).
 

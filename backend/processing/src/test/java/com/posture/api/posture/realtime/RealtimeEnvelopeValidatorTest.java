@@ -2,6 +2,7 @@ package com.posture.api.posture.realtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,22 +26,15 @@ class RealtimeEnvelopeValidatorTest {
 	}
 
 	static Map<String, Object> featuresBody() {
-		Map<String, Object> features = new HashMap<>();
-		features.put("head_gap_delta", 0.0);
-		features.put("lateral_offset_delta", 0.2);
-		features.put("shoulder_tilt_delta", 0.0);
-		features.put("current_quality", 0.9);
-		features.put("baseline_quality", 0.8);
 		Map<String, Object> body = new HashMap<>();
-		body.put("schema_version", "2.0");
-		body.put("feature_version", "shoulder-relative-deltas-v1");
 		body.put("baseline_id", "00000000-0000-4000-8000-000000000001");
 		body.put("sequence", 0);
 		body.put("start_ms", 0);
 		body.put("end_ms", 1000);
 		body.put("phase", "running");
-		body.put("measurement_quality", "good");
-		body.put("features", features);
+		body.put("t_ms", 0);
+		body.put("p", Collections.nCopies(9, List.of(0.5, 0.4, 0.95)));
+		body.put("baseline", Collections.nCopies(9, List.of(0.5, 0.4)));
 		return body;
 	}
 
@@ -71,10 +65,10 @@ class RealtimeEnvelopeValidatorTest {
 	}
 
 	@Test
-	void poorSegmentWithNullFeaturesPasses() {
+	void unmeasurableSegmentWithNullPointsPasses() {
 		Map<String, Object> body = featuresBody();
-		body.put("measurement_quality", "poor");
-		body.put("features", null);
+		body.put("phase", "unmeasurable");
+		body.put("p", null);
 		assertThat(RealtimeEnvelopeValidator.validateFeaturesMessage(envelope("features", body))).isEmpty();
 	}
 
@@ -85,7 +79,7 @@ class RealtimeEnvelopeValidatorTest {
 		assertThat(RealtimeEnvelopeValidator.validateFeaturesMessage(envelope)).anyMatch(e -> e.contains("landmarks"));
 
 		Map<String, Object> body = featuresBody();
-		((Map<String, Object>)body.get("features")).put("nose_x", 0.5);
+		body.put("nose_x", 0.5);
 		assertThat(RealtimeEnvelopeValidator.validateFeaturesMessage(envelope("features", body)))
 			.anyMatch(e -> e.contains("nose_x"));
 	}
@@ -107,10 +101,10 @@ class RealtimeEnvelopeValidatorTest {
 	}
 
 	@Test
-	void nonFiniteFeatureIsRejected() {
+	void nonFinitePointIsRejected() {
 		Map<String, Object> body = featuresBody();
-		((Map<String, Object>)body.get("features")).put("head_gap_delta", Double.NaN);
+		body.put("p", Collections.nCopies(9, List.of(Double.NaN, 0.4, 1.0)));
 		assertThat(RealtimeEnvelopeValidator.validateFeaturesMessage(envelope("features", body)))
-			.anyMatch(e -> e.contains("head_gap_delta"));
+			.anyMatch(e -> e.contains("body.p"));
 	}
 }

@@ -29,7 +29,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * 생성·종료·조회는 HTTP, 측정 입력은 실시간 채널이 쓴다. 입력마다 세션 잠금 안에서 추론, 판정, 새 사건의 DB 기록을 한다.
  * DB 쓰기가 실패해도 판정 상태는 유지되고, 같은 요청을 다시 보내면 남은 사건을 쓴다(503 다음 성공).
- * 실시간 v2는 좌표 구간을 받아 {@link FrameFeatures}로 특징 변화량을 계산한 뒤 같은 추론·판정 흐름에 넣는다(A안).
+ * 실시간에는 좌표 구간과 기준 자세를 추론 서버에 보내고 관측을 판정에 사용한다.
  * KST 자정에는 실시간 연결이 {@link #rollover}로 이전 세션을 끝내고 새 세션으로 잇는다(BE-6 ① B안).
  */
 @Service
@@ -159,8 +159,7 @@ public class SessionService {
 			throw ApiError.ended();
 		}
 		var stored = baselines.find(owner, session.row().baselineId());
-		var features = stored == null ? null : FrameFeatures.baseline(stored.landmarks());
-		if (features == null) {
+		if (stored == null) {
 			throw new ApiError(409, "BASELINE_REQUIRED", "register a baseline first");
 		}
 		locks.withLock(
@@ -170,34 +169,22 @@ public class SessionService {
 				session.connected(true);
 				return null;
 			});
-		return new Realtime(features, session.row().alertEnabled(), session.row().startedAt());
+		return new Realtime(stored.landmarks(), session.row().alertEnabled(), session.row().startedAt());
 	}
 
 	/**
-	 * 실시간 v2 좌표 구간 하나: 특징 변화량 계산 → 기존 추론·판정 흐름. 처리 뒤의 진행 상황을 돌려준다.
+	 * 실시간 좌표 구간 하나: HTTP 좌표 추론 → 기존 판정 흐름. 처리 뒤의 진행 상황을 돌려준다.
 	 *
 	 * v2는 재전송이 없으므로 같은 순번은 409 CONFLICT다.
 	 */
-	public Status frames(long owner, UUID id, FrameInterval interval, FrameFeatures.Features baseline) {
-		var computed = FrameFeatures.interval(interval, baseline);
+	public Status frames(long owner, UUID id, FrameInterval interval, SessionRequests.Landmarks baseline) {
 		var session = require(owner, id);
 		return session.locked(
 			() -> {
 				if (session.input(interval.sequence()) != null) {
 					throw ApiError.conflict("duplicate interval");
 				}
-				var request = new InferenceRequest(
-					"2.0",
-					"shoulder-relative-deltas-v1",
-					session.row().baselineId(),
-					interval.sequence(),
-					interval.startMs(),
-					interval.endMs(),
-					Observation.Phase.valueOf(interval.phase().name()),
-					computed == null
-						? InferenceRequest.MeasurementQuality.poor
-						: InferenceRequest.MeasurementQuality.good,
-					computed);
+				var request = InferenceRequest.from(session.row().baselineId(), interval, baseline);
 				accept(session, request);
 				return status(session.engine());
 			});
@@ -498,33 +485,34 @@ public class SessionService {
 		try {
 			var bytes = new ByteArrayOutputStream();
 			try (var output = new DataOutputStream(bytes)) {
-				output.writeUTF(request.schemaVersion());
-				output.writeUTF(request.featureVersion());
 				output.writeUTF(request.baselineId().toString());
 				output.writeLong(request.sequence());
 				output.writeLong(request.startMs());
 				output.writeLong(request.endMs());
 				output.writeUTF(request.phase().name());
-				output.writeUTF(request.measurementQuality().name());
-				output.writeBoolean(request.features() != null);
-				if (request.features() != null) {
-					var features = request.features();
-					output.writeDouble(features.headGapDelta());
-					output.writeDouble(features.lateralOffsetDelta());
-					output.writeDouble(features.shoulderTiltDelta());
-					output.writeDouble(features.currentQuality());
-					output.writeDouble(features.baselineQuality());
+				for (var point : request.baseline()) {
+					for (var value : point) {
+						output.writeDouble(value);
+					}
+				}
+				output.writeLong(request.tMs() == null ? -1 : request.tMs());
+				if (request.p() != null) {
+					for (var point : request.p()) {
+						for (var value : point) {
+							output.writeDouble(value);
+						}
+					}
 				}
 			}
 			return Json.sha256(bytes.toByteArray());
 		} catch (IOException impossible) {
-			throw new IllegalStateException("cannot fingerprint feature request", impossible);
+			throw new IllegalStateException("cannot fingerprint inference request", impossible);
 		}
 	}
 
-	/** 실시간 v2 측정 연결에 필요한 것: 세션 기준 자세의 특징, 알림을 켰는지. */
+	/** 실시간 v2 측정 연결에 필요한 것: 세션 기준 자세의 좌표, 알림을 켰는지. */
 	/** {@code startedAt}은 서버가 S1을 받은 시각(DB {@code started_at})이다. 앱에 그대로 알린다(ADR 0028). */
-	public record Realtime(FrameFeatures.Features baseline, boolean alertEnabled, Instant startedAt) {
+	public record Realtime(SessionRequests.Landmarks baseline, boolean alertEnabled, Instant startedAt) {
 	}
 
 	/**

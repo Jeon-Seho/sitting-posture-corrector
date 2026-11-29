@@ -17,7 +17,7 @@
 
 | 토픽 | 생산 → 소비 | `kind` | 본문 | 스키마 |
 | --- | --- | --- | --- | --- |
-| `posture.features` | 입구 → 추론 | `session_started` / `features` / `session_ended` | 정책·기준 ID·화면 크기 / 특징 입력 / `end_ms` | [kafka-features](kafka-features.schema.json) |
+| `posture.features` | 입구 → 추론 | `session_started` / `features` / `session_ended` | 정책·기준 ID·화면 크기 / 프레임 좌표 9점과 기준 자세 9점 / `end_ms` | [kafka-features](kafka-features.schema.json) |
 | `posture.inference` | 추론 → 판정 | `session_started` / `observation` / `session_ended` | 시작·종료는 그대로 전달 / 관측 v2 | [kafka-inference](kafka-inference.schema.json) |
 | `posture.episodes` | 판정 → 게이트웨이 | `observation` / `decision` / `progress` | 구간마다 앱 관측 4.0 재료(good·bad·점수·`hold_ms`·`recovery_ms`, D-57) / 사건 + 그 시점 요약 + `last_sequence` / 약 1초마다 `last_sequence`와 요약 | [kafka-episodes](kafka-episodes.schema.json) |
 | `posture.alerts` | 판정 결과 저장 → 게이트웨이(`ws`) | `alert` | 표시할 알림만(세션 알림 켜짐·10초 안의 사건·재전송 제외, D-54) — `event_id`·`kind`·`deviation_type`·`timestamp_ms`·`onset_ms` | [kafka-alerts](kafka-alerts.schema.json) |
@@ -26,7 +26,7 @@
 
 좌표 생산자는 [posture.keypoints](kafka-keypoints.schema.json)에 평탄화 본문을 발행한다.
 J1은 기존 구독·체크포인트와 keypoints.jsonl을 그대로 사용한다. 별도 메시지 구분이나 파일 분리는 없다.
-내부 features/inference/episodes/stored 토픽 구조는 기존 규격이다. 세부 결정은
+features 본문은 [HTTP와 공통인 평탄화 추론 요청](../inference-request.schema.json)이다. inference/episodes/stored와 공통 봉투는 기존 규격을 유지한다. 세부 결정은
 [ADR 0053](../../docs/decisions/0053-realtime-flat-input-and-server-filter-removal.md)을 따른다.
 
 공통 봉투: `schema_version`, `message_id`(UUID), `session_id`(UUID), `user_id`, `produced_at`(UTC), `kind`, `body`.

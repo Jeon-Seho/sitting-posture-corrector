@@ -19,9 +19,8 @@ import org.posegood.api.common.ApiError;
 import org.posegood.api.common.Json;
 import org.posegood.api.contract.FrameInterval;
 import org.posegood.api.contract.InferenceRequest;
-import org.posegood.api.contract.Observation;
 import org.posegood.api.contract.Policy;
-import org.posegood.api.session.FrameFeatures;
+import org.posegood.api.contract.SessionRequests;
 import org.posegood.api.session.SessionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -115,10 +114,9 @@ final class KafkaPipeline implements MeasurementPipeline, AutoCloseable {
 			});
 	}
 
-	/** 구간 하나: 특징 변화량 계산 → {@code features} 발행 → 브로커 확인 뒤 반환. 순서·중복·시간 한도는 local과 같은 오류. */
+	/** 구간 하나: 좌표와 기준 자세를 묶어 {@code features} 발행 → 브로커 확인 뒤 반환. 순서·중복·시간 한도는 local과 같은 오류. */
 	@Override
-	public Accepted frames(long owner, UUID sessionId, FrameInterval interval, FrameFeatures.Features baseline) {
-		var computed = FrameFeatures.interval(interval, baseline);
+	public Accepted frames(long owner, UUID sessionId, FrameInterval interval, SessionRequests.Landmarks baseline) {
 		var session = sessions.require(owner, sessionId);
 		return session.locked(
 			() -> {
@@ -135,19 +133,8 @@ final class KafkaPipeline implements MeasurementPipeline, AutoCloseable {
 				if (interval.endMs() > maxSessionMs) {
 					throw ApiError.limit("session time limit reached");
 				}
-				var body = new InferenceRequest(
-					"2.0",
-					"shoulder-relative-deltas-v1",
-					state.baselineId,
-					interval.sequence(),
-					interval.startMs(),
-					interval.endMs(),
-					Observation.Phase.valueOf(interval.phase().name()),
-					computed == null
-						? InferenceRequest.MeasurementQuality.poor
-						: InferenceRequest.MeasurementQuality.good,
-					computed);
-				send(sessionId, owner, "features", body);
+				var request = InferenceRequest.from(state.baselineId, interval, baseline);
+				send(sessionId, owner, "features", request.body());
 				archive(sessionId, owner, interval);
 				state.lastSequence = interval.sequence();
 				state.lastEndMs = interval.endMs();

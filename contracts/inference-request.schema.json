@@ -1,28 +1,19 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://posegood.local/contracts/inference-request.schema.json",
-  "title": "Shoulder-relative feature inference request v2",
-  "description": "No video or landmarks. Consumers also enforce 0 < end_ms - start_ms <= 1500; JSON numbers must be finite.",
+  "title": "Single-frame coordinate inference request",
+  "description": "Shared by POST /infer and Kafka features. Receivers enforce a 1..1500 ms interval and t_ms in [start_ms, end_ms).",
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "schema_version",
-    "feature_version",
     "baseline_id",
     "sequence",
     "start_ms",
     "end_ms",
     "phase",
-    "measurement_quality",
-    "features"
+    "baseline"
   ],
   "properties": {
-    "schema_version": {
-      "const": "2.0"
-    },
-    "feature_version": {
-      "const": "shoulder-relative-deltas-v1"
-    },
     "baseline_id": {
       "description": "Random UUID for the camera calibration, never a participant identifier.",
       "type": "string",
@@ -44,37 +35,144 @@
       "maximum": 86400000
     },
     "phase": {
-      "enum": ["running", "rest", "away"]
-    },
-    "measurement_quality": {
-      "enum": ["good", "poor"]
-    },
-    "features": {
-      "anyOf": [
-        { "type": "null" },
-        { "$ref": "#/$defs/features" }
+      "enum": [
+        "running",
+        "unmeasurable",
+        "rest",
+        "away"
       ]
+    },
+    "t_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "p": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "minItems": 9,
+          "maxItems": 9,
+          "items": {
+            "$ref": "#/$defs/joint"
+          }
+        }
+      ]
+    },
+    "baseline": {
+      "description": "Nine averaged baseline [x, y] points in the same joint order as the frames, without visibility.",
+      "type": "array",
+      "minItems": 9,
+      "maxItems": 9,
+      "items": {
+        "$ref": "#/$defs/baseline_point"
+      }
     }
   },
   "$defs": {
-    "features": {
-      "description": "Signed current minus baseline, normalized by shoulder width. The three deltas have no [-1,1] clamp. Score scales remain unvalidated rules. Visibility is retained as metadata; the frontend supplies unmeasurable intervals and no numeric visibility cutoff is applied here.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "head_gap_delta",
-        "lateral_offset_delta",
-        "shoulder_tilt_delta",
-        "current_quality",
-        "baseline_quality"
+    "joint": {
+      "type": "array",
+      "minItems": 3,
+      "prefixItems": [
+        {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 2
+        },
+        {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 2
+        },
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
       ],
-      "properties": {
-        "head_gap_delta": { "type": "number" },
-        "lateral_offset_delta": { "type": "number" },
-        "shoulder_tilt_delta": { "type": "number" },
-        "current_quality": { "type": "number", "minimum": 0, "maximum": 1 },
-        "baseline_quality": { "type": "number", "minimum": 0, "maximum": 1 }
+      "items": false
+    },
+    "baseline_point": {
+      "description": "[x, y]",
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "minItems": 2,
+      "maxItems": 2
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "phase": {
+            "const": "running"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "t_ms",
+          "p"
+        ],
+        "properties": {
+          "p": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "phase": {
+            "const": "unmeasurable"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "p"
+        ],
+        "properties": {
+          "p": {
+            "const": null
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "phase": {
+            "enum": [
+              "rest",
+              "away"
+            ]
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "t_ms"
+              ]
+            },
+            {
+              "required": [
+                "p"
+              ]
+            }
+          ]
+        }
       }
     }
-  }
+  ]
 }
