@@ -9,8 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -18,8 +23,10 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.posegood.api.account.PasswordResetRepository;
 import org.posegood.api.common.Json;
 import org.posegood.api.common.KstTime;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -34,7 +41,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 비밀번호 재설정(계획 0088)을 켠 API를 실제 MySQL(V2.7 {@code password_reset_token})로 확인하는 통합 시험.
+ * 비밀번호 재설정(계획 0088)을 켠 API를 실제 MySQL(V2.7 {@code password_reset_token}, V2.9 코드 칼럼)로 확인하는 통합 시험.
  *
  * SMTP 대신 보낸 메일을 대기열에 담는 발송기를 쓴다(실제 메일 도착은 운영 확인 몫). 계정·주소는 모두 합성이다.
  * 출처별 요청 제한(15분에 5번)은 이 시험 문맥 전체가 127.0.0.1 하나로 나눠 쓰므로, 재설정 요청 경로는
@@ -58,6 +65,9 @@ class PasswordResetMySqlIntegrationTest {
 
 	@LocalServerPort
 	int port;
+
+	@Autowired
+	PasswordResetRepository resets;
 
 	/** 보낸 메일을 {@link #OUTBOX}에 담는다. 기본 SMTP 발송기는 이 빈이 있으면 만들어지지 않는다. */
 	@TestConfiguration
@@ -260,5 +270,78 @@ class PasswordResetMySqlIntegrationTest {
 		assertEquals(410, confirm("never-issued-" + UUID.randomUUID(), "synthetic-password-2").status());
 		assertEquals(204, confirm(live, "synthetic-password-2").status());
 		assertEquals(200, client().login(email, "synthetic-password-2").status());
+	}
+
+	private int attemptCount(long id) throws SQLException {
+		try (var connection = database.connect();
+			var query = connection.prepareStatement(
+				"SELECT attempt_count FROM password_reset_token WHERE password_reset_token_id=?")) {
+			query.setLong(1, id);
+			var row = query.executeQuery();
+			assertTrue(row.next());
+			return row.getInt(1);
+		}
+	}
+
+	/**
+	 * V2.9(계획 0101) 저장소: 코드 해시를 같은 행에 넣고, 그 계정의 살아 있는 최신 행을 찾고, 시도를 원자적으로 5번까지만 세고,
+	 * 5번에 닿은 행만 소비한다(링크도 함께 무효). V2.8 API가 만든 행은 code_hash가 NULL이다.
+	 */
+	@Test
+	void codeAttemptsAreCountedAtomically() throws Exception {
+		String email = email();
+		assertEquals(200, client().register(email).status());
+		long owner = userId(email);
+		Instant now = Instant.now();
+		Instant expires = now.plus(Duration.ofMinutes(30));
+
+		String oldHash = Json.sha256(("v28-" + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8));
+		resets.insert(owner, oldHash, now.minusSeconds(60), expires);
+		var linkOnly = resets.findLive(owner, now);
+		assertEquals(oldHash, linkOnly.tokenHash());
+		assertNull(linkOnly.codeHash());
+
+		String tokenHash = Json.sha256(("tok-" + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8));
+		String codeHash = Json.sha256((tokenHash + ":K7M4QX").getBytes(StandardCharsets.UTF_8));
+		resets.insert(owner, tokenHash, codeHash, now, expires);
+		var live = resets.findLive(owner, now);
+		assertEquals(owner, live.owner());
+		assertEquals(tokenHash, live.tokenHash());
+		assertEquals(codeHash, live.codeHash());
+		assertEquals(0, attemptCount(live.id()));
+		assertNull(resets.findLive(owner, expires.plusSeconds(1)));
+
+		// 아직 5번에 닿지 않은 행은 소비하지 않는다.
+		assertEquals(0, resets.exhaust(live.id(), now, 5));
+
+		// 같은 행에 동시에 12번: 성공한 UPDATE는 정확히 5번.
+		var pool = Executors.newFixedThreadPool(12);
+		try {
+			var start = new CountDownLatch(1);
+			var results = new ArrayList<Future<Integer>>();
+			for (int i = 0; i < 12; i++) {
+				results.add(pool.submit(() -> {
+					start.await();
+					return resets.attempt(live.id(), now, 5);
+				}));
+			}
+			start.countDown();
+			int counted = 0;
+			for (var result : results) {
+				counted += result.get(30, TimeUnit.SECONDS);
+			}
+			assertEquals(5, counted);
+		} finally {
+			pool.shutdownNow();
+		}
+		assertEquals(5, attemptCount(live.id()));
+		assertEquals(0, resets.attempt(live.id(), now, 5));
+
+		// 5번에 닿은 행은 한 번만 소비되고, 그 뒤 같은 행의 링크 소비도 0.
+		assertEquals(1, resets.exhaust(live.id(), now, 5));
+		assertEquals(0, resets.exhaust(live.id(), now, 5));
+		assertEquals(0, resets.consume(live.id(), now));
+		// 살아 있는 최신 행은 이제 링크 전용 행이다.
+		assertEquals(linkOnly.id(), resets.findLive(owner, now).id());
 	}
 }
