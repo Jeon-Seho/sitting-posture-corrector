@@ -347,3 +347,8 @@ api-server가 `posture.episodes`을 따로 구독해(그룹 `report-store`) `pos
   (기본 0.7·3·3·60 — 입출구 서버 `posegood.default-policy.*`와 같아야 한다).
 - 시험 서버에서만 `.env`에 `REPORT_TEST_FIXTURES_ENABLED=true` — 통합 테스트 11단계가 시험 계정·기준 자세·세션 행
   (`test-*@example.invalid`, 합성 좌표)을 만들어 저장·재전송 멱등·제외 구간(휴식·끝 공백)을 확인하고 지운다. 운영에서는 켜지 않는다.
+
+## 모델 서버 (D-31, Win 10 WSL2 우분투 192.168.0.117)
+
+추론 서비스만 따로 띄우는 서버. WSL 안 Docker Engine + `infra/compose/model-server.yaml`, 메인 서버와는 Kafka 9094로만 통신한다.
+설치·전환·되돌리기 절차는 [`infra/model-server/README.md`](model-server/README.md).

@@ -87,6 +87,12 @@ ACCOPT=""
 [ "$(envval POSEGOOD_EMAIL_VERIFICATION_ENABLED)" = "true" ] && ACCOPT="--account-file $IT_ACCOUNT_FILE"
 API="${API_URL:-http://localhost:$(envor API_SERVER_HOST_PORT 8080)}"
 INFER="${INFERENCE_URL:-http://localhost:$(envor INFERENCE_HOST_PORT 8000)}"
+# (D-31) 추론 위치 — local: 이 서버의 inference-service 컨테이너 / remote: 모델 서버(GPU_PC_IP, WSL)가 Kafka 9094로 소비.
+# remote이면 1단계 컨테이너·시간대와 6단계 /health 대신 컨슈머 그룹 inference-service의 멤버 HOST를 본다.
+INFER_LOC="$(envor INFERENCE_LOCATION local)"
+MODEL_IP="$(envval GPU_PC_IP)"
+CORE_CS="kafka redis hdfs-namenode hdfs-datanode spark api-server"
+[ "$INFER_LOC" = "remote" ] || CORE_CS="$CORE_CS inference-service"
 # 기대 프로젝트 이름: 환경변수로 줄 때만 비교한다(없으면 정보로만 출력).
 EXPECTED_PROJECT="${EXPECT_PROJECT:-}"
 TS="$(date +%Y%m%d-%H%M%S)"
@@ -141,6 +147,11 @@ if [ -f "$ENV_FILE" ]; then
     [ -n "$(envval "$k")" ] || MISSING="$MISSING $k"
   done
   if [ -n "$MISSING" ]; then fail ".env 필수 값" "없음:$MISSING (infra/compose/env.example 1·2장)"; else pass ".env 필수 값 (서버 주소·DB)"; fi
+  case "$INFER_LOC" in
+    local) pass "추론 위치 local (이 서버 inference-service)" ;;
+    remote) if [ -n "$MODEL_IP" ]; then pass "추론 위치 remote (모델 서버 $MODEL_IP, D-31)"; else fail "추론 위치 remote" ".env GPU_PC_IP(모델 서버 IP) 없음"; fi ;;
+    *) fail "추론 위치" "INFERENCE_LOCATION=$INFER_LOC — local 또는 remote" ;;
+  esac
   # IP·바인딩 주소 형식(IPv4)과 포트 범위
   BADV=""
   for k in SERVER_LAN_IP GPU_PC_IP API_SERVER_BIND INFERENCE_BIND IO_API_BIND; do
@@ -278,7 +289,7 @@ STRAY="$(docker volume ls --format '{{.Name}}' | grep -E '_(kafka-data|redis-dat
 
 # ---------------------------------------------------------------------
 step "1. 컨테이너 상태"
-for c in kafka redis hdfs-namenode hdfs-datanode spark api-server inference-service; do
+for c in $CORE_CS; do
   st="$(docker inspect "$c" --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}}' 2>/dev/null || echo "없음 -")"
   run="${st%% *}"; health="${st##* }"
   if [ "$run" = "running" ] && { [ "$health" = "healthy" ] || [ "$health" = "-" ]; }; then pass "$c ($st)"
@@ -286,11 +297,16 @@ for c in kafka redis hdfs-namenode hdfs-datanode spark api-server inference-serv
 done
 # (D-20) 컨테이너 시간대 = 한국 시각(+0900)
 TZ_BAD=""
-for c in kafka redis hdfs-namenode hdfs-datanode spark api-server inference-service; do
+for c in $CORE_CS; do
   z="$(docker exec "$c" date +%z 2>/dev/null || echo '?')"
   [ "$z" = "+0900" ] || TZ_BAD="$TZ_BAD $c($z)"
 done
-if [ -z "$TZ_BAD" ]; then pass "컨테이너 시간대 KST(+0900) 7개 (D-20)"
+if [ "$INFER_LOC" = "remote" ]; then
+  ST_LOCAL="$(docker inspect inference-service --format '{{.State.Status}}' 2>/dev/null || echo 없음)"
+  if [ "$ST_LOCAL" = "running" ]; then fail "메인 서버 inference-service" "추론 위치 remote인데 이 서버 추론도 running — 모델 서버와 파티션을 나눠 받음(docker stop inference-service, infra/model-server/README.md 6장)"
+  else pass "메인 서버 inference-service 정지 (추론 위치 remote — $ST_LOCAL)"; fi
+fi
+if [ -z "$TZ_BAD" ]; then pass "컨테이너 시간대 KST(+0900) $(echo $CORE_CS | wc -w)개 (D-20)"
 else fail "컨테이너 시간대" "KST 아님:$TZ_BAD — $DC up -d --force-recreate 필요(D-20)"; fi
 
 # ---------------------------------------------------------------------
@@ -404,8 +420,17 @@ elif echo "$SDB" | python3 -c "import json,sys;sys.exit(0 if json.load(sys.stdin
 else
   fail "서비스 DB (D-32·D-51)" "$(echo "$SDB" | python3 -c "import json,sys;print('; '.join(json.load(sys.stdin).get('problems',[])))")"
 fi
-IH="$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$INFER/health")"
-if [ "$IH" = "200" ]; then pass "inference-service /health"; else fail "inference-service /health" "HTTP $IH"; fi
+if [ "$INFER_LOC" = "remote" ]; then
+  # (D-31) 모델 서버 추론 — /health는 모델 서버 안(127.0.0.1)에서만 열려 있어 그룹 멤버로 확인한다
+  MEMB="$($KT/kafka-consumer-groups.sh $BS --describe --group inference-service --members 2>/dev/null | awk 'NR>1 && $3 ~ /^\// {print $3}' | sort -u | tr '\n' ' ')"
+  if [ -z "$MODEL_IP" ]; then fail "원격 추론 (모델 서버)" ".env GPU_PC_IP(모델 서버 IP)가 비어 있음"
+  elif [ "$MEMB" = "/$MODEL_IP " ]; then pass "원격 추론 — 그룹 inference-service 멤버 $MODEL_IP 만 (모델 서버)"
+  elif [ -z "$MEMB" ]; then fail "원격 추론 (모델 서버)" "그룹 inference-service에 활성 멤버 없음 — 모델 서버 REALTIME_ENABLED=true·setup_wsl.sh status 확인"
+  else fail "원격 추론 (모델 서버)" "그룹 멤버 HOST: $MEMB(기대 /$MODEL_IP 하나)"; fi
+else
+  IH="$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$INFER/health")"
+  if [ "$IH" = "200" ]; then pass "inference-service /health"; else fail "inference-service /health" "HTTP $IH"; fi
+fi
 GRP="$($KT/kafka-consumer-groups.sh $BS --describe --group judge 2>/dev/null)"
 echo "$GRP" >>"$OUT/run.log"
 NC="$(echo "$GRP" | awk '$2=="posture.inference" && $7 ~ /consumer/ {print $7}' | sort -u | wc -l)"
