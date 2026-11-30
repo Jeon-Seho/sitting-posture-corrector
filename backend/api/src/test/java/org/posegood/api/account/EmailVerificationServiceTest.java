@@ -2,6 +2,7 @@ package org.posegood.api.account;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -117,13 +118,17 @@ class EmailVerificationServiceTest {
 			return row.consumed == null && at.isBefore(row.expires) ? row : null;
 		}
 
+		/** 실제 SQL과 같게: 틀린 것만 하나 세고, {@code limit}번째면 그 행을 끝낸다(consumed). */
 		@Override
-		public int attempt(long id, Instant at, int limit) {
+		public int miss(long id, Instant at, int limit) {
 			var row = open(id, at);
 			if (row == null || row.verified != null || row.attempts >= limit) {
 				return 0;
 			}
 			row.attempts++;
+			if (row.attempts >= limit) {
+				row.consumed = at;
+			}
 			return 1;
 		}
 
@@ -219,15 +224,57 @@ class EmailVerificationServiceTest {
 		assertThrows(ApiError.class, () -> service.register(null, "new@example.test", () -> "bad"));
 	}
 
+	/** 5번째로 틀리면 그 요청이 끝나(consumed) 맞는 코드도 410이다(계획 0101, 2026-12-01 찾기와 같게). */
 	@Test
-	void fiveWrongAttemptsInvalidateEvenTheCorrectCode() {
+	void fiveWrongCodesEndTheRequestEvenForTheCorrectCode() {
 		String id = service.request("new@example.test", "client");
 		String code = code();
+		for (int i = 0; i < 4; i++) {
+			assertThrows(ApiError.class, () -> service.confirm(id, wrong(code)));
+		}
+		assertNull(rows.rows.get(0).consumed);
+		assertThrows(ApiError.class, () -> service.confirm(id, wrong(code)));
+		assertEquals(5, rows.rows.get(0).attempts);
+		assertEquals(NOW, rows.rows.get(0).consumed);
+		assertThrows(ApiError.class, () -> service.confirm(id, code));
+		assertThrows(ApiError.class, () -> service.confirm(id, wrong(code)));
+		assertEquals(5, rows.rows.get(0).attempts);
+		assertNull(rows.rows.get(0).verified);
+	}
+
+	/** 맞은 확인은 세지 않는다 — 횟수는 틀린 코드의 수다. */
+	@Test
+	void correctCodeIsNotCounted() {
+		String id = service.request("new@example.test", "client");
+		service.confirm(id, code());
+		assertEquals(0, rows.rows.get(0).attempts);
+	}
+
+	/** 4번 틀린 뒤 5번째에 맞히면 통과하고 가입도 된다. */
+	@Test
+	void fourWrongCodesThenTheCorrectOnePasses() {
+		String id = service.request("new@example.test", "client");
+		String code = code();
+		for (int i = 0; i < 4; i++) {
+			assertThrows(ApiError.class, () -> service.confirm(id, wrong(code)));
+		}
+		service.confirm(id, code);
+		assertEquals(4, rows.rows.get(0).attempts);
+		assertEquals("created", service.register(id, "new@example.test", () -> "created"));
+	}
+
+	/** 인증을 마친 뒤 들어온 틀린 코드는 세지 않고 확인 증명도 그대로다. */
+	@Test
+	void wrongCodeAfterVerificationKeepsTheProof() {
+		String id = service.request("new@example.test", "client");
+		String code = code();
+		service.confirm(id, code);
 		for (int i = 0; i < 5; i++) {
 			assertThrows(ApiError.class, () -> service.confirm(id, wrong(code)));
 		}
-		assertEquals(5, rows.rows.get(0).attempts);
-		assertThrows(ApiError.class, () -> service.confirm(id, code));
+		assertEquals(0, rows.rows.get(0).attempts);
+		assertNull(rows.rows.get(0).consumed);
+		assertEquals("created", service.register(id, "new@example.test", () -> "created"));
 	}
 
 	@Test
@@ -246,7 +293,8 @@ class EmailVerificationServiceTest {
 	void codeIsAcceptedInLowerCaseWithSpacesOrDash() {
 		String id = service.request("new@example.test", "client");
 		String code = code();
-		service.confirm(id, " " + code.substring(0, 3).toLowerCase(java.util.Locale.ROOT) + "-" + code.substring(3) + " ");
+		String typed = code.substring(0, 3).toLowerCase(java.util.Locale.ROOT) + "-" + code.substring(3);
+		service.confirm(id, " " + typed + " ");
 		assertEquals("created", service.register(id, "new@example.test", () -> "created"));
 	}
 

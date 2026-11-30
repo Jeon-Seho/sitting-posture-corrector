@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.timeout;
@@ -136,12 +137,43 @@ class AccountMailIntegrationTest {
 		assertEquals("ACCOUNT_EXISTS", exists.body().get("code").asString());
 		row = jdbc.queryForMap("SELECT attempt_count,verified_at,consumed_at FROM email_verification_token"
 			+ " WHERE login_email=? ORDER BY issued_at DESC LIMIT 1", email);
-		assertEquals(2, ((Number)row.get("attempt_count")).intValue());
+		// 틀린 코드만 센다(계획 0101, 2026-12-01): 틀림 1 + 맞음 1 → 1. 찾기의 attempt_count와 같은 뜻.
+		assertEquals(1, ((Number)row.get("attempt_count")).intValue());
 		assertNotNull(row.get("verified_at"));
 		assertNull(row.get("consumed_at"), "failed registration must roll back the proof consumption");
 		assertEquals(1, jdbc.queryForObject(
 			"SELECT COUNT(*) FROM email_verification_token WHERE login_email=? AND consumed_at IS NOT NULL",
 			Integer.class, email));
+	}
+
+	/**
+	 * 실제 SQL({@code EmailVerificationRepository.miss}): 4번 틀려도 살아 있고, 5번째 틀림에 같은 문장에서 {@code consumed_at}이
+	 * 채워져 맞는 코드도 410이다. 출처 한도를 쓰지 않게 서비스를 직접 부른다.
+	 */
+	@Test
+	void fifthWrongCodeEndsTheRequestInTheTable() {
+		String email = "miss-it-" + UUID.randomUUID() + "@example.invalid";
+		String id = verification.request(email, "miss-it-client");
+		var codes = ArgumentCaptor.forClass(String.class);
+		verify(mailer).sendVerification(eq(email), codes.capture(), eq(5L));
+		String code = codes.getValue();
+		String wrong = code.equals("222222") ? "333333" : "222222";
+		String state = "SELECT attempt_count,verified_at,consumed_at FROM email_verification_token WHERE login_email=?";
+		for (int i = 0; i < 4; i++) {
+			assertEquals(410, assertThrows(ApiError.class, () -> verification.confirm(id, wrong)).status());
+		}
+		var row = jdbc.queryForMap(state, email);
+		assertEquals(4, ((Number)row.get("attempt_count")).intValue());
+		assertNull(row.get("consumed_at"));
+		assertEquals(410, assertThrows(ApiError.class, () -> verification.confirm(id, wrong)).status());
+		row = jdbc.queryForMap(state, email);
+		assertEquals(5, ((Number)row.get("attempt_count")).intValue());
+		assertNotNull(row.get("consumed_at"), "the fifth miss must end the request in the same statement");
+		assertEquals(410, assertThrows(ApiError.class, () -> verification.confirm(id, code)).status());
+		assertEquals(410, assertThrows(ApiError.class, () -> verification.confirm(id, wrong)).status());
+		row = jdbc.queryForMap(state, email);
+		assertEquals(5, ((Number)row.get("attempt_count")).intValue());
+		assertNull(row.get("verified_at"));
 	}
 
 	/** 출처별 제한(15분 5회)을 피하려고 HTTP 대신 서비스를 직접 부르고 출처 이름을 나눈다. 시작 신호에 맞춰 함께 부른다. */

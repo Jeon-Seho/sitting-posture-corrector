@@ -28,8 +28,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 재시작하거나 배포해도 진행 중인 인증이 이어진다(계획 0096, 2026-11-23 결정). 수명은 설정 {@code lifetime}(기본 5분, 찾기와 같음 —
  * 계획 0101, 2026-12-01)이고 코드와 확인 증명이 같은 수명을 쓴다: 코드를 받은 때부터 그 안에 가입까지 끝내야 한다. 쿠키도 같은 수명.</li>
  * <li>확인: 같은 브라우저(요청 번호)에서 코드를 맞히면 확인 시각을 남긴다. 입력은 재설정과 같이 대문자로 바꾸고 공백·{@code -}를
- * 뺀다({@link MailCode#normalize}). 형식이 틀린 입력은 410이지만 시도로 세지 않는다. 시도는 요청마다
- * {@link #MAX_ATTEMPTS}번이고, 넘으면 맞는 코드도 받지 않는다.</li>
+ * 뺀다({@link MailCode#normalize}). 형식이 틀린 입력은 410이지만 세지 않는다. 비교를 먼저 하고 <b>틀린 코드만</b> 원자적으로
+ * 세어 요청마다 {@link MailCode#MAX_MISSES}번째로 틀리면 같은 문장에서 그 요청을 끝낸다. 맞은 확인은 세지 않는다 — 4번 틀린 뒤
+ * 맞히면 통과(비밀번호 찾기와 같음, 계획 0101 2026-12-01).</li>
  * <li>가입: 확인한 이메일과 가입 이메일이 같을 때, 증명 소비와 계정 생성을 한 트랜잭션으로 한다. 가입이 실패하면 소비도 되돌려
  * 같은 증명으로 다시 시도할 수 있다.</li>
  * </ul>
@@ -39,7 +40,6 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @Service
 public class EmailVerificationService {
-	static final int MAX_ATTEMPTS = 5;
 	private final boolean enabled;
 	private final Duration lifetime;
 	private final Duration resendInterval;
@@ -125,8 +125,9 @@ public class EmailVerificationService {
 	}
 
 	/**
-	 * 같은 브라우저(요청 번호)에서 코드를 확인한다. 없거나·만료·확인됨·사용됨·시도 초과·틀린 코드·형식이 틀린 입력은 모두 410.
-	 * 형식이 틀린 입력은 시도로 세지 않는다(FE도 보내지 않는다).
+	 * 같은 브라우저(요청 번호)에서 코드를 확인한다. 없거나·만료·확인됨·사용됨(5번 틀려 끝난 요청 포함)·틀린 코드·형식이 틀린
+	 * 입력은 모두 410. 형식이 틀린 입력은 세지 않는다(FE도 보내지 않는다). 틀린 코드만 {@link EmailVerificationRepository#miss}로
+	 * 센다. 센 값은 이 메서드가 트랜잭션 밖이라 바로 커밋된다.
 	 */
 	public void confirm(String id, String rawCode) {
 		requireEnabled();
@@ -136,14 +137,14 @@ public class EmailVerificationService {
 		}
 		var stored = find(id);
 		Instant now = clock.instant();
-		if (verifications.attempt(stored.id(), now, MAX_ATTEMPTS) != 1) {
-			throw invalid();
-		}
-		if (!MessageDigest.isEqual(
+		boolean matches = MessageDigest.isEqual(
 			stored.codeHash().getBytes(StandardCharsets.US_ASCII),
-			codeHash(id, code).getBytes(StandardCharsets.US_ASCII))) {
+			codeHash(id, code).getBytes(StandardCharsets.US_ASCII));
+		if (!matches) {
+			verifications.miss(stored.id(), now, MailCode.MAX_MISSES);
 			throw invalid();
 		}
+		// 이미 끝난 요청(5번 틀림·새 요청·가입에 씀·확인됨·만료)이면 맞는 코드여도 0행이라 410.
 		if (verifications.verify(stored.id(), now) != 1) {
 			throw invalid();
 		}
