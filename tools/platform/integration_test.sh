@@ -131,8 +131,9 @@ if [ -f "$ENV_FILE" ]; then
   DUP="$(grep -oE '^[A-Z_][A-Z0-9_]*=' "$ENV_FILE" | tr -d = | sort | uniq -d | tr '\n' ' ')"
   if [ -z "$DUP" ]; then pass ".env 키 중복 없음"; else fail ".env 키 중복" "${DUP}— 마지막 줄이 쓰인다. 쓰는 값만 한 줄 남기기"; fi
   # (D-109) 지운 기능의 옛 키 — cep 판정기(D-38·D-53 → JUDGE_*), posture_app 접속(D-38 → SERVICE_DB_SCHEMA)
-  OLD="$(grep -oE '^(CEP_[A-Z0-9_]+|DB_NAME)=' "$ENV_FILE" | tr -d = | tr '\n' ' ')"
-  if [ -z "$OLD" ]; then pass ".env 옛 키 없음 (CEP_*·DB_NAME)"; else fail ".env 옛 키" "${OLD}— 더 읽지 않는 값. 지우기(JUDGE_*·SERVICE_DB_SCHEMA를 쓴다)"; fi
+  #   (D-114) #153이 좌표 적재 토픽·스위치를 없앰 → POSEGOOD_ARCHIVE_KEYPOINTS(좌표는 posture.features 본문으로 항상 J1에)
+  OLD="$(grep -oE '^(CEP_[A-Z0-9_]+|DB_NAME|POSEGOOD_ARCHIVE_KEYPOINTS)=' "$ENV_FILE" | tr -d = | tr '\n' ' ')"
+  if [ -z "$OLD" ]; then pass ".env 옛 키 없음 (CEP_*·DB_NAME·POSEGOOD_ARCHIVE_KEYPOINTS)"; else fail ".env 옛 키" "${OLD}— 더 읽지 않는 값. 지우기(JUDGE_*·SERVICE_DB_SCHEMA를 쓴다, 좌표 적재 스위치는 #153에서 없어짐)"; fi
   if [ -n "$(tail -c1 "$ENV_FILE")" ]; then fail ".env 마지막 줄바꿈" "파일 끝에 줄바꿈이 없음 — echo >> .env 로 추가하면 앞 줄에 붙는다"; else pass ".env 마지막 줄바꿈"; fi
   # (D-24) 필수 값 — 실행 환경마다 다른 값(env.example 1·2장). 하나라도 없으면 compose도 시작하지 않는다(SERVER_LAN_IP·SERVICE_DB_SCHEMA)
   MISSING=""

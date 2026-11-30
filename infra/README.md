@@ -319,6 +319,9 @@ tools/platform/integration_test.sh                                           # 7
 - 며칠 지켜본 뒤 정리(2026-11-23 서버 정리, D-82): 옛 토픽 6개(`kafka-topics.sh --delete --topic posture.<이름>.v1`), 옛 그룹 3개(`kafka-consumer-groups.sh --delete --group <이름>-v1`),
   HDFS `hdfs dfs -rm -r -skipTrash /data/staging/realtime-v1 /data/staging/keypoints-v1 /data/checkpoints/j1-realtime-v1 /data/checkpoints/j1-keypoints-v1`.
   Redis `posture:v1:judge:*`는 1시간 뒤 저절로 사라진다.
+- **좌표 적재 토픽 정리(D-114, #153 배포 뒤)**: #153이 `posture.keypoints`와 J1 좌표 쿼리를 없앴다(좌표는 `posture.features` 본문으로 J1 `features.jsonl`에).
+  새 J1이 한 번 돈 뒤 — 토픽 `kafka-topics.sh --delete --topic posture.keypoints`, HDFS 체크포인트 `hdfs dfs -rm -r -skipTrash /data/checkpoints/j1-keypoints`.
+  옛 좌표 임시 폴더(`/data/staging/keypoints/topic=posture.keypoints`)는 J1이 보존 일수(7일)대로 지운다. `.env`의 `POSEGOOD_ARCHIVE_KEYPOINTS`는 지운다(통합 테스트 0단계 옛 키).
 
 ### Kafka 토픽 보존 설정 (D-82)
 
