@@ -186,7 +186,7 @@ class EmailVerificationServiceTest {
 	void normalizedEmailAndSixCharacterCodeAreBoundToTheBrowserAndConsumedOnce() {
 		String id = service.request(" New@Example.test ", "client");
 		String code = code();
-		assertEquals(true, code.matches("[" + PasswordResetService.CODE_ALPHABET + "]{6}"));
+		assertEquals(true, code.matches("[" + MailCode.ALPHABET + "]{6}"));
 		assertThrows(ApiError.class, () -> service.confirm("another-browser", code));
 		service.confirm(id, code);
 		assertThrows(ApiError.class, () -> service.register(id, "other@example.test", () -> "bad"));

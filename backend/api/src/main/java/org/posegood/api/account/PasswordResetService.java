@@ -2,11 +2,9 @@ package org.posegood.api.account;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
@@ -35,11 +33,11 @@ import jakarta.annotation.PreDestroy;
  * <li>요청: 가입 여부와 관계없이 같은 응답(202)을 바로 준다. 계정 확인·발급·메일 발송은 응답 뒤 별도 스레드에서 해
  * 응답 시간으로도 가입 여부가 드러나지 않게 한다. 출처별 제한({@link RequestLimiter}, 넘으면 429 + {@code Retry-After})과
  * 계정별 재발송 간격(조용히 202)을 둔다.</li>
- * <li>코드: 대문자+숫자 6자({@link #CODE_ALPHABET} 31자 중 고르게). DB에는 {@code SHA-256(token_hash + ":" + 코드)}만 둔다.
+ * <li>코드: 대문자+숫자 6자({@link MailCode} — 가입 인증과 같은 규칙). DB에는 {@code SHA-256(token_hash + ":" + 코드)}만 둔다.
  * {@code token_hash}는 행마다 다른 무작위 값의 SHA-256으로, 코드 해시를 행마다 다르게 하는 키다(원문은 어디에도 보내지 않는다).
  * 새로 발급하면 이전 코드는 무효다. 수명 5분(설정값).</li>
  * <li>코드 확인: 이메일로 계정을 좁힌 뒤 그 계정의 살아 있는 최신 행 하나와 비교한다. <b>틀린 코드만</b> 원자적으로 세어
- * 행마다 {@link #MAX_MISSES}번째로 틀리면 같은 문장에서 그 행을 소비한다. 맞은 확인(validate·confirm)은 세지 않는다.
+ * 행마다 {@link MailCode#MAX_MISSES}번째로 틀리면 같은 문장에서 그 행을 소비한다. 맞은 확인(validate·confirm)은 세지 않는다.
  * 틀린 횟수는 완료 트랜잭션 밖에서 커밋된다.</li>
  * <li>완료: 그 행을 원자적으로 한 번만 소비하고 새 비밀번호(BCrypt)를 저장한 뒤 그 사용자의 모든 로그인을 끊는다
  * (refresh 토큰 철회 + 실시간 연결 닫기). 자동으로 로그인시키지 않는다.</li>
@@ -52,13 +50,6 @@ import jakarta.annotation.PreDestroy;
 @Service
 public class PasswordResetService {
 	private static final Logger log = LoggerFactory.getLogger(PasswordResetService.class);
-	private static final SecureRandom RANDOM = new SecureRandom();
-	/** 코드 글자: 헷갈리는 0·O·1·I·L을 뺀 대문자+숫자 31자. FE·메일과 같은 약속이다. */
-	static final String CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
-	/** 저장·비교하는 코드 길이. 메일에는 가운데에 {@code -}를 넣어 보인다. */
-	static final int CODE_LENGTH = 6;
-	/** 메일(행) 하나에 틀릴 수 있는 횟수. 이 횟수째로 틀리면 그 행을 소비한다. 맞은 확인은 세지 않는다(계획 0101, 11/30). */
-	static final int MAX_MISSES = 5;
 
 	private final boolean enabled;
 	private final PasswordResetRepository resets;
@@ -167,10 +158,10 @@ public class PasswordResetService {
 			}
 			// token_hash는 칼럼이 NOT NULL·UNIQUE이고 코드 해시의 행별 키라 계속 만든다. 원문은 어디에도 보내지 않는다.
 			String tokenHash = hash(SocialPending.random());
-			String code = newCode();
+			String code = MailCode.newCode();
 			tx.executeWithoutResult(status -> {
 				resets.consumeAll(account.id(), now);
-				resets.insert(account.id(), tokenHash, codeHash(tokenHash, code), now, now.plus(lifetime));
+				resets.insert(account.id(), tokenHash, MailCode.hash(tokenHash, code), now, now.plus(lifetime));
 			});
 			mailer.sendReset(account.email(), code, lifetime.toMinutes());
 		} catch (RuntimeException failed) {
@@ -211,12 +202,12 @@ public class PasswordResetService {
 	 * <li>이메일 → 계정. 없거나 정상 상태가 아니거나 비밀번호 없는 계정이면 410.</li>
 	 * <li>그 계정의 살아 있는 최신 행. 없거나 코드가 없는 행(V2.8 API가 만든 옛 링크 행)이면 410.</li>
 	 * <li>바이트 비교. 맞으면 세지 않고 돌려준다.</li>
-	 * <li>틀리면 한 문장으로 하나 세고, {@link #MAX_MISSES}번째면 같은 문장에서 행을 소비한 뒤 410. 0행이어도(이미 5번·방금
+	 * <li>틀리면 한 문장으로 하나 세고, {@link MailCode#MAX_MISSES}번째면 같은 문장에서 행을 소비한 뒤 410. 0행이어도(이미 5번·방금
 	 * 소비·만료) 결과는 같은 410이다. 이 메서드는 트랜잭션 밖이라 센 값은 바로 커밋된다.</li>
 	 * </ol>
 	 */
 	private PasswordResetRepository.Live checkCode(String email, String code) {
-		String normalized = normalizeCode(code);
+		String normalized = MailCode.normalize(code);
 		if (normalized == null) {
 			throw invalid();
 		}
@@ -230,27 +221,13 @@ public class PasswordResetService {
 			throw invalid();
 		}
 		boolean matches = MessageDigest.isEqual(
-			codeHash(live.tokenHash(), normalized).getBytes(StandardCharsets.US_ASCII),
+			MailCode.hash(live.tokenHash(), normalized).getBytes(StandardCharsets.US_ASCII),
 			live.codeHash().getBytes(StandardCharsets.US_ASCII));
 		if (!matches) {
-			resets.miss(live.id(), now, MAX_MISSES);
+			resets.miss(live.id(), now, MailCode.MAX_MISSES);
 			throw invalid();
 		}
 		return live;
-	}
-
-	/** 입력 정리: 대문자로 바꾸고 공백·{@code -}를 모두 뺀다. 31자 글자 6자가 아니면 null(FE도 같은 정리를 해서 보낸다). */
-	static String normalizeCode(String code) {
-		String normalized = code.toUpperCase(Locale.ROOT).replaceAll("[\\s-]", "");
-		if (normalized.length() != CODE_LENGTH) {
-			return null;
-		}
-		for (int i = 0; i < normalized.length(); i++) {
-			if (CODE_ALPHABET.indexOf(normalized.charAt(i)) < 0) {
-				return null;
-			}
-		}
-		return normalized;
 	}
 
 	/**
@@ -303,20 +280,6 @@ public class PasswordResetService {
 
 	static String hash(String token) {
 		return Json.sha256(token.getBytes(StandardCharsets.UTF_8));
-	}
-
-	/** 31자 글자에서 6자를 고르게 뽑는다({@code nextInt(31)}이라 모듈로 편향이 없다). */
-	static String newCode() {
-		var code = new StringBuilder(CODE_LENGTH);
-		for (int i = 0; i < CODE_LENGTH; i++) {
-			code.append(CODE_ALPHABET.charAt(RANDOM.nextInt(CODE_ALPHABET.length())));
-		}
-		return code.toString();
-	}
-
-	/** 행마다 다른 {@code token_hash}를 섞어 같은 코드라도 해시가 다르다. 16진수 소문자 64자. */
-	static String codeHash(String tokenHash, String code) {
-		return Json.sha256((tokenHash + ":" + code).getBytes(StandardCharsets.UTF_8));
 	}
 
 	/** 오류 코드 {@code RESET_TOKEN_INVALID}는 FE·계약이 쓰는 이름이라 그대로 둔다. */
