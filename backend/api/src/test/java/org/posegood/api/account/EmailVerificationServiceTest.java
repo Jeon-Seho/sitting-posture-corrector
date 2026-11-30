@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +28,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** 합성 주소·코드만 사용. 표의 조건부 UPDATE는 아래 가짜 저장소가 흉내 내고, 실제 표는 MySQL 통합 시험 대상이다. */
 class EmailVerificationServiceTest {
 	private static final Instant NOW = Instant.parse("2026-11-16T01:00:00Z");
+	/** 운영 기본값과 같게(계획 0101, 2026-12-01 — 찾기와 같은 5분). */
+	private static final Duration LIFETIME = Duration.ofMinutes(5);
+	private static final Duration RESEND = Duration.ofSeconds(60);
+	private static final EmailVerificationService.Settings SETTINGS =
+		new EmailVerificationService.Settings(true, LIFETIME, RESEND);
 	private PasswordResetMailer mailer;
 	private Clock clock;
 	private Rows rows;
@@ -168,12 +174,12 @@ class EmailVerificationServiceTest {
 				}
 			}
 		};
-		service = new EmailVerificationService(true, rows, mailer, new RequestLimiter(clock), tx, clock);
+		service = new EmailVerificationService(SETTINGS, rows, mailer, new RequestLimiter(clock), tx, clock);
 	}
 
 	private String code() {
 		var code = ArgumentCaptor.forClass(String.class);
-		verify(mailer).sendVerification(eq("new@example.test"), code.capture(), eq(15L));
+		verify(mailer).sendVerification(eq("new@example.test"), code.capture(), eq(5L));
 		return code.getValue();
 	}
 
@@ -272,9 +278,9 @@ class EmailVerificationServiceTest {
 	void serverRestartKeepsThePendingCodeButExpiryDoesNot() {
 		String id = service.request("new@example.test", "client");
 		String code = code();
-		var restarted = new EmailVerificationService(true, rows, mailer, new RequestLimiter(clock), tx, clock);
+		var restarted = new EmailVerificationService(SETTINGS, rows, mailer, new RequestLimiter(clock), tx, clock);
 		restarted.confirm(id, code);
-		when(clock.instant()).thenReturn(NOW.plusSeconds(900));
+		when(clock.instant()).thenReturn(NOW.plus(LIFETIME));
 		assertThrows(ApiError.class, () -> restarted.register(id, "new@example.test", () -> "late"));
 	}
 
@@ -282,8 +288,27 @@ class EmailVerificationServiceTest {
 	void expiredCodeIsRejected() {
 		String id = service.request("new@example.test", "client");
 		String code = code();
-		when(clock.instant()).thenReturn(NOW.plusSeconds(900));
+		when(clock.instant()).thenReturn(NOW.plus(LIFETIME));
 		assertThrows(ApiError.class, () -> service.confirm(id, code));
+	}
+
+	/** 확인 증명은 코드와 같은 수명이다(계획 0101, 2026-12-01 (가)): 받은 때부터 5분 안에 가입까지 끝내야 한다. */
+	@Test
+	void verifiedProofExpiresWithTheCode() {
+		String id = service.request("new@example.test", "client");
+		String code = code();
+		when(clock.instant()).thenReturn(NOW.plus(LIFETIME).minusSeconds(1));
+		service.confirm(id, code);
+		assertEquals("created", service.register(id, "new@example.test", () -> "created"));
+
+		when(clock.instant()).thenReturn(NOW.plus(RESEND));
+		String late = service.request("late@example.test", "client");
+		var codes = ArgumentCaptor.forClass(String.class);
+		verify(mailer).sendVerification(eq("late@example.test"), codes.capture(), eq(5L));
+		when(clock.instant()).thenReturn(NOW.plus(RESEND).plus(LIFETIME).minusSeconds(1));
+		service.confirm(late, codes.getValue());
+		when(clock.instant()).thenReturn(NOW.plus(RESEND).plus(LIFETIME));
+		assertThrows(ApiError.class, () -> service.register(late, "late@example.test", () -> "late"));
 	}
 
 	@Test
@@ -362,17 +387,19 @@ class EmailVerificationServiceTest {
 	@Test
 	void dailyPurgeRemovesRowsExpiredForADay() {
 		service.request("new@example.test", "client");
-		when(clock.instant()).thenReturn(NOW.plusSeconds(900).plusSeconds(86_400));
+		when(clock.instant()).thenReturn(NOW.plus(LIFETIME).plusSeconds(86_400));
 		service.purgeExpired();
 		assertEquals(1, rows.rows.size());
-		when(clock.instant()).thenReturn(NOW.plusSeconds(901).plusSeconds(86_400));
+		when(clock.instant()).thenReturn(NOW.plus(LIFETIME).plusSeconds(86_401));
 		service.purgeExpired();
 		assertTrue(rows.rows.isEmpty());
 	}
 
 	@Test
 	void disabledVerificationRegistersWithoutProofAndRejectsRequests() {
-		var disabled = new EmailVerificationService(false, rows, mailer, new RequestLimiter(clock), tx, clock);
+		var disabled = new EmailVerificationService(
+			new EmailVerificationService.Settings(false, LIFETIME, RESEND), rows, mailer, new RequestLimiter(clock), tx,
+			clock);
 		assertEquals("created", disabled.register(null, "new@example.test", () -> "created"));
 		assertEquals(404, assertThrows(ApiError.class,
 			() -> disabled.request("new@example.test", "client")).status());
