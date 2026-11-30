@@ -84,6 +84,14 @@ public class EmailVerificationRepository {
 		});
 	}
 
+	/** 그 이메일로 가장 최근에 발급한 시각(재발송까지 남은 시간 계산, 429 {@code Retry-After}). 없으면 null. */
+	public Instant lastIssued(String email) {
+		List<Instant> rows = jdbc.query(
+			"SELECT MAX(issued_at) AS issued_at FROM email_verification_token WHERE login_email=?",
+			(row, number) -> KstTime.read(row, "issued_at"), email);
+		return rows.isEmpty() ? null : rows.get(0);
+	}
+
 	/** 메일 발송에 실패한 요청을 무효로 만든다. 재발송 간격의 기준으로는 남는다. */
 	public void revoke(String tokenHash, Instant at) {
 		jdbc.update("UPDATE email_verification_token SET consumed_at=? WHERE token_hash=? AND consumed_at IS NULL",

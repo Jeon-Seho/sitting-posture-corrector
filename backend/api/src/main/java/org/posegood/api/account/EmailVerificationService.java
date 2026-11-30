@@ -79,8 +79,9 @@ public class EmailVerificationService {
 			throw ApiError.badRequest("email is invalid");
 		}
 		Instant now = clock.instant();
-		if (!limiter.allow("verify:" + client)) {
-			throw new ApiError(429, "RATE_LIMITED", "retry later");
+		var wait = limiter.admit("verify:" + client);
+		if (!wait.isZero()) {
+			throw ApiError.rateLimited("retry later", wait);
 		}
 		String id = SocialPending.random();
 		String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
@@ -88,7 +89,7 @@ public class EmailVerificationService {
 		var reserved = verifications.reserve(email, hash(id), codeHash(id, code), now, now.plus(LIFETIME),
 			now.minus(RESEND));
 		if (reserved != EmailVerificationRepository.Reserve.RESERVED) {
-			throw new ApiError(429, "RATE_LIMITED", "retry later");
+			throw ApiError.rateLimited("retry later", resendWait(email, reserved, now));
 		}
 		try {
 			mailer.sendVerification(email, code, LIFETIME.toMinutes());
@@ -97,6 +98,19 @@ public class EmailVerificationService {
 			throw new ApiError(503, "MAIL_UNAVAILABLE", "email could not be sent");
 		}
 		return id;
+	}
+
+	/**
+	 * 같은 이메일을 다시 요청할 수 있기까지 남은 시간(429 {@code Retry-After}, 계획 0101). 간격 안이면 마지막 발급 + {@link #RESEND}까지.
+	 * 다른 요청이 잠금을 쥐고 있었으면(그 요청이 곧 발급하므로) {@link #RESEND} 전체. 발급 기록을 못 찾으면 {@link #RESEND}.
+	 * 이 주소는 요청한 사람이 직접 입력한 것이고 가입 전 확인이라, 남은 초를 알려도 가입 여부는 드러나지 않는다.
+	 */
+	private Duration resendWait(String email, EmailVerificationRepository.Reserve reserved, Instant now) {
+		if (reserved == EmailVerificationRepository.Reserve.BUSY) {
+			return RESEND;
+		}
+		Instant last = verifications.lastIssued(email);
+		return last == null ? RESEND : Duration.between(now, last.plus(RESEND));
 	}
 
 	/** 같은 브라우저(요청 번호)에서 코드를 확인한다. 없거나·만료·확인됨·사용됨·시도 초과·틀린 코드는 모두 410. */

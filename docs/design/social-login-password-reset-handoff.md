@@ -11,8 +11,9 @@
 
 ## 1. 정한 것
 
-- **비밀번호를 메일로 보내지 않는다. 임시 비밀번호도 만들지 않는다.** 30분짜리 일회용 링크(`#password-reset?token=`)만 보낸다.
-  DB에는 토큰의 SHA-256만 저장한다. 재설정을 마치면 그 사용자의 모든 로그인(refresh 토큰)을 끊고, 자동으로 로그인시키지 않는다.
+- **비밀번호를 메일로 보내지 않는다. 임시 비밀번호도 만들지 않는다.** 처음(11/11)에는 30분짜리 일회용 링크(`#password-reset?token=`)를 보냈고,
+  2026-11-30부터는 링크 없이 **5분짜리 6자리 코드**만 보내 이메일과 함께 입력받는다([계획 0101](../plans/active/0101-password-reset-short-code.md), [계약](../../contracts/accounts.md)).
+  DB에는 SHA-256만 저장한다. 재설정을 마치면 그 사용자의 모든 로그인(refresh 토큰)을 끊고, 자동으로 로그인시키지 않는다.
 - 재설정 요청은 가입 여부와 관계없이 **같은 응답(202)을 바로** 준다. 계정 확인과 메일 발송은 응답 뒤에 해서, 응답 시간으로도 가입 여부가 드러나지 않는다.
   출처(IP)별로 15분에 5번, 계정별로 60초에 한 번까지만 받는다.
 - Discord 로그인은 OAuth 인가 코드 + PKCE(S256)이고, 범위는 `identify email`만 쓴다. Discord 쪽 토큰·이름·이메일은 저장하지 않는다.
@@ -66,6 +67,8 @@ CREATE TABLE password_reset_token (
 -- 되돌리기: DROP TABLE password_reset_token; DROP TABLE social_identity;  (먼저 두 기능을 끈다)
 ```
 
+(위 SQL은 11/11 V2.7 제안이다. 지금 표는 V2.9로 코드 해시·틀린 횟수 칼럼이 더 있다 — [DB 안내](../../database/README.md).)
+
 API가 쓰는 SQL은 `SocialIdentityRepository`·`PasswordResetRepository`에 있다. 원자적 소비는
 `UPDATE ... SET consumed_at=? WHERE password_reset_token_id=? AND consumed_at IS NULL AND expires_at>?`이고, 영향 행이 1일 때만 진행한다.
 만료된 지 하루가 지난 행은 API가 매일 04:40 KST에 지운다. 탈퇴 최종 삭제(Spark J3)는 FK CASCADE로 함께 지워진다. J3가 다른 방식으로 지운다면 확인이 필요하다.
@@ -74,7 +77,7 @@ API가 쓰는 SQL은 `SocialIdentityRepository`·`PasswordResetRepository`에 �
 
 | 변수 | 값 |
 | --- | --- |
-| `POSEGOOD_APP_URL` | 앱 주소. 예: `https://app.<도메인>/`(로컬 `http://127.0.0.1:5173/`). 콜백 뒤 돌아갈 곳이자 재설정 링크의 기준 |
+| `POSEGOOD_APP_URL` | 앱 주소. 예: `https://app.<도메인>/`(로컬 `http://127.0.0.1:5173/`). Discord 콜백 뒤 돌아갈 곳. 재설정은 2026-11-30부터 링크가 없어 쓰지 않는다 |
 | `POSEGOOD_DISCORD_CLIENT_ID` / `POSEGOOD_DISCORD_CLIENT_SECRET` | Discord Developer Portal → OAuth2. 비밀값은 secret으로 둔다. ID가 비어 있으면 꺼짐 |
 | `POSEGOOD_DISCORD_REDIRECT_URI` | 브라우저 기준 콜백 주소. 예: `https://<API 출처>/api/auth/social/discord/callback`(nginx가 `/api`를 뗀다). Portal의 Redirects에 똑같이 등록 |
 | `POSEGOOD_PASSWORD_RESET_ENABLED` | `true`로 켠다(표 적용 후) |

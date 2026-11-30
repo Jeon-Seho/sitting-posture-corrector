@@ -14,6 +14,8 @@ HTTPS에서는 `POSEGOOD_COOKIE_SECURE=true`. CSRF 토큰은 없다(`GET /auth/c
 다른 탭의 계정 변경은 `409 AUTH_CHANGED`, 미인증·만료 401, 타인 세션 404다.
 이 헤더는 인증 수단이 아니다. 응답에 비밀번호·토큰·SQL·입력 자료를 노출하지 않는다.
 `503 ACCOUNT_BUSY`, `SESSION_BUSY`, `STORAGE_UNAVAILABLE`은 같은 본문으로 재시도한다.
+메일 요청의 `429 RATE_LIMITED`(재설정 출처 한도, 가입 인증 출처 한도·같은 주소 60초)는 `Retry-After`(다시 요청할 수 있기까지 남은 초, 1 이상)를 함께 준다.
+다른 출처 화면도 읽을 수 있게 CORS `Access-Control-Expose-Headers: Retry-After`를 둔다(2026-11-30, [계획 0101](../docs/plans/active/0101-password-reset-short-code.md)).
 
 ## 계정과 동의
 
@@ -43,12 +45,12 @@ V2.2 기존 계정의 과거 동의 시각은 만들어 넣지 않는다. 개정
 ## Discord 로그인·비밀번호 재설정 (2026-11-11, 기본 꺼짐)
 
 둘 다 서버 설정 전에는 `404 SOCIAL_DISABLED`·`404 PASSWORD_RESET_DISABLED`다. 설정·표는 [인계](../docs/design/social-login-password-reset-handoff.md)를 따른다.
-비밀번호를 메일로 보내거나 임시 비밀번호를 만들지 않는다. 소셜 콜백 주소에는 로그인 토큰을 싣지 않는다. 재설정 링크의 토큰은 fragment에만 싣는다.
+비밀번호를 메일로 보내거나 임시 비밀번호를 만들지 않는다. 소셜 콜백 주소에는 로그인 토큰을 싣지 않는다. 재설정 메일에는 링크 없이 6자리 코드만 담는다(2026-11-30).
 
 | 경로 | 요청과 결과 |
 | --- | --- |
-| `POST /auth/password-reset/requests` | `{email}` → 202(가입 여부와 관계없이 같음). 형식 오류 400, 출처 한도 429. 가입된 정상 계정이면 30분짜리 일회용 링크 `<app>#password-reset?token=`와 6자리 코드(`XXX-XXX`)를 담은 메일(60초 재발송 간격, 새 발급 시 이전 링크·코드 무효) |
-| `POST /auth/password-reset/confirm` | `{token,new_password}` 또는 `{email,code,new_password}` → 204. 그 사용자의 refresh 토큰 모두 철회, 실시간 연결 닫음, 자동 로그인 없음. 비밀번호 규칙 400 `INVALID_PASSWORD`(코드 시도를 쓰기 전에 확인), 기존 비밀번호 재사용 400 `PASSWORD_REUSED`(소비는 되돌려 다시 시도 가능), 무효·만료·사용됨·코드 틀림·5번 초과 410 `RESET_TOKEN_INVALID`(이유 구분 없음). 본문 조합이 틀리면 400 `INVALID_CONTRACT` |
+| `POST /auth/password-reset/requests` | `{email}` → 202(가입 여부와 관계없이 같음). 형식 오류 400, 출처 한도(15분에 5번) 429 + `Retry-After`. 가입된 정상 계정이면 5분짜리 6자리 코드(`XXX-XXX`)만 담은 메일(링크 없음). 계정별 재발송 간격 60초 안의 요청도 같은 202이고 메일은 없다. 새 발급 시 이전 코드 무효 |
+| `POST /auth/password-reset/confirm` | `{email,code,new_password}` → 204. 그 사용자의 refresh 토큰 모두 철회, 실시간 연결 닫음, 자동 로그인 없음. 비밀번호 규칙 400 `INVALID_PASSWORD`(코드를 확인하기 전에 봄), 기존 비밀번호 재사용 400 `PASSWORD_REUSED`(소비는 되돌려 다시 시도 가능), 무효·만료·사용됨·코드 틀림·5번 틀림 410 `RESET_TOKEN_INVALID`(이유 구분 없음). `email`·`code`가 없거나 비었거나 `token` 등 모르는 키가 있으면 400 `INVALID_CONTRACT` |
 | `POST /auth/social/{provider}/login` | `{provider}`는 `discord`·`kakao`·`google`·`github`(지금 켜지는 것은 discord, 나머지는 404 `SOCIAL_DISABLED`). 로그인 없음 → `{authorize_url}` + 대기 쿠키 `posegood_social`(10분). 앱은 그 Discord 주소로 이동 |
 | `POST /auth/social/{provider}/link` | Bearer → 가입과 같음(연결용). 이미 연결 409 `SOCIAL_ALREADY_LINKED` |
 | `GET /auth/social/{provider}/callback` | 제공자가 돌려보냄(시작한 제공자와 경로가 다르면 `expired`) → 302 `<app>#social-result?status=` 또는 `<app>#social-signup`, 기존 이메일 충돌이면 `<app>#social-link` + `posegood_social_link` HttpOnly 쿠키(10분). `signed-in`이면 refresh 쿠키를 준다. 그 밖의 상태: `linked`·`link-required`(같은 이메일 계정 있음, 자동 연결 안 함)·`email-required`·`in-use`·`closed`·`cancelled`·`expired`·`failed` |
@@ -57,12 +59,13 @@ V2.2 기존 계정의 과거 동의 시각은 만들어 넣지 않는다. 개정
 | `GET /auth/social` | Bearer → `{password_set,providers:[{provider,available,linked,linked_at}]}` — 네 제공자를 화면 순서(discord·kakao·google·github)로 항상 돌려준다. 준비 중은 `available=false` |
 | `DELETE /auth/social/{provider}` | Bearer → 204. 비밀번호도 다른 연결도 없으면 409 `LAST_LOGIN_METHOD`, 연결 없음 404 `SOCIAL_NOT_LINKED` |
 
-**재설정 6자리 코드 (2026-11-30, [계획 0101](../docs/plans/active/0101-password-reset-short-code.md), DB V2.9)** — 링크를 열 수 없는 사용자(데스크톱 앱 등)가 손으로 입력하는 코드다. 링크(`{token}`) 처리는 바뀌지 않는다.
+**재설정 6자리 코드 (2026-11-30, [계획 0101](../docs/plans/active/0101-password-reset-short-code.md), DB V2.9)** — 웹·데스크톱 앱 모두 「이메일 + 6자리 코드」 하나로 재설정한다. 처음(#154)에는 메일 링크와 코드를 함께 보냈으나 같은 날 링크를 없앴다(FE 요청).
 
-- 본문은 `{token}` 하나, 또는 `{email, code}` 둘 중 하나다(`/validate`·`/confirm` 공통, `/confirm`은 `new_password`도). 셋 다·모두 없음·`code`만·`email`만·`token`과 다른 값을 함께 보낸 것은 400 `INVALID_CONTRACT`. 빈 값(공백만 포함)은 없는 것으로 본다. 모르는 키·문자열이 아닌 값은 지금처럼 400이다.
-- 코드 글자는 `23456789ABCDEFGHJKMNPQRSTUVWXYZ` 31자(`0 O 1 I L` 없음) 중 6자다. 서버는 대문자로 바꾸고 공백·`-`를 모두 뺀 뒤 비교한다(`code`는 16자까지 받음). 정리한 값이 31자 글자 6자가 아니면 410이고 시도로 세지 않는다.
-- 이메일로 계정을 찾고, 그 계정의 아직 쓰지 않은 최신 메일 하나와만 비교한다. 메일 하나에 **5번**까지이며 맞은 시도도 센다(`/validate` 1번 + `/confirm` 1번 = 2번). 5번째 뒤에 틀리면 그 메일의 코드와 링크가 모두 무효가 된다. 비밀번호 재사용(400)으로 완료가 롤백돼도 시도 수는 되돌리지 않는다.
-- 실패는 없는 이메일·틀린 코드·만료·5번 초과·이미 사용을 구분하지 않고 410 `RESET_TOKEN_INVALID`다. 다른 사람이 내 이메일로 5번 틀리면 내 메일의 링크·코드도 무효가 되어 새 메일을 요청해야 한다(알고 받아들임, IP별 제한은 두지 않음).
+- 본문은 `{email, code}`다(`/validate`·`/confirm` 공통, `/confirm`은 `new_password`도). 둘 중 하나라도 없거나 비었으면(공백만 포함) 400 `INVALID_CONTRACT`. 없앤 링크의 `token`을 포함해 모르는 키, 문자열이 아닌 값도 400이다.
+- 코드 글자는 `23456789ABCDEFGHJKMNPQRSTUVWXYZ` 31자(`0 O 1 I L` 없음) 중 6자다. 서버는 대문자로 바꾸고 공백·`-`를 모두 뺀 뒤 비교한다(`code`는 16자까지 받음). 정리한 값이 31자 글자 6자가 아니면 410이고 틀린 횟수로 세지 않는다.
+- 유효 시간은 5분이다(`posegood.auth.password-reset.lifetime`).
+- 이메일로 계정을 찾고, 그 계정의 아직 쓰지 않은 최신 메일 하나와만 비교한다. **틀린 코드만** 세며 메일 하나에 5번까지다. 5번째로 틀리면 그 메일의 코드는 무효가 된다. 맞은 확인(`/validate`·`/confirm`)과 비밀번호 재사용(400)으로 롤백된 완료는 세지 않는다. 그래서 4번 틀린 뒤 맞히면 확인과 저장이 모두 된다.
+- 실패는 없는 이메일·틀린 코드·만료·5번 틀림·이미 사용을 구분하지 않고 410 `RESET_TOKEN_INVALID`다(「5번 초과」를 따로 알리면 가입 여부가 드러나므로 남은 횟수는 화면이 센다). 다른 사람이 내 이메일로 5번 틀리면 내 메일의 코드도 무효가 되어 새 메일을 요청해야 한다(알고 받아들임, IP별 제한은 두지 않음).
 
 ### 가입 이메일 인증·충돌 계정 연결 (2026-11-16, 선택 활성화)
 
@@ -71,10 +74,10 @@ V2.2 기존 계정의 과거 동의 시각은 만들어 넣지 않는다. 개정
 
 | 경로 | 요청과 결과 |
 | --- | --- |
-| `POST /auth/email-verification/requests` | `{email}` → 202 + HttpOnly `posegood_email_verification`. 서버가 6자리 코드를 생성해 SMTP로 발송. 15분, 주소당 60초 재발송(같은 주소 동시 요청도 하나만 발송), 출처당 15분 5회. 발송 요청 실패 503(그 코드는 무효, 재발송 간격에는 들어감), 제한 429 |
+| `POST /auth/email-verification/requests` | `{email}` → 202 + HttpOnly `posegood_email_verification`. 서버가 6자리 코드를 생성해 SMTP로 발송. 15분, 주소당 60초 재발송(같은 주소 동시 요청도 하나만 발송), 출처당 15분 5회. 발송 요청 실패 503(그 코드는 무효, 재발송 간격에는 들어감), 제한 429 + `Retry-After`(같은 주소면 남은 재발송 시간, 출처 한도면 가장 오래된 요청이 15분 창을 벗어날 때까지) |
 | `POST /auth/email-verification/confirm` | 같은 쿠키 + `{token}` → 204. 최대 5회 확인. 잘못된 코드/만료/대기 없음/이미 확인함은 410 `EMAIL_VERIFICATION_REQUIRED` |
 | `POST /auth/register` | 기능이 켜졌으면 같은 이메일의 인증 쿠키를 검사하고 가입 성공 때 한 번 소비(가입이 실패하면 소비하지 않아 같은 쿠키로 다시 시도). 미인증·이메일 변경·소비됨·만료는 410 `EMAIL_VERIFICATION_REQUIRED` |
-| `POST /auth/password-reset/validate` | `{token}` 또는 `{email,code}` → 204. 링크·코드와 활성 계정 확인만 하며 최종 저장 전에는 소비하지 않음(코드는 시도 1번을 씀). 무효 410 `RESET_TOKEN_INVALID`, 본문 조합이 틀리면 400 `INVALID_CONTRACT`(위 「재설정 6자리 코드」) |
+| `POST /auth/password-reset/validate` | `{email,code}` → 204. 코드와 활성 계정 확인만 하며 최종 저장 전에는 소비하지 않음(맞으면 틀린 횟수도 쓰지 않음). 무효 410 `RESET_TOKEN_INVALID`, 본문이 틀리면 400 `INVALID_CONTRACT`(위 「재설정 6자리 코드」) |
 | `GET /auth/social/pending-link` | 충돌 대기 쿠키 → `{provider,email,verified}`. 확인된 OAuth 대기가 없거나 만료되면 410 |
 | `POST /auth/social/pending-link/verify` | 같은 쿠키 + `{password}` → 204. 기존 계정 비밀번호를 서버에서 확인. 실패 400, 대기당 5회 초과 429. 이 단계에서는 연결·로그인하지 않음 |
 | `POST /auth/social/pending-link/confirm` | 같은 쿠키 → 가입·로그인과 같은 응답 및 refresh 쿠키. 기존 인증과 최종 승인이 있어야 연결. 미인증 403, 중복 연결 409, 만료/취소/사용됨 410 |
@@ -83,9 +86,9 @@ V2.2 기존 계정의 과거 동의 시각은 만들어 넣지 않는다. 개정
 가입 코드 대기는 DB `email_verification_token`(V2.8, 요청 번호·코드는 SHA-256만)에 두어 서버 재시작·배포에도 이어진다(2026-11-23,
 계획 0096). 소셜 충돌 대기는 단일 API 메모리에 둔다. 서버 재시작 시 다시 시작한다. 소셜 연결 승인은
 확인한 계정의 비밀번호가 이후 변경되면 거절한다. 계정 행·이메일은 유지하고 제공자 ID를 `social_identity`에 연결한다.
-메일·연결 응답은 캐시하지 않는다. 프론트는 메일 토큰을 메모리에만 보관하고 링크 진입 시 URL에서 제거한다.
+메일·연결 응답은 캐시하지 않는다. 재설정 메일은 링크가 없어 주소에 토큰이 실리지 않는다(2026-11-30).
 
-비밀번호 없는 계정(소셜 전용)은 이메일·비밀번호 로그인에 `401 INVALID_CREDENTIALS`(다른 실패와 구분하지 않음)이다. 비밀번호 변경·재설정을 제공하지 않는다: `PUT /auth/password`는 `400 INVALID_PASSWORD`, 재설정 요청은 같은 202지만 메일을 보내지 않고, 남아 있던 링크의 확인(`/auth/password-reset/validate`)·완료는 `410 RESET_TOKEN_INVALID`다(2026-11-17, 계획 0096). 소셜 전용 계정은 비밀번호 없이 로그인·탈퇴한다(BE-25).
+비밀번호 없는 계정(소셜 전용)은 이메일·비밀번호 로그인에 `401 INVALID_CREDENTIALS`(다른 실패와 구분하지 않음)이다. 비밀번호 변경·재설정을 제공하지 않는다: `PUT /auth/password`는 `400 INVALID_PASSWORD`, 재설정 요청은 같은 202지만 메일을 보내지 않고, 코드 확인(`/auth/password-reset/validate`)·완료는 `410 RESET_TOKEN_INVALID`다(2026-11-17, 계획 0096). 소셜 전용 계정은 비밀번호 없이 로그인·탈퇴한다(BE-25).
 
 ## 설정
 

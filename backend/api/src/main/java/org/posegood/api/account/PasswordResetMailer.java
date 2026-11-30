@@ -9,8 +9,8 @@ import org.springframework.stereotype.Component;
 /**
  * 비밀번호 재설정 메일 보내기. SMTP는 Spring 표준 설정({@code spring.mail.*}, 환경변수 {@code POSEGOOD_MAIL_*})을 쓴다.
  *
- * 재설정 메일에는 일회용 링크와 손으로 입력할 6자리 코드만 담고 비밀번호(새·임시 모두)는 담지 않는다.
- * 링크·코드·주소는 로그에 남기지 않는다.
+ * 재설정 메일에는 손으로 입력할 6자리 코드만 담는다. 링크·토큰과 비밀번호(새·임시 모두)는 담지 않는다(계획 0101, 11/30).
+ * 코드·주소는 로그에 남기지 않는다.
  * 기능을 켰는데 SMTP가 없으면 시작하지 않는다 — 보내지 못한 메일을 보낸 것처럼 꾸미지 않는다.
  */
 @Component
@@ -50,21 +50,18 @@ public class PasswordResetMailer {
 	}
 
 	/**
-	 * 재설정 메일: 링크와 6자리 코드(가운데 {@code -}, 예: {@code K7M-4QX}). 링크 토큰은 링크 안에만 둔다.
+	 * 재설정 메일: 6자리 코드(가운데 {@code -}, 예: {@code K7M-4QX})만 담는다. 링크·토큰은 보내지 않는다(계획 0101, 11/30).
 	 * 실패하면 Spring 메일 예외가 그대로 나간다(호출한 쪽이 기록만 한다).
 	 */
-	public void sendReset(String to, String link, String code, long lifetimeMinutes) {
+	public void sendReset(String to, String code, long lifetimeMinutes) {
 		var message = new SimpleMailMessage();
 		message.setFrom(from);
 		message.setTo(to);
-		message.setSubject("[바른자세] 비밀번호 재설정 안내");
+		message.setSubject("[바른자세] 비밀번호 재설정 코드");
 		message.setText(String.join("\n",
 			"바른자세 비밀번호 재설정을 요청하셨어요.",
 			"",
-			"아래 링크를 열어 새 비밀번호를 정해 주세요. 링크는 " + lifetimeMinutes + "분 동안 한 번만 쓸 수 있어요.",
-			link,
-			"링크를 열 수 없다면 비밀번호 찾기 화면에 이메일과 아래 코드를 입력해 주세요(" + lifetimeMinutes
-				+ "분, 5번까지).",
+			"비밀번호 찾기 화면에 아래 코드를 입력해 주세요(" + lifetimeMinutes + "분 안에, 5번 틀리면 다시 받아야 해요).",
 			code.substring(0, 3) + "-" + code.substring(3),
 			"",
 			"요청하지 않으셨다면 이 메일을 무시해 주세요. 비밀번호는 바뀌지 않아요.",
