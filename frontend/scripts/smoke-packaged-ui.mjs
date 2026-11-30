@@ -35,8 +35,10 @@ try {
   await cdp.evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='비밀번호 재설정').click()`)
   await until(() => cdp.evaluate(`document.body.innerText.includes('화면 준비 단계')`), 'honest unconfigured mail UI')
   await cdp.call('Page.navigate', { url: 'app://posegood/index.html#password-reset?token=synthetic-ui-token' })
-  await until(() => cdp.evaluate(`document.querySelector('input[name=mail-token]')?.value==='synthetic-ui-token'`), 'packaged token landing')
+  // Mail links are gone (plan 0101, 11/30): an old link opens the login screen and only the token is wiped.
+  await until(() => cdp.evaluate(`!![...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='로그인')`), 'old mail link opens login')
   assert.equal(await cdp.evaluate(`location.hash.includes('token')`), false)
+  assert.equal(await cdp.evaluate(`!!document.querySelector('input[name=mail-code]')`), false)
   // Isolated local preview account; forbid actual capture even if the demo regresses.
   await cdp.evaluate(`localStorage.setItem('posegood.profile', JSON.stringify({name:'합성 패키지 검사'}))`)
   await cdp.call('Page.navigate', { url: 'app://posegood/index.html' })

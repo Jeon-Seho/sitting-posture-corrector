@@ -113,7 +113,7 @@ MediaPipe 모델 초기화, WASM·모델 HTTP 200, packaged IPC, 보안 컨텍�
 
 메일 화면: 로그인에서 **비밀번호 찾기**, 가입 정보에서 **이메일 인증하기**로 진입한다.
 가입 인증을 켠 빌드에서는 계정 생성 전에 이메일 코드 확인을 거친다. 서버도 인증 쿠키와 가입 이메일을 대조해 우회를 막는다.
-`#password-reset?token=...`는 서버 유효성 확인 뒤 새 비밀번호/확인 화면을 연다. 기존 비밀번호 재사용은 서버에서 거절한다.
+비밀번호 찾기는 메일의 6자리 코드만 쓴다(메일 링크 없음, [계획 0101](../docs/plans/active/0101-password-reset-short-code.md) 11/30). 한 화면에서 이메일 → 코드(5분, 재전송 60초, 틀린 코드 5번) → 새 비밀번호로 열린다. 옛 메일의 `#password-reset?token=` 주소는 화면을 열지 않고 토큰만 지운다. 기존 비밀번호 재사용은 서버에서 거절한다.
 `VITE_PASSWORD_RESET_ENABLED=true`, `VITE_EMAIL_VERIFICATION_ENABLED=true`를 대응 서버 기능·SMTP 설정과 함께 배포한다.
 `VITE_ACCOUNT_MAIL_API_ENABLED=true`는 두 기능을 함께 켠다. 모두 기본 꺼짐이며 성공을 가장하지 않는다.
 Discord 로그인은 `VITE_DISCORD_LOGIN_ENABLED=true`로 켠다. 이메일 중복 시 기존 계정 인증→연결 승인→로그인 화면을 제공한다.

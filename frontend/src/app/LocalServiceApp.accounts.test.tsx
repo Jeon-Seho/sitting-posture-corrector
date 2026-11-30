@@ -94,17 +94,20 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('keeps a reset link open even when an earlier login cookie could restore an account', async () => {
-    vi.stubGlobal('window', { location: { hash: '#password-reset?token=synthetic-link', pathname: '/', search: '' }, history: { replaceState: vi.fn() }, addEventListener: vi.fn(), removeEventListener: vi.fn() })
+  it('opens nothing for an old reset link: the token leaves the address and the login cookie still signs in', async () => {
+    const replaceState = vi.fn()
+    vi.stubGlobal('window', { location: { hash: '#password-reset?token=synthetic-link', pathname: '/', search: '' }, history: { replaceState }, addEventListener: vi.fn(), removeEventListener: vi.fn() })
     accounts.me.mockResolvedValue(VIEW)
-    vi.spyOn(accountMailApi, 'validate').mockResolvedValue(undefined)
+    const validate = vi.spyOn(accountMailApi, 'validate')
     await mount()
-    expect(accounts.me).not.toHaveBeenCalled()
-    expect(renderer!.root.findByType(LoginPage).props.title).toBe('비밀번호 재설정')
-    expect(input('new-password')).toBeTruthy()
+    // Mail links are gone (plan 0101, 11/30): no reset screen, no server check of the old token.
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/')
+    expect(validate).not.toHaveBeenCalled()
+    expect(accounts.me).toHaveBeenCalled()
+    expect(renderer!.root.findAll(node => node.type === 'input' && node.props.name === 'new-password')).toHaveLength(0)
   })
 
-  it('tells a signed-in user why a reset link did not open and drops the token from the address', async () => {
+  it('wipes an old link that arrives while signed in without opening a reset screen', async () => {
     const listeners: Array<() => void> = []
     const location = { hash: '', pathname: '/', search: '' }
     const replaceState = vi.fn()
@@ -121,12 +124,11 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     type('password', 'synthetic-password-12')
     await submit()
     expect(renderer!.root.findAllByType(LoginPage)).toHaveLength(0)
-    // The desktop app hands a reset link over by changing only the hash (plan 0100).
     location.hash = '#password-reset?token=synthetic-link-token-0123456789'
     act(() => [...listeners].forEach(listener => listener()))
     expect(replaceState).toHaveBeenCalledWith(null, '', '/')
     expect(renderer!.root.findAllByType(LoginPage)).toHaveLength(0)
-    expect(text(renderer!.root)).toContain('로그인한 상태에서는 비밀번호 재설정 링크를 열 수 없어요')
+    expect(text(renderer!.root)).not.toContain('재설정 링크')
   })
 
   it('checks the typed credentials on the server and keeps a profile copy on this device', async () => {

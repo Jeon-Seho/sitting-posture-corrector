@@ -1,107 +1,163 @@
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import type { ReactElement } from 'react'
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MailAccessPage } from './MailAccessPage'
+import { forgetSentMail, MailAccessPage } from './MailAccessPage'
 import { LoginPage } from '../../pages/LoginPage'
 import { MailApiError } from './mailApi'
 
-describe('account email screens', () => {
+const text = (node: ReactTestInstance): string => node.children.map(c => (typeof c === 'string' ? c : text(c))).join('')
+
+describe('account email screens (codes only, one screen)', () => {
   let renderer: ReactTestRenderer
   const api = { enabledFor: () => true, request: vi.fn(), validate: vi.fn(), verify: vi.fn(), reset: vi.fn() }
-  const type = (name: string, value: string) => act(() => renderer.root.find(node => node.type === 'input' && node.props.name === name).props.onChange({ target: { value } }))
-  const submit = () => act(async () => { renderer.root.findByType(LoginPage).props.onSubmit() })
+  const input = (name: string) => renderer.root.findAll(node => node.type === 'input' && node.props.name === name)[0]
+  const type = (name: string, value: string) => act(() => input(name).props.onChange({ target: { value } }))
+  const page = () => renderer.root.findByType(LoginPage).props
+  // Let the request settle and React run the effects it schedules (the countdown) before checking.
+  const settle = () => act(async () => { await Promise.resolve() })
+  const submit = async () => { await act(async () => { page().onSubmit() }); await settle() }
+  const sendButton = () => renderer.root.findByProps({ className: 'btn mail-send' })
+  const send = async () => { await act(async () => { sendButton().props.onClick() }); await settle() }
+  const alert = () => renderer.root.findAllByProps({ role: 'alert' }).map(text).join('')
+  const status = () => renderer.root.findAllByProps({ role: 'status' }).map(text).join(' ')
+  const timer = () => text(renderer.root.findByProps({ role: 'timer' }))
+  const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms) })
+  const open = async (element: ReactElement) => { await act(async () => { renderer = create(element) }); await settle() }
+  const reset = (email = '') => <MailAccessPage api={api} initialEmail={email} onBack={vi.fn()} />
+
   beforeEach(() => {
     vi.resetAllMocks()
+    // Only the clock and the countdown are fake; React keeps its real timers.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    forgetSentMail()
     for (const fn of [api.request, api.validate, api.verify, api.reset]) fn.mockResolvedValue(undefined)
-    vi.stubGlobal('window', { location: { hash: '', pathname: '/', search: '' }, history: { replaceState: vi.fn() }, setTimeout, clearTimeout })
+    vi.stubGlobal('window', {
+      location: { hash: '', pathname: '/', search: '' }, history: { replaceState: vi.fn() },
+      setInterval: (fn: () => void, ms: number) => setInterval(fn, ms), clearInterval: (id: number) => clearInterval(id),
+    })
   })
-  afterEach(() => { act(() => renderer?.unmount()); vi.unstubAllGlobals() })
+  afterEach(() => { act(() => renderer?.unmount()); vi.unstubAllGlobals(); vi.useRealTimers() })
 
-  it('checks an email link before showing passwords and rejects mismatched confirmation', async () => {
-    window.location.hash = '#password-reset?token=synthetic-secret'
-    await act(async () => { renderer = create(<MailAccessPage api={api} onBack={vi.fn()} />) })
-    expect(api.validate).toHaveBeenCalledWith({ token: 'synthetic-secret' }, expect.any(AbortSignal))
-    expect(window.history.replaceState).toHaveBeenCalledWith(null, '', '/')
-    expect(renderer.root.findByType(LoginPage).props.title).toBe('비밀번호 재설정')
+  it('goes email → code → new password on one screen and folds the checked lines', async () => {
+    await open(reset())
+    expect(sendButton().children.join('')).toBe('코드 받기')
+    expect(input('mail-code')).toBeUndefined()
+    expect(page().submitDisabled).toBe(true)
+    type('email', 'A@Example.com')
+    await send()
+    expect(api.request).toHaveBeenCalledWith('reset', 'A@Example.com', expect.any(AbortSignal))
+    expect(status()).toContain('스팸함')
+    expect(timer()).toBe('5:00')
+    expect(sendButton().children.join('')).toBe('재전송 60초')
+    type('mail-code', 'k7m-4qx')
+    await submit()
+    expect(api.validate).toHaveBeenCalledWith({ email: 'a@example.com', code: 'K7M4QX' }, expect.any(AbortSignal))
+    // 확인된 이메일·코드 줄은 한 줄로 접히고, 같은 화면(같은 제목)에 새 비밀번호 칸이 열린다.
+    expect(input('email')).toBeUndefined()
+    expect(status()).toContain('a@example.com 확인됨')
+    expect(page().title).toBe('비밀번호 찾기')
     type('new-password', 'synthetic-new-password')
     type('password-again', 'different-password')
     await submit()
+    expect(alert()).toBe('새 비밀번호가 서로 달라요.')
     expect(api.reset).not.toHaveBeenCalled()
     type('password-again', 'synthetic-new-password')
     await submit()
-    expect(api.reset).toHaveBeenCalledWith({ token: 'synthetic-secret' }, 'synthetic-new-password', expect.any(AbortSignal))
+    expect(api.reset).toHaveBeenCalledWith({ email: 'a@example.com', code: 'K7M4QX' }, 'synthetic-new-password', expect.any(AbortSignal))
     expect(renderer.root.findAllByType('input')).toHaveLength(0)
+    expect(page().submitLabel).toBe('로그인으로 돌아가기')
   })
 
-  it('keeps expired links out of the password screen', async () => {
-    window.location.hash = '#password-reset?token=expired'
-    api.validate.mockRejectedValueOnce(new MailApiError('INVALID_TOKEN', '만료된 링크예요.'))
-    await act(async () => { renderer = create(<MailAccessPage api={api} onBack={vi.fn()} />) })
-    expect(renderer.root.findAllByProps({ name: 'new-password' })).toHaveLength(0)
-    expect(renderer.root.findByProps({ role: 'alert' }).children.join('')).toContain('만료')
+  it('checks the email before asking for a code, and Enter in the email field sends', async () => {
+    await open(reset())
+    await send()
+    expect(alert()).toBe('이메일을 입력해 주세요.')
+    type('email', 'a@')
+    await send()
+    expect(alert()).toBe('이메일 주소 형식을 확인해 주세요.')
+    expect(api.request).not.toHaveBeenCalled()
+    type('email', 'a@example.com')
+    const preventDefault = vi.fn()
+    await act(async () => { input('email').props.onKeyDown({ key: 'Enter', preventDefault }) })
+    await settle()
+    expect(preventDefault).toHaveBeenCalled()
+    expect(api.request).toHaveBeenCalledOnce()
   })
 
-  it('offers the desktop app only for a checked reset link in a browser', async () => {
-    const token = 'Ab3_-xYz0123456789abcdefghijklmnopqrstuvwxy'
-    const appLinks = () => renderer.root.findAll(node => node.type === 'a' && String(node.props.href).startsWith('posegood://'))
-    window.location.hash = `#password-reset?token=${token}`
-    await act(async () => { renderer = create(<MailAccessPage api={api} onBack={vi.fn()} offerDesktopApp={() => true} />) })
-    expect(appLinks().map(node => node.props.href)).toEqual([`posegood://password-reset?token=${token}`])
-    act(() => appLinks()[0].props.onClick())
-    expect(renderer.root.findByProps({ role: 'status' }).children.join('')).toContain('앱이 열리지 않으면 이 화면에서 계속')
+  it('does not spend a try on a malformed code, counts wrong codes and locks the code after 5', async () => {
+    await open(reset('a@example.com'))
+    await send()
+    type('mail-code', 'K7M4Q')
+    await submit()
+    expect(alert()).toBe('메일의 6자리 코드를 확인해 주세요.')
+    expect(api.validate).not.toHaveBeenCalled()
+    api.validate.mockRejectedValue(new MailApiError('INVALID_CODE', '코드가 맞지 않거나 만료됐어요.'))
+    type('mail-code', 'K7M4QX')
+    await submit()
+    expect(alert()).toBe('코드가 맞지 않거나 만료됐어요. 남은 횟수 4번')
+    for (let i = 0; i < 4; i++) await submit()
+    expect(api.validate).toHaveBeenCalledTimes(5)
+    expect(alert()).toBe('')
+    expect(status()).toContain('이 코드는 더 쓸 수 없어요. 재전송을 눌러 새 코드를 받아 주세요.')
+    expect(input('mail-code').props.disabled).toBe(true)
+    expect(page().submitDisabled).toBe(true)
+    // 재전송은 마지막 요청에서 60초가 지나야 켜진다. 남은 초는 버튼에 보인다.
+    expect(sendButton().props.disabled).toBe(true)
+    await wait(60_000)
+    expect(sendButton().children.join('')).toBe('재전송')
+    await send()
+    expect(api.request).toHaveBeenCalledTimes(2)
+    expect(status()).toContain('이전 코드는 더 쓸 수 없어요.')
+    expect(input('mail-code').props.disabled).toBe(false)
+  })
+
+  it('stops the code after 5 minutes and turns resend back on', async () => {
+    await open(reset('a@example.com'))
+    await send()
+    await wait(61_000)
+    expect(timer()).toBe('3:59')
+    await wait(4 * 60_000)
+    expect(timer()).toBe('0:00')
+    expect(status()).toContain('코드 유효 시간이 지났어요')
+    expect(input('mail-code').props.disabled).toBe(true)
+    expect(sendButton().props.disabled).toBe(false)
+  })
+
+  it('keeps the wait when the screen is opened again', async () => {
+    await open(reset('a@example.com'))
+    await send()
+    await wait(10_000)
+    act(() => renderer.unmount())
+    await open(reset('a@example.com'))
+    expect(sendButton().children.join('')).toBe('재전송 50초')
+    expect(timer()).toBe('4:50')
+  })
+
+  it('shows the server wait on 429 and opens no code line on a failed send', async () => {
+    api.request.mockRejectedValueOnce(new MailApiError('RATE_LIMITED', '요청이 많아요. 버튼에 보이는 시간이 지나면 다시 요청할 수 있어요.', 90))
+    await open(reset('a@example.com'))
+    await send()
+    expect(alert()).toContain('요청이 많아요')
+    expect(sendButton().children.join('')).toBe('90초 뒤 받기')
+    expect(sendButton().props.disabled).toBe(true)
+    await wait(30_000)
+    expect(sendButton().children.join('')).toBe('60초 뒤 받기')
     act(() => renderer.unmount())
 
-    // Inside the app (or not Windows) and for expired links there is nothing to hand over.
-    window.location.hash = `#password-reset?token=${token}`
-    await act(async () => { renderer = create(<MailAccessPage api={api} onBack={vi.fn()} offerDesktopApp={() => false} />) })
-    expect(appLinks()).toHaveLength(0)
-    act(() => renderer.unmount())
-    window.location.hash = `#password-reset?token=${token}`
-    api.validate.mockRejectedValueOnce(new MailApiError('INVALID_TOKEN', '만료된 링크예요.'))
-    await act(async () => { renderer = create(<MailAccessPage api={api} onBack={vi.fn()} offerDesktopApp={() => true} />) })
-    expect(appLinks()).toHaveLength(0)
-  })
-
-  it('accepts the 6-character mail code with the email, however it is typed', async () => {
-    const button = (text: string) => renderer.root.findAllByType('button').find(b => b.children.join('') === text)!
-    await act(async () => { renderer = create(<MailAccessPage api={api} onBack={vi.fn()} />) })
-    act(() => button('이미 받은 6자리 코드 입력').props.onClick())
-    // 이메일을 모르고 왔으니 코드 칸 위에 이메일 칸이 함께 보인다.
-    expect(renderer.root.findAll(node => node.type === 'input' && node.props.name === 'email')).toHaveLength(1)
-    type('mail-token', 'k7m-4qx')
-    await submit()
-    expect(api.validate).not.toHaveBeenCalled()
-    expect(renderer.root.findByProps({ role: 'alert' }).children.join('')).toContain('이메일을 입력')
-    type('email', ' Synthetic@Example.TEST ')
-    type('mail-token', 'k7m - 4qx')
-    await submit()
-    expect(api.validate).toHaveBeenCalledWith({ email: 'synthetic@example.test', code: 'K7M4QX' }, expect.any(AbortSignal))
-    type('new-password', 'synthetic-new-password')
-    type('password-again', 'synthetic-new-password')
-    await submit()
-    expect(api.reset).toHaveBeenCalledWith({ email: 'synthetic@example.test', code: 'K7M4QX' }, 'synthetic-new-password', expect.any(AbortSignal))
-  })
-
-  it('uses the requested email, keeps old long codes working and does not spend a try on a malformed code', async () => {
-    await act(async () => { renderer = create(<MailAccessPage initialEmail="synthetic@example.test" api={api} onBack={vi.fn()} />) })
-    await submit()
-    expect(renderer.root.findByProps({ role: 'status' }).children.join('')).toContain('6자리 코드')
-    expect(renderer.root.findAll(node => node.type === 'input' && node.props.name === 'email')).toHaveLength(0)
-    for (const bad of ['K7M4Q', 'K7M4QO', '12345678']) {
-      type('mail-token', bad)
-      await submit()
-      expect(renderer.root.findByProps({ role: 'alert' }).children.join('')).toBe('메일의 6자리 코드를 입력해 주세요.')
-    }
-    expect(api.validate).not.toHaveBeenCalled()
-    // 바뀌기 전 메일의 긴 코드는 대소문자를 그대로 링크 토큰으로 보낸다.
-    type('mail-token', ' Ab3_-xYz0123456789abcdefghijklmnopqrstuvwxy ')
-    await submit()
-    expect(api.validate).toHaveBeenCalledWith({ token: 'Ab3_-xYz0123456789abcdefghijklmnopqrstuvwxy' }, expect.any(AbortSignal))
+    forgetSentMail()
+    api.request.mockRejectedValueOnce(new MailApiError('MAIL_FAILED', '지금은 메일을 보낼 수 없어요. 잠시 후 다시 시도해 주세요.', 60))
+    await open(reset('a@example.com'))
+    await send()
+    expect(alert()).toBe('지금은 메일을 보낼 수 없어요. 잠시 후 다시 시도해 주세요.')
+    expect(input('mail-code')).toBeUndefined()
+    expect(sendButton().children.join('')).toBe('60초 뒤 받기')
   })
 
   it('explains short, too long and reused passwords without showing the byte limit', async () => {
-    const alert = () => renderer.root.findByProps({ role: 'alert' }).children.join('')
-    window.location.hash = '#password-reset?token=synthetic-secret'
-    await act(async () => { renderer = create(<MailAccessPage api={api} onBack={vi.fn()} />) })
+    await open(reset('a@example.com'))
+    await send()
+    type('mail-code', 'K7M4QX')
+    await submit()
     expect(JSON.stringify(renderer.toJSON())).not.toContain('바이트')
     type('new-password', 'short'); type('password-again', 'short')
     await submit()
@@ -110,41 +166,41 @@ describe('account email screens', () => {
     await submit()
     expect(alert()).toBe('새 비밀번호가 너무 길어요. 조금 줄여 주세요.')
     expect(api.reset).not.toHaveBeenCalled()
-    // 기존 비밀번호와 같은지는 서버만 안다(PASSWORD_REUSED). 화면은 그 자리에서 다시 입력하게 한다.
     api.reset.mockRejectedValueOnce(new MailApiError('PASSWORD_REUSED', '기존 비밀번호와 다른 새 비밀번호를 입력해 주세요.'))
     type('new-password', 'synthetic-old-password'); type('password-again', 'synthetic-old-password')
     await submit()
     expect(alert()).toBe('기존 비밀번호와 다른 새 비밀번호를 입력해 주세요.')
-    expect(renderer.root.findAllByProps({ name: 'new-password' }).length).toBeGreaterThan(0)
+    expect(input('new-password')).toBeDefined()
+  })
+
+  it('goes back to the code line when the code ran out before saving', async () => {
+    await open(reset('a@example.com'))
+    await send()
+    type('mail-code', 'K7M4QX')
+    await submit()
+    api.reset.mockRejectedValueOnce(new MailApiError('INVALID_CODE', '코드가 맞지 않거나 만료됐어요.'))
+    type('new-password', 'synthetic-new-password'); type('password-again', 'synthetic-new-password')
+    await submit()
+    expect(alert()).toBe('코드를 다시 확인하지 못했어요. 재전송을 눌러 새 코드를 받아 주세요.')
+    expect(input('new-password')).toBeUndefined()
+    expect(input('mail-code').props.disabled).toBe(true)
   })
 
   it('sends a signup code and only continues registration after confirmation', async () => {
     const onVerified = vi.fn()
-    await act(async () => { renderer = create(<MailAccessPage purpose="verify" initialEmail="synthetic@example.test" api={api} onVerified={onVerified} onBack={vi.fn()} />) })
-    await submit()
+    await open(<MailAccessPage purpose="verify" initialEmail="synthetic@example.test" api={api} onVerified={onVerified} onBack={vi.fn()} />)
+    expect(input('email').props.readOnly).toBe(true)
+    await send()
     expect(api.request).toHaveBeenCalledWith('verify', 'synthetic@example.test', expect.any(AbortSignal))
-    expect(onVerified).not.toHaveBeenCalled()
-    type('mail-token', '123456')
+    expect(timer()).toBe('15:00')
+    type('mail-code', '12345a')
+    await submit()
+    expect(api.verify).not.toHaveBeenCalled()
+    type('mail-code', '123456')
     await submit()
     expect(api.verify).toHaveBeenCalledWith('123456', expect.any(AbortSignal))
+    expect(onVerified).not.toHaveBeenCalled()
     await submit()
     expect(onVerified).toHaveBeenCalledOnce()
-  })
-
-  it('points to the spam folder after sending and counts down 60 seconds after a failed send', async () => {
-    const label = () => renderer.root.findByType(LoginPage).props.submitLabel
-    await act(async () => { renderer = create(<MailAccessPage purpose="verify" initialEmail="synthetic@example.test" api={api} onBack={vi.fn()} />) })
-    api.request.mockRejectedValueOnce(new MailApiError('MAIL_FAILED', '메일을 보내지 못했어요. 1분 뒤 다시 요청해 주세요.'))
-    await submit()
-    expect(renderer.root.findByProps({ role: 'alert' }).children.join('')).toContain('1분 뒤')
-    expect(label()).toBe('60초 후 다시 요청')
-    expect(renderer.root.findByType(LoginPage).props.submitDisabled).toBe(true)
-    act(() => renderer.unmount())
-
-    await act(async () => { renderer = create(<MailAccessPage purpose="verify" initialEmail="synthetic@example.test" api={api} onBack={vi.fn()} />) })
-    await submit()
-    expect(renderer.root.findByProps({ role: 'status' }).children.join('')).toContain('스팸함')
-    const again = renderer.root.findAllByType('button').find(b => String(b.children.join('')).startsWith('메일 다시 요청하기'))!
-    expect(again.children.join('')).toBe('메일 다시 요청하기 (60초 후)')
   })
 })

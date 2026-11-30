@@ -43,7 +43,7 @@ import { SignupPostureStep } from '../features/auth/SignupPostureStep'
 import { MailAccessPage } from '../features/auth/MailAccessPage'
 import { fetchWorkspace, saveWorkspaceRules } from '../features/storage/serverWorkspace'
 import { getServerAuth } from '../features/platform/serverAuth'
-import { accountMailApi, mailRoute, type MailPurpose } from '../features/auth/mailApi'
+import { accountMailApi, isOldMailLink, type MailPurpose } from '../features/auth/mailApi'
 import { desktopBridge } from '../features/desktop/bridge'
 import { clearSocialRoute, discordLoginEnabled, socialResultMessage, socialRoute } from '../features/auth/socialLogin'
 import { SocialAccountLinkPage } from '../features/auth/SocialAccountLinkPage'
@@ -84,34 +84,23 @@ export function LocalServiceApp({
   const [developer, setDeveloper] = useState(false)
   const authAttempt = useRef(0)
   const accountMutation = useRef(false)
-  const [authLanding] = useState(() => mailRoute(window.location?.hash ?? ''))
-  const [authView, setAuthView] = useState<AuthView>(() => authLanding ? 'mail' : 'login')
+  const [authView, setAuthView] = useState<AuthView>('login')
   const [mailPurpose, setMailPurpose] = useState<MailPurpose>('reset')
   const [mailReturn, setMailReturn] = useState<AuthView>('login')
-  const [mailEntry, setMailEntry] = useState(0)
   // Back from Discord: a result to show once (after the usual A8 → A4 start) or a pending sign-up.
   const [socialLanding] = useState(() => socialRoute(window.location?.hash ?? ''))
   const socialNotice = useRef(socialLanding?.kind === 'result' ? socialResultMessage(socialLanding.status) : null)
   const [verifiedEmail, setVerifiedEmail] = useState('')
   const [socialSignup, setSocialSignup] = useState<SocialSignupDraft | null>(null)
   useEffect(() => {
-    const receiveMailLink = () => {
-      const route = mailRoute(window.location.hash)
-      if (!route) return
-      if (authed) {
-        // 로그인 중에는 메일 링크를 열지 않는다. 토큰이 주소에 남지 않게 지우고, 왜 아무 일도 없는지 알린다(계획 0100).
-        window.history?.replaceState(null, '', window.location.pathname + window.location.search)
-        if (route.purpose === 'reset') setError('로그인한 상태에서는 비밀번호 재설정 링크를 열 수 없어요. 로그아웃한 뒤 메일의 링크를 다시 열어 주세요.')
-        return
-      }
-      setMailPurpose(route.purpose)
-      setMailReturn('login')
-      setMailEntry(v => v + 1)
-      setAuthView('mail')
+    // 메일 링크는 쓰지 않는다(계획 0101, 11/30). 옛 메일의 링크로 들어와도 화면은 열지 않고, 토큰만 주소에서 지운다.
+    const dropMailLink = () => {
+      if (isOldMailLink(window.location?.hash ?? '')) window.history?.replaceState(null, '', window.location.pathname + window.location.search)
     }
-    window.addEventListener('hashchange', receiveMailLink)
-    return () => window.removeEventListener('hashchange', receiveMailLink)
-  }, [authed])
+    dropMailLink()
+    window.addEventListener('hashchange', dropMailLink)
+    return () => window.removeEventListener('hashchange', dropMailLink)
+  }, [])
   const [account, setAccount] = useState<LocalAccount | null>(storedAccount)
   const [email, setEmail] = useState(() => account?.email ?? '')
   const [password, setPassword] = useState('')
@@ -171,7 +160,7 @@ export function LocalServiceApp({
 
   // (D-66) A login cookie from an earlier visit signs in again without typing (A4).
   useEffect(() => {
-    if (!accounts || authLanding || socialLanding?.kind === 'link') return
+    if (!accounts || socialLanding?.kind === 'link') return
     let cancelled = false
     const attempt = authAttempt.current
     accounts
@@ -620,7 +609,7 @@ export function LocalServiceApp({
   )
 
   if (!authed && authView === 'mail') {
-    return <MailAccessPage key={mailEntry} purpose={mailPurpose} initialEmail={email} onBack={() => openAuth(mailReturn)}
+    return <MailAccessPage key={mailPurpose} purpose={mailPurpose} initialEmail={email} onBack={() => openAuth(mailReturn)}
       onVerified={mailPurpose === 'verify' && mailReturn === 'account' ? () => { setVerifiedEmail(email.trim().toLowerCase()); openAuth('account') } : undefined} />
   }
 
