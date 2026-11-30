@@ -41,9 +41,9 @@ import org.posegood.api.common.ApiError;
 import org.posegood.api.common.Json;
 import org.posegood.api.contract.FrameInterval;
 import org.posegood.api.contract.Observation;
+import org.posegood.api.contract.SessionRequests;
 import org.posegood.api.contract.SessionView;
 import org.posegood.api.engine.SessionEngine;
-import org.posegood.api.session.FrameFeatures;
 import org.posegood.api.session.SessionService;
 import org.posegood.api.session.SessionUpdates;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -84,7 +84,10 @@ class RealtimeHandlerTest {
 	private static final Instant STARTED = Instant.parse("2026-10-26T01:00:00.120Z");
 	private static final SessionView.Summary SUMMARY = new SessionView.Summary(21500, 20500, 17000, 3500, 0, 0, 1000, 0,
 		1, 1, 0, 0.8293, 175.6, null, null);
-	private static final FrameFeatures.Features BASELINE = new FrameFeatures.Features(0.9, 0, 0, 1);
+	private static final SessionRequests.Point CENTER = new SessionRequests.Point(0.5, 0.4);
+	private static final SessionRequests.Landmarks BASELINE = new SessionRequests.Landmarks(
+		CENTER, CENTER, CENTER, CENTER, CENTER, CENTER, CENTER,
+		new SessionRequests.Point(0.66, 0.6), new SessionRequests.Point(0.34, 0.6));
 	/** 자정 넘김으로 서버가 만든 새 세션. */
 	private static final UUID NEXT = UUID.fromString("5d0b8f3a-1c2e-4a6b-9d7f-0e1a2b3c4d5e");
 	/** STARTED(KST 10:00:00.120) 다음의 KST 자정과 그 위치(앱이 보내는 시간축, 연결 기준 ms). */

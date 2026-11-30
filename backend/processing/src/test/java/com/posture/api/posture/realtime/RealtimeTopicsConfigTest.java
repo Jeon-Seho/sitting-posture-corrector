@@ -18,8 +18,7 @@ class RealtimeTopicsConfigTest {
 			config.postureInferenceTopic("posture.inference", 3),
 			config.postureEpisodesTopic("posture.episodes", 3),
 			config.postureAlertsTopic("posture.alerts", 3),
-			config.postureStoredTopic("posture.stored", 3),
-			config.postureKeypointsTopic("posture.keypoints", 3)
+			config.postureStoredTopic("posture.stored", 3)
 		);
 
 		for (NewTopic topic : topics) {

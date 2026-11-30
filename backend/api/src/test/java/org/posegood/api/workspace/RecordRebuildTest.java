@@ -3,16 +3,24 @@ package org.posegood.api.workspace;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.posegood.api.common.Json;
 import org.posegood.api.contract.Observation;
 import org.posegood.api.contract.Policy;
 import org.posegood.api.contract.SessionView;
 import org.posegood.api.engine.SessionEngine;
+import org.posegood.api.policy.ThresholdPolicyRepository;
+import org.posegood.api.session.SessionService;
+
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * DB 행으로 다시 만든 기록이 판정 엔진 결과와 같은지 확인하는 시험.
@@ -155,6 +163,26 @@ class RecordRebuildTest {
 		assertEquals(1200, summary.normalMs());
 		assertEquals(50, summary.deviationMs());
 		assertEquals(1200.0 / 1250, summary.keepRate());
+	}
+
+	@Test
+	void storedRecordUsesTheConfiguredModelForItsPipeline() {
+		run(1000, 0.1);
+		engine.end(1000);
+		var started = LocalDateTime.of(2026, 11, 30, 9, 0);
+		var closed = mock(ClosedSessions.class);
+		when(closed.load(17, null)).thenReturn(List.of(new ClosedSessions.Closed(
+			id, UUID.randomUUID(), started, started.plusSeconds(1), "STORED",
+			ThresholdPolicyRepository.Values.of(POLICY), rebuilt())));
+		var sessions = mock(SessionService.class);
+		when(sessions.modelVersion()).thenReturn("reference-feature-rule-v1");
+		var json = new Json(JsonMapper.builder().build());
+		String rf = "frame-rf-100x-v1";
+
+		var kafka = new RecordHistory(closed, json, sessions, "kafka", rf).list(17).get(0);
+		var local = new RecordHistory(closed, json, sessions, "local", rf).list(17).get(0);
+		assertEquals(rf, kafka.path("server").path("modelVersion").asString());
+		assertEquals("reference-feature-rule-v1", local.path("server").path("modelVersion").asString());
 	}
 
 	@Test

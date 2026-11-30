@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 import org.posegood.api.contract.FrameInterval;
-import org.posegood.api.session.FrameFeatures;
+import org.posegood.api.contract.SessionRequests;
 import org.posegood.api.session.SessionService;
 
 /**
@@ -24,7 +24,7 @@ final class LocalPipeline implements MeasurementPipeline {
 	}
 
 	@Override
-	public Accepted frames(long owner, UUID sessionId, FrameInterval interval, FrameFeatures.Features baseline) {
+	public Accepted frames(long owner, UUID sessionId, FrameInterval interval, SessionRequests.Landmarks baseline) {
 		var status = sessions.frames(owner, sessionId, interval, baseline);
 		return new Accepted(status.lastSequence(), status);
 	}

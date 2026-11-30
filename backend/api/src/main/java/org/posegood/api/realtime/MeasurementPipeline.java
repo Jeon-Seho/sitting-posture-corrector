@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 import org.posegood.api.contract.FrameInterval;
-import org.posegood.api.session.FrameFeatures;
+import org.posegood.api.contract.SessionRequests;
 import org.posegood.api.session.SessionService;
 
 /**
@@ -23,7 +23,7 @@ interface MeasurementPipeline {
 	 *
 	 * {@code progress}는 처리 직후 진행 상황을 바로 알 때만(local) 있고, 아니면 null이다(결과 토픽에서 따로 온다).
 	 */
-	Accepted frames(long owner, UUID sessionId, FrameInterval interval, FrameFeatures.Features baseline);
+	Accepted frames(long owner, UUID sessionId, FrameInterval interval, SessionRequests.Landmarks baseline);
 
 	/** 종료. {@code endMs}가 null이면 연결이 끊긴 것(마지막으로 받은 구간 끝, ADR 0024). */
 	void finish(long owner, UUID sessionId, Long endMs);

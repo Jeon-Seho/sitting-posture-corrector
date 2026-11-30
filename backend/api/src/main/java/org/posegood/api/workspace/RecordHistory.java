@@ -6,6 +6,7 @@ import java.util.List;
 import org.posegood.api.common.Json;
 import org.posegood.api.common.KstTime;
 import org.posegood.api.session.SessionService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import tools.jackson.databind.JsonNode;
@@ -15,18 +16,24 @@ import tools.jackson.databind.JsonNode;
 class RecordHistory {
 	private final ClosedSessions closed;
 	private final Json json;
-	private final SessionService sessions;
+	private final String model;
 
-	RecordHistory(ClosedSessions closed, Json json, SessionService sessions) {
+	RecordHistory(
+		ClosedSessions closed,
+		Json json,
+		SessionService sessions,
+		@Value("${posegood.realtime.pipeline:local}")
+		String pipeline,
+		@Value("${posegood.realtime.kafka.record-model-version}")
+		String kafkaRecordModel) {
 		this.closed = closed;
 		this.json = json;
-		this.sessions = sessions;
+		this.model = "kafka".equals(pipeline) ? kafkaRecordModel : sessions.modelVersion();
 	}
 
 	/** 사용자의 기록 목록(최신순). */
 	List<JsonNode> list(long owner) {
 		var rows = closed.load(owner, null);
-		String model = sessions.modelVersion();
 		var records = new ArrayList<JsonNode>(rows.size());
 		for (var session : rows) {
 			var view = session.view();

@@ -81,15 +81,21 @@ def archive_info(spark, jdbc, session):
         out.update({k: (r[k][:23] if k.endswith("_at") else r[k]) for k in r})
         hdfs = bc.Hdfs(spark)
         files = {}
-        for name in ("features.jsonl", "inference.jsonl", "episodes.jsonl", "keypoints.jsonl"):  # keypoints: D-92
+        out["coordinate_features"] = 0
+        for name in ("features.jsonl", "inference.jsonl", "episodes.jsonl", "keypoints.jsonl"):
             path = r["file_uri"] + name
             if not hdfs.exists(path):
                 files[name] = None
                 continue
             kinds = {}
             for line in hdfs.read_text(path).splitlines():
-                kind = json.loads(line).get("kind")
+                message = json.loads(line)
+                kind = message.get("kind")
                 kinds[kind] = kinds.get(kind, 0) + 1
+                body = message.get("body") or {}
+                if (name == "features.jsonl" and kind == "features" and body.get("phase") == "running"
+                        and len(body.get("baseline") or []) == len(body.get("p") or []) == 9):
+                    out["coordinate_features"] += 1
             files[name] = kinds
         out["files"] = files
     print(json.dumps(out), flush=True)

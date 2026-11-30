@@ -22,14 +22,9 @@ Compose는 실행할 서비스·네트워크·포트·볼륨·설정 주입·준
 | 같은 파일의 `edge` 프로필 | `cloudflared`가 Cloudflare 터널을 연결하고 같은 네트워크의 `gateway:80`으로 요청을 전달한다. `io` 프로필과 함께 사용한다 | 호스트 포트 없이 외부로 터널 연결을 만든다. 실행에는 별도의 터널 토큰이 필요하다 |
 | FE 분리 배포 | [frontend/vercel.json](../../frontend/vercel.json)에 따라 화면을 빌드해 Vercel에 배포한다. FE 배포 문서상 연결 대상은 포크의 `develop`이다 | 화면 `app.posegood.site`와 API `api.posegood.site`를 분리하는 결정이다. GitHub의 루트 Compose 배포와 별도 경로다 |
 
-현재 앱의 측정 경로는 `frontend/web → api/io-api → model/inference`이며 판정은 API 안에서 한다.
-`api-server`는 `backend/processing`의 Kafka 판정·결과 저장 서비스이고,
-`inference-service`는 `backend/inference`의 Kafka 추론 서비스다. 이름이 비슷한 HTTP `inference`와 실행 코드가 다르다.
-별도 CEP 서비스나 CEP 이미지는 사용하지 않는다.
-
-플랫폼의 Kafka 처리 경로가 존재해도 앱의 WebSocket이 그 경로에 연결됐다는 뜻은 아니다.
-현재 `io-api` 구성의 `POSEGOOD_REALTIME_PIPELINE=local`과 Kafka·Redis 주소는 전환 준비 설정이며,
-현재 API 코드에는 Kafka 전환 분기가 없다. 실제 연결 변경은 [계획 0031](../plans/active/0031-realtime-kafka-transition.md)의 범위다.
+앱의 측정 경로는 기본값인 local의 API 내부 판정과 Kafka 처리 서비스의 판정 중에서 선택한다.
+플랫폼의 `inference`와 `inference-service`는 같은 앱·이미지를 HTTP와 Kafka 모드로 각각 실행한다.
+설정과 외부 추론 PC 접속 방법은 [추론 실행 안내](../../infra/README.md#추론-이미지와-실행-모드)를 따른다.
 
 루트 구성은 `python tools/compose_init.py` 후 `docker compose up -d --build --wait --wait-timeout 180`으로 실행한다.
 플랫폼은 필요한 환경 파일과 비밀 파일을 준비한 뒤 다음처럼 별도 Compose 파일을 선택한다.
@@ -55,9 +50,8 @@ Gradle로 Java 앱을 직접 빌드·실행하면 Compose가 자동으로 실행
 | [frontend/package.json](../../frontend/package.json), [frontend/package-lock.json](../../frontend/package-lock.json), [frontend/tsconfig.json](../../frontend/tsconfig.json), [frontend/vite.config.ts](../../frontend/vite.config.ts) | Node 24+의 npm 의존성·명령, TypeScript 검사와 Vite 번들을 정의한다. `npm run build`는 `tsc -b && vite build`로 `frontend/dist/`를 만든다. Vite의 `/api` 프록시는 개발·preview용이다 |
 | [frontend/scripts/prepare-assets.mjs](../../frontend/scripts/prepare-assets.mjs), [frontend/model-asset.json](../../frontend/model-asset.json) | `prebuild`에서 MediaPipe WASM을 복사하고 지정 모델 파일을 준비한다. 모델 URL·파일명·SHA-256은 메타데이터 파일이 정한다. 결과는 `frontend/public/mediapipe/`를 거쳐 번들에 포함된다 |
 | [infra/docker/frontend.Dockerfile](../../infra/docker/frontend.Dockerfile) | 저장소 루트 컨텍스트에서 `npm ci`·`npm run build`를 실행한다. `frontend/`와 함께 `model/prototype/`·`contracts/`를 복사하고, 결과 `dist`와 공용 nginx 설정을 런타임 이미지에 넣는다 |
-| [infra/docker/inference.Dockerfile](../../infra/docker/inference.Dockerfile), [requirements-dev.txt](../../requirements-dev.txt) | 현재 HTTP 추론 서비스 `model.inference.app:app`을 Python 3.12·Uvicorn으로 패키징한다(8092). 현재 이미지가 설치하는 의존성 목록은 루트 `requirements-dev.txt`다 |
-| [backend/inference/Dockerfile](../../backend/inference/Dockerfile), [backend/inference/requirements.txt](../../backend/inference/requirements.txt) | `backend/inference/`를 빌드 컨텍스트로 사용해 Python 3.11의 `app.main:app`을 실행한다(8000). 플랫폼의 Kafka 추론 서비스 이미지다 |
-| [.dockerignore](../../.dockerignore) | 저장소 루트 컨텍스트의 비밀 파일·캐시·설치 의존성·생성 자산·자료 등을 빌드 전송에서 제외한다. 컨텍스트가 `backend/inference/`인 Dockerfile에는 루트 규칙이 적용되지 않는다 |
+| [infra/docker/inference.Dockerfile](../../infra/docker/inference.Dockerfile), [model/inference/requirements.txt](../../model/inference/requirements.txt) | HTTP와 Kafka 모드에 공통인 `model.inference.app:app`을 Python 3.12·Uvicorn으로 빌드한다(컨테이너 8092) |
+| [.dockerignore](../../.dockerignore) | 저장소 루트 컨텍스트의 비밀 파일·캐시·설치 의존성·생성 자산·자료 등을 빌드 전송에서 제외한다. |
 | [frontend/vercel.json](../../frontend/vercel.json) | Vercel의 Vite 빌드 명령·`dist` 출력·변경 감지에 따른 빌드 생략·검색 제외 응답 헤더를 정의한다. 프로젝트 연결·브랜치·환경 변수는 Vercel 설정에서 관리한다 |
 
 이미지 빌드와 품질 검증은 별도 단계다. Java Dockerfile의 `bootJar`는 시험·Checkstyle을 실행하지 않고,
@@ -111,7 +105,7 @@ Dockerfile에 남은 `VITE_SERVER_ACCOUNTS`는 현재 FE 코드가 읽지 않으
 | [.github/workflows/backend-ci.yml](../../.github/workflows/backend-ci.yml), [.github/workflows/frontend-ci.yml](../../.github/workflows/frontend-ci.yml) | `develop` 대상의 관련 경로 PR에서 각각 Java 컴파일·`checkstyleMain`, FE `typecheck`·`lint`를 실행한다. 배포 워크플로가 이 두 CI를 직접 호출하지는 않는다 |
 | [.github/workflows/db-ci.yml](../../.github/workflows/db-ci.yml) | DB 경로 변경의 PR과 `main`/`develop` push에서 최신 스키마·시드 및 기존 DB 마이그레이션 결과를 검사한다. 운영 DB에 마이그레이션을 적용하는 작업은 아니다 |
 | [.github/workflows/deploy.yml](../../.github/workflows/deploy.yml) | `main`·`release` push에서 `verify → publish → deploy`를 실행한다. `verify`는 harness를 호출한다. 배포는 `production` 환경과 직렬 실행 그룹을 사용한다 |
-| [tools/deploy_images.py](../../tools/deploy_images.py) | `api`·`inference`·`frontend` 앱 이미지 **3개**를 Buildx로 GHCR에 게시한다. 커밋 SHA 태그와 플랫폼별 빌드를 만들고 실제 digest를 `images.json`에 기록한다. `processing`·`backend/inference`·플랫폼 이미지는 게시 대상이 아니다 |
+| [tools/deploy_images.py](../../tools/deploy_images.py) | `api`·`inference`·`frontend` 앱 이미지 **3개**를 Buildx로 GHCR에 게시한다. 커밋 SHA 태그와 플랫폼별 빌드를 만들고 실제 digest를 `images.json`에 기록한다. `processing`과 플랫폼 인프라 이미지는 게시 대상이 아니다 |
 | [tools/deploy_ssh.py](../../tools/deploy_ssh.py), [tools/deploy/ssh.py](../../tools/deploy/ssh.py), [tools/deploy/config.py](../../tools/deploy/config.py) | manifest·접속 설정과 고정 호스트 키를 검사한다. 루트 Compose·DB 초기화 파일·스키마/시드·호스트 실행 도구·manifest를 묶어 SSH/SCP로 전달하고 비밀값은 SSH stdin으로 보낸다 |
 | [tools/deploy_host.py](../../tools/deploy_host.py), [tools/deploy/host.py](../../tools/deploy/host.py) | 호스트의 릴리스 디렉터리에서 잠금·비밀 파일 확인·레지스트리 로그인·이미지 pull·DB 준비·백업·서비스 기동·건강 검사·manifest 기록을 수행한다 |
 | [tools/deploy/compose.py](../../tools/deploy/compose.py), [tools/deploy/secrets.py](../../tools/deploy/secrets.py) | 루트 `compose.yaml`을 명시적으로 선택하는 공통 실행과 비밀 파일 생성·기존 값 검증을 담당한다. 플랫폼용 배포 도구가 아니다 |
