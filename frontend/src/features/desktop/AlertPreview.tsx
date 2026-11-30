@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react'
 import { CheckCircle, WarningCircle, X } from '../../components/icons'
 import { alertPopupText } from './alertPopup'
 import { desktopBridge } from './bridge'
+import { DeveloperRow } from '../developer/DeveloperRow'
 
 type Preview = 'ok' | 'warn' | 'toast' | null
+type Choice = 'ok' | 'warn' | 'toast' | 'popup'
+const CHOICES: [Choice, string][] = [['ok', '스낵바 · 확인'], ['warn', '스낵바 · 문제'], ['toast', '자세 알림'], ['popup', '앱 밖 알림창']]
 
 const SHOW_MS = 5000
 
@@ -15,6 +18,7 @@ const SHOW_MS = 5000
 export function AlertPreview() {
   const [shown, setShown] = useState<Preview>(null)
   const [note, setNote] = useState('')
+  const [choice, setChoice] = useState<Choice>('toast')
   useEffect(() => {
     if (!shown) return
     const timer = setTimeout(() => setShown(null), SHOW_MS)
@@ -36,26 +40,19 @@ export function AlertPreview() {
     setShown(delivery === 'popup' ? 'ok' : 'warn')
   }
 
+  function show() {
+    if (choice === 'ok') { setNote('저장했어요. 다음 측정부터 적용돼요.'); setShown('ok') }
+    else if (choice === 'warn') { setNote('설정을 저장하지 못했어요.'); setShown('warn') }
+    else if (choice === 'toast') setShown('toast')
+    else void popup()
+  }
+
   return (
-    <div className="setting-row setting-row-stack">
-      <div>
-        <div className="setting-name">알림 모양 확인</div>
-        <div className="setting-desc">스낵바, 측정 중 자세 알림, 앱 밖 자세 알림창을 실제와 같은 모양으로 띄워 봐요.</div>
-      </div>
-      <div className="row" style={{ flexWrap: 'wrap' }}>
-        <button className="chip" onClick={() => { setNote('저장했어요. 다음 측정부터 적용돼요.'); setShown('ok') }}>
-          스낵바 · 확인
-        </button>
-        <button className="chip" onClick={() => { setNote('설정을 저장하지 못했어요.'); setShown('warn') }}>
-          스낵바 · 문제
-        </button>
-        <button className="chip" onClick={() => setShown('toast')}>
-          자세 알림
-        </button>
-        <button className="chip" onClick={() => void popup()}>
-          앱 밖 알림창
-        </button>
-      </div>
+    <DeveloperRow name="알림 표시" description="스낵바, 측정 중 자세 알림, 앱 밖 자세 알림창을 실제와 같은 모양으로 띄워 봐요.">
+      <select className="dev-row-select" aria-label="알림 종류" value={choice} onChange={(event) => setChoice(event.target.value as Choice)}>
+        {CHOICES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+      <button className="btn btn-sm" onClick={show}>띄우기</button>
       {(shown === 'ok' || shown === 'warn') && (
         <p role="status" className={`service-notice ${shown === 'warn' ? 'is-warn' : 'is-ok'}`}>
           {shown === 'warn' ? (
@@ -78,6 +75,6 @@ export function AlertPreview() {
           </div>
         </div>
       )}
-    </div>
+    </DeveloperRow>
   )
 }

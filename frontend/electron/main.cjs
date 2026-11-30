@@ -6,6 +6,7 @@ const path = require('node:path')
 const { installCameraWindow } = require('./camera-window.cjs')
 const { installThemeIcon } = require('./theme-icon.cjs')
 const { fallbackAppearance } = require('./fallback-appearance.cjs')
+const { SCHEME, parseDeepLink, findDeepLink, linkURL } = require('./deep-link.cjs')
 
 // 일체형 제목 표시줄: OS 기본 틀 대신 앱 화면을 창 끝까지 그리고, 창 버튼만 위에 겹친다.
 // 높이와 색은 frontend/src/styles/base.css의 --titlebar-h, --bg와 맞춘다.
@@ -56,6 +57,10 @@ const loginOptions = { path: loginExecutable, args: [LOGIN_ARG] }
 const launchedAtLogin =
   process.argv.includes(LOGIN_ARG) ||
   (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin === true)
+
+// (계획 0100) 브라우저의 「PoseGood 앱에서 열기」(posegood://password-reset?token=…)로 받은 재설정 링크.
+// 화면을 아직 못 열었으면(불러오는 중·연결 실패) 여기 두었다가 웹 화면을 열 때 해시로 붙인다.
+let pendingLink = findDeepLink(process.argv)
 
 // 개발 실행(electron main.cjs)은 개발 서버가 있어야 하므로 시작 프로그램 등록을 막는다.
 // 패키징된 앱에서만 OS 시작 프로그램에 등록한다. 패키징은 docs/design/desktop-app.md 참고.
@@ -316,7 +321,9 @@ async function createWindow() {
   })
   if (!app.isPackaged) {
     try {
-      await window.loadURL(DEV_URL)
+      await window.loadURL(takeLinkURL(DEV_URL))
+      // 여는 동안 받은 링크는 화면이 열린 뒤 붙인다(설치판의 openApp과 같음).
+      if (pendingLink) openDeepLink(pendingLink)
     } catch {
       dialog.showErrorBox('화면을 열 수 없습니다', '개발 서버를 켜거나 바탕화면 바로가기로 다시 실행해 주세요.')
       app.quit()
@@ -345,16 +352,68 @@ async function openApp(window) {
   opening = true
   const timeout = setTimeout(() => { if (!window.isDestroyed()) window.webContents.stop() }, LOAD_TIMEOUT_MS)
   let failed = false
+  const link = pendingLink
   try {
-    await window.loadURL(REMOTE_URL)
+    await window.loadURL(takeLinkURL(REMOTE_URL))
   } catch {
     failed = true
+    // 못 열었으면 링크를 버리지 않는다 — 「다시 시도」나 인터넷 재연결로 열 때 이어서 연다.
+    pendingLink ??= link
   } finally {
     clearTimeout(timeout)
     opening = false
   }
-  if (failed) showOffline(window)
+  if (failed) { showOffline(window); return }
+  // 여는 동안 브라우저가 넘긴 링크는 열 주소에 못 붙었다. 화면이 열렸으니 이제 해시로 붙인다.
+  if (pendingLink) openDeepLink(pendingLink)
 }
+
+/** 기다리던 재설정 링크가 있으면 해시를 붙인 주소를 주고 비운다. */
+function takeLinkURL(base) {
+  const link = pendingLink
+  pendingLink = null
+  return link ? linkURL(base, link) : base
+}
+
+/**
+ * 받은 재설정 링크를 앱 창에서 연다. 웹 화면이 떠 있으면 해시만 바뀌어(같은 문서 이동) 화면을 다시 읽지 않고,
+ * 화면의 hashchange 처리(LocalServiceApp)가 재설정 화면을 연다. 웹 화면이 아직이면 열 때 붙인다.
+ */
+function openDeepLink(link) {
+  if (!link) return
+  pendingLink = link
+  const window = mainWindow
+  if (!window || window.isDestroyed()) return
+  if (window.isMinimized()) window.restore()
+  window.show()
+  window.focus()
+  let current = null
+  try { current = new URL(window.webContents.getURL()) } catch { /* 아직 빈 창 */ }
+  if (opening || !current || !sameAddress(current)) {
+    // 연결 실패 화면이면 기다리지 않고 바로 다시 연다(사용자가 링크를 눌렀으므로).
+    if (app.isPackaged && !opening && current?.protocol === LOCAL.protocol) void openApp(window)
+    return
+  }
+  window.loadURL(takeLinkURL(window.webContents.getURL())).catch(() => {})
+}
+
+// 패키징한 Windows 앱만 posegood:// 을 현재 사용자(HKCU)로 등록한다. 실행할 때마다 다시 등록해 exe를 옮겨도
+// 한 번 실행하면 맞춰진다. portable은 임시 폴더에 풀리므로 시작 프로그램과 같은 원래 EXE를 등록한다.
+// 자동 점검(격리 프로필)은 레지스트리를 건드리지 않는다.
+function registerLinkScheme() {
+  if (!app.isPackaged || process.platform !== 'win32' || process.argv.includes('--posegood-smoke-hidden')) return
+  if (!app.setAsDefaultProtocolClient(SCHEME, loginExecutable, []))
+    console.error('[electron/main.cjs:registerLinkScheme] posegood:// registration failed')
+}
+
+// macOS는 링크를 인자가 아니라 open-url로 준다(지금 배포는 Windows만, 등록은 Info.plist가 필요).
+app.on('open-url', (event, url) => {
+  event.preventDefault()
+  const link = parseDeepLink(url)
+  if (!link) return
+  if (app.isReady()) openDeepLink(link)
+  else pendingLink = link
+})
 
 /** 실패한 이동은 빈 화면이나 오류 화면을 남기므로 매번 연결 실패 화면을 다시 연다. */
 function showOffline(window) {
@@ -366,13 +425,17 @@ function showOffline(window) {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, argv) => {
+    // 이미 켜진 앱에 브라우저가 링크를 넘기면 두 번째 실행의 인자로 온다.
+    const link = findDeepLink(argv)
+    if (link) { openDeepLink(link); return }
     const window = mainWindow
     if (!window) return
     if (window.isMinimized()) window.restore()
     window.focus()
   })
   app.whenReady().then(() => {
+    registerLinkScheme()
     if (app.isPackaged) {
       // 앱에 든 화면(연결 중·연결 실패, 자세 알림 팝업)만 제공한다. dist 밖의 파일은 제공하지 않는다.
       protocol.handle('app', (request) => {
