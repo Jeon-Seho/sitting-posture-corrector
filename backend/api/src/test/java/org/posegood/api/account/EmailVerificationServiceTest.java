@@ -89,6 +89,12 @@ class EmailVerificationServiceTest {
 		}
 
 		@Override
+		public synchronized Instant lastIssued(String email) {
+			return rows.stream().filter(row -> row.email.equals(email)).map(row -> row.issued)
+				.max(Instant::compareTo).orElse(null);
+		}
+
+		@Override
 		public void revoke(String tokenHash, Instant at) {
 			rows.stream().filter(row -> row.tokenHash.equals(tokenHash) && row.consumed == null)
 				.forEach(row -> row.consumed = at);
@@ -225,8 +231,13 @@ class EmailVerificationServiceTest {
 	void resendIsLimitedByEmailEvenFromAnotherClientAndRevokesOldProof() {
 		String id = service.request("new@example.test", "client");
 		service.confirm(id, code());
-		assertEquals(429, assertThrows(ApiError.class,
-			() -> service.request("new@example.test", "other-client")).status());
+		var tooSoon = assertThrows(ApiError.class, () -> service.request("new@example.test", "other-client"));
+		assertEquals(429, tooSoon.status());
+		assertEquals(60, tooSoon.retryAfterSeconds());
+		// 남은 재발송 시간(Retry-After, 계획 0101): 마지막 발급 + 60초까지, 초 단위 올림.
+		when(clock.instant()).thenReturn(NOW.plusSeconds(45).plusMillis(200));
+		assertEquals(15, assertThrows(ApiError.class,
+			() -> service.request("new@example.test", "third-client")).retryAfterSeconds());
 		when(clock.instant()).thenReturn(NOW.plusSeconds(60));
 		service.request("new@example.test", "other-client");
 		assertThrows(ApiError.class, () -> service.register(id, "new@example.test", () -> "bad"));
@@ -305,6 +316,22 @@ class EmailVerificationServiceTest {
 		assertEquals(List.of(202, 429), results.stream().sorted().toList());
 		verify(mailer, org.mockito.Mockito.times(1)).sendVerification(anyString(), anyString(), anyLong());
 		assertEquals(1, rows.rows.size());
+	}
+
+	/** 출처 한도(15분에 5번)를 넘으면 429와 가장 오래된 요청이 창 밖으로 나갈 때까지 남은 초(계획 0101). */
+	@Test
+	void clientLimitAnswersWithTheSecondsLeft() {
+		for (int i = 0; i < RequestLimiter.LIMIT; i++) {
+			when(clock.instant()).thenReturn(NOW.plusSeconds(i * 61L));
+			service.request("new" + i + "@example.test", "client");
+		}
+		when(clock.instant()).thenReturn(NOW.plusSeconds(600));
+		var limited = assertThrows(ApiError.class, () -> service.request("late@example.test", "client"));
+		assertEquals(429, limited.status());
+		assertEquals("RATE_LIMITED", limited.code());
+		assertEquals(RequestLimiter.WINDOW.toSeconds() - 600, limited.retryAfterSeconds());
+		when(clock.instant()).thenReturn(NOW.plus(RequestLimiter.WINDOW));
+		service.request("late@example.test", "client");
 	}
 
 	@Test

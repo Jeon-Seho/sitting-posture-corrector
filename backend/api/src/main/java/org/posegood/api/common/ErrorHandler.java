@@ -3,6 +3,7 @@ package org.posegood.api.common;
 import java.util.Map;
 
 import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -18,9 +19,14 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  */
 @RestControllerAdvice
 public class ErrorHandler {
+	/** 남은 초가 있으면(429 한도) {@code Retry-After} 헤더도 보낸다. 본문은 같다. */
 	@ExceptionHandler(ApiError.class)
 	public ResponseEntity<Map<String, String>> api(ApiError error) {
-		return body(error.status(), error.code(), error.getMessage());
+		var response = ResponseEntity.status(error.status());
+		if (error.retryAfterSeconds() > 0) {
+			response.header(HttpHeaders.RETRY_AFTER, Long.toString(error.retryAfterSeconds()));
+		}
+		return response.body(Map.of("error", error.getMessage(), "code", error.code(), "message", error.getMessage()));
 	}
 
 	@ExceptionHandler({

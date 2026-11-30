@@ -152,10 +152,10 @@
 
 - [x] 방향 결정(2026-11-29): 링크 유지 + 대문자·숫자 6자리 코드, 헷갈리는 글자 제외, 5번 제한
 - [x] 현재 구현 확인(`PasswordResetService`·`Repository`·`Mailer`, 가입 인증의 시도 세기)
-- [ ] DB: 020·V2.9·ERD
-- [ ] BE: 코드 발급·메일·API·시험·계약
+- [x] DB: 020·V2.9·ERD (PR #152)
+- [x] BE: 코드 발급·메일·API·시험·계약 (PR #154). 11/30 후속 — 링크 삭제·틀린 코드만 세기·5분·429 `Retry-After`(`feature/backend-password-reset-code-only`)
 - [x] FE: 화면·시험·문서 — **PR #148에 합침**(`feature/frontend-desktop-app-link`). **BE 운영 배포 전에는 PR #148을 병합하지 않는다**(develop 병합 = Vercel 배포, 코드 입력이 400이 됨)
-- [ ] ADR 0050에 결정 추가(BE PR에서)
+- [x] ADR 0050에 결정 추가(BE PR에서, 11/30 링크 삭제로 결정 5 고침)
 - [ ] 운영: 020 적용 → BE 배포 → FE(Vercel) 배포 → 실제 메일로 확인
 - [ ] 결과 기록 뒤 `completed/`로
 
@@ -170,6 +170,13 @@
 - **이메일 + 코드**(쿠키에 묶지 않음): 휴대폰으로 메일을 보고 PC 앱에 입력해도 되게. 묶지 않는 대신 5번 제한과 410 이유 미구분으로 막는다.
 - **410 이유를 나누지 않음**: 「없는 이메일」과 「틀린 코드」가 같아야 가입 여부가 드러나지 않는다.
 - 가입 인증 코드(숫자 6자리, 요청한 브라우저 쿠키에 묶임)는 그대로 둔다. 맞출지는 나중에 팀이 정한다.
+- **2026-11-30 BE 후속(FE 동욱 요청서 「비밀번호 찾기: 메일 링크 삭제 · 틀린 코드만 세기 · 5분 · Retry-After」).**
+  - 메일은 코드만 담는다(링크·토큰 없음). `token_hash`는 칼럼이 NOT NULL·UNIQUE이고 코드 해시의 행별 키라 계속 만들되 원문은 보내지 않는다. 재설정은 `posegood.auth.app-url`이 필요 없다(설정 자체는 Discord가 씀).
+  - 링크 확인·완료 경로를 지우고 본문은 `{email, code}`만 받는다. `{token}`은 모르는 키라 400 `INVALID_CONTRACT`. 오류 코드 `RESET_TOKEN_INVALID`는 FE·계약이 쓰므로 이름을 두고 메시지만 「code」로.
+  - 틀린 코드만 센다: 비교를 먼저 하고, 틀렸을 때만 `miss()` 한 문장(`SET consumed_at=IF(attempt_count+1>=5, …), attempt_count=attempt_count+1 … WHERE attempt_count<5 …`)으로 세고 5번째에 소비. MySQL은 SET을 왼쪽부터 계산해 `consumed_at`을 먼저 써야 한다. 행마다 틀릴 수 있는 횟수는 여전히 5번이라 추측 한도는 같다. DB 칼럼 설명이 이미 「실패 횟수」라 migration 없음.
+  - 유효 시간 30분 → 5분(`application.properties`·기본값). 가입 인증 15분은 팀 협의 중이라 그대로.
+  - 429에 `Retry-After`: `RequestLimiter.admit()`이 남은 시간을 돌려주고(이름 `wait`는 `Object.wait`와 헷갈려 피함), `ApiError.rateLimited`·`ErrorHandler`가 헤더로 싣는다. 가입 인증 같은 주소 60초는 `EmailVerificationRepository.lastIssued`로 남은 초, 잠금 경합(BUSY)이면 60초. CORS `Expose-Headers: Retry-After`. 재설정의 계정별 재발송 60초는 가입 여부를 드러내지 않게 그대로 조용히 202.
+  - 배포: BE 먼저(지금 운영 웹은 링크·코드 둘 다 받으니 BE를 먼저 바꿔도 코드 입력은 된다), 그다음 FE `feature/fe-password-reset-code-only`.
 
 ## 검증 결과와 남은 한계
 
@@ -185,3 +192,7 @@
   남은 것: 실제 서버와 맞춰 보기는 BE 배포 뒤.
 - **2026-11-29 FE를 PR #148에 합침(FE 결정).** 따로 두면 #148(앱 링크·문구)은 먼저 나갈 수 있었지만, 같은 화면(`MailAccessPage`)을 두 번 리뷰·배포하지 않으려고 한 PR로 묶었다.
   대가: **PR #148 병합(= Vercel 배포)은 020 적용과 BE 운영 배포 뒤**로 미뤄진다. 그 전에 병합하면 코드 입력이 400이 된다(링크·앱 넘기기는 정상).
+- **2026-11-30 BE 후속 검증**(`feature/backend-password-reset-code-only`): `python tools/dev.py check-backend` 통과(Java 시험 280개, 실패 0·MySQL 통합 32개 건너뜀, 바꾼 파일 Checkstyle 경고 없음).
+  로컬 MySQL 8로 `backend/gradlew -p backend build -Pmysql-integration` 통과(api 204개·processing 76개, 건너뜀·실패 0). 그중 `PasswordResetMySqlIntegrationTest` 9개: 메일에 링크·43자 토큰 없음, 수명 5분, `miss()` 4번째까지 소비 안 함·5번째 소비, 동시 틀림 12번에 5번만 셈, 4번 틀린 뒤 맞는 확인·완료 성공, `{token}` 400, 출처 한도 429 `Retry-After`.
+  `AccountMailIntegrationTest` 7개: 맞은 확인·재사용 400 뒤 `attempt_count` 0, `{token}` 본문 400, HTTP 429에 `Retry-After` 1~900.
+  남은 것: 운영 배포 뒤 실제 메일 본문 확인, FE와 맞춰 보기(Vercel 웹에서 `Retry-After` 읽기 포함).
