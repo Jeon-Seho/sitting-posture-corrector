@@ -9,7 +9,7 @@ const text = (node: ReactTestInstance): string => node.children.map(c => (typeof
 
 describe('account email screens (codes only, one screen)', () => {
   let renderer: ReactTestRenderer
-  const api = { enabledFor: () => true, request: vi.fn(), validate: vi.fn(), verify: vi.fn(), reset: vi.fn() }
+  const api = { enabledFor: () => true, request: vi.fn(), confirmCode: vi.fn(), reset: vi.fn() }
   const input = (name: string) => renderer.root.findAll(node => node.type === 'input' && node.props.name === name)[0]
   const type = (name: string, value: string) => act(() => input(name).props.onChange({ target: { value } }))
   const page = () => renderer.root.findByType(LoginPage).props
@@ -30,7 +30,7 @@ describe('account email screens (codes only, one screen)', () => {
     // Only the clock and the countdown are fake; React keeps its real timers.
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
     forgetSentMail()
-    for (const fn of [api.request, api.validate, api.verify, api.reset]) fn.mockResolvedValue(undefined)
+    for (const fn of [api.request, api.confirmCode, api.reset]) fn.mockResolvedValue(undefined)
     vi.stubGlobal('window', {
       location: { hash: '', pathname: '/', search: '' }, history: { replaceState: vi.fn() },
       setInterval: (fn: () => void, ms: number) => setInterval(fn, ms), clearInterval: (id: number) => clearInterval(id),
@@ -52,7 +52,7 @@ describe('account email screens (codes only, one screen)', () => {
     expect(input('mail-code').props.maxLength).toBeGreaterThanOrEqual('K7M - 4QX'.length)
     type('mail-code', 'k7m - 4qx')
     await submit()
-    expect(api.validate).toHaveBeenCalledWith({ email: 'a@example.com', code: 'K7M4QX' }, expect.any(AbortSignal))
+    expect(api.confirmCode).toHaveBeenCalledWith('reset', { email: 'a@example.com', code: 'K7M4QX' }, expect.any(AbortSignal))
     // 확인된 이메일·코드 줄은 한 줄로 접히고, 같은 화면(같은 제목)에 새 비밀번호 칸이 열린다.
     expect(input('email')).toBeUndefined()
     expect(status()).toContain('a@example.com 확인됨')
@@ -91,13 +91,13 @@ describe('account email screens (codes only, one screen)', () => {
     type('mail-code', 'K7M4Q')
     await submit()
     expect(alert()).toBe('메일의 6자리 코드를 확인해 주세요.')
-    expect(api.validate).not.toHaveBeenCalled()
-    api.validate.mockRejectedValue(new MailApiError('INVALID_CODE', '코드가 맞지 않거나 만료됐어요.'))
+    expect(api.confirmCode).not.toHaveBeenCalled()
+    api.confirmCode.mockRejectedValue(new MailApiError('INVALID_CODE', '코드가 맞지 않거나 만료됐어요.'))
     type('mail-code', 'K7M4QX')
     await submit()
     expect(alert()).toBe('코드가 맞지 않거나 만료됐어요. 남은 횟수 4번')
     for (let i = 0; i < 4; i++) await submit()
-    expect(api.validate).toHaveBeenCalledTimes(5)
+    expect(api.confirmCode).toHaveBeenCalledTimes(5)
     expect(alert()).toBe('')
     expect(status()).toContain('이 코드는 더 쓸 수 없어요. 재전송을 눌러 새 코드를 받아 주세요.')
     expect(input('mail-code').props.disabled).toBe(true)
@@ -193,15 +193,24 @@ describe('account email screens (codes only, one screen)', () => {
     expect(input('email').props.readOnly).toBe(true)
     await send()
     expect(api.request).toHaveBeenCalledWith('verify', 'synthetic@example.test', expect.any(AbortSignal))
-    expect(renderer.root.findAllByProps({ role: 'timer' })).toHaveLength(0)
+    expect(timer()).toBe('5:00')
     type('mail-code', '12345a')
     await submit()
-    expect(api.verify).not.toHaveBeenCalled()
-    type('mail-code', '123456')
+    expect(api.confirmCode).not.toHaveBeenCalled()
+    type('mail-code', 'n6p-8ay')
     await submit()
-    expect(api.verify).toHaveBeenCalledWith('123456', expect.any(AbortSignal))
+    expect(api.confirmCode).toHaveBeenCalledWith('verify', { email: 'synthetic@example.test', code: 'N6P8AY' }, expect.any(AbortSignal))
     expect(onVerified).not.toHaveBeenCalled()
     await submit()
     expect(onVerified).toHaveBeenCalledOnce()
+  })
+
+  it('stops the signup code at five minutes', async () => {
+    await open(<MailAccessPage purpose="verify" initialEmail="synthetic@example.test" api={api} onBack={vi.fn()} />)
+    await send()
+    wait(300_000)
+    expect(timer()).toBe('0:00')
+    expect(input('mail-code').props.disabled).toBe(true)
+    expect(api.confirmCode).not.toHaveBeenCalled()
   })
 })

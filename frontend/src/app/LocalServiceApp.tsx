@@ -41,6 +41,7 @@ import { StorageNotice } from './StorageNotice'
 import { CAMERA_PAGES, type Page } from './navigation'
 import { SignupPostureStep } from '../features/auth/SignupPostureStep'
 import { MailAccessPage } from '../features/auth/MailAccessPage'
+import { PasswordField } from '../features/auth/PasswordField'
 import { fetchWorkspace, saveWorkspaceRules } from '../features/storage/serverWorkspace'
 import { getServerAuth } from '../features/platform/serverAuth'
 import { accountMailApi, isOldMailLink, type MailPurpose } from '../features/auth/mailApi'
@@ -53,7 +54,7 @@ import { setServerAuth } from '../features/platform/serverAuth'
 import { ServerAccountPage } from '../features/profile/ServerAccountPage'
 import { clearPageError, reportPageError } from '../features/connection/pageError'
 
-type AuthView = 'login' | 'consent' | 'account' | 'posture' | 'mail' | 'social-link'
+type AuthView = 'login' | 'consent' | 'account' | 'posture' | 'mail' | 'social-link' | 'password-change'
 
 /**
  * The app always signs in on the account server `/auth` (D-66; no switch since 2026-10-22,
@@ -459,6 +460,7 @@ export function LocalServiceApp({
     }
     workspace.setProfile(next)
     setAccount(nextAccount)
+    setEmail(nextAccount.email)
     setPassword('')
     setError('')
     setAuthView('posture')
@@ -613,6 +615,15 @@ export function LocalServiceApp({
       onVerified={mailPurpose === 'verify' && mailReturn === 'account' ? () => { setVerifiedEmail(email.trim().toLowerCase()); openAuth('account') } : undefined} />
   }
 
+  if (authed && accounts && authView === 'password-change') {
+    return <MailAccessPage initialEmail={email} onBack={() => openAuth('login')} onPasswordChanged={() => {
+      accounts.suspend?.()
+      clearWorkspace()
+      setEmail(email)
+      setError('비밀번호를 변경했어요. 새 비밀번호로 로그인해 주세요.')
+    }} />
+  }
+
   if (!authed && authView === 'social-link' && accounts?.social) {
     return <SocialAccountLinkPage social={accounts.social} onComplete={view => enterWithAccount(view)}
       onCancel={() => openAuth('login')} onFindPassword={() => { setMailPurpose('reset'); setMailReturn('social-link'); openAuth('mail') }} />
@@ -684,18 +695,13 @@ export function LocalServiceApp({
             readOnly={!!socialSignup}
           />
         </label>
-        {!socialSignup && <label className="field">
-          비밀번호
-          <ValidatedInput name="password" validationLabel="비밀번호"
-            className="input"
-            type="password"
+        {!socialSignup && <PasswordField name="password" validationLabel="비밀번호"
             autoComplete="new-password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             maxLength={72}
             required
-          />
-        </label>}
+          />}
         <ProfileFields form={form} canWrite={canWrite} optionalInfo={consents.C3 === true} />
       </LoginPage>
     )
@@ -752,17 +758,12 @@ export function LocalServiceApp({
             maxLength={254}
           />
         </label>
-        <label className="field">
-          비밀번호
-          <ValidatedInput name="password" validationLabel="비밀번호"
-            className="input"
-            type="password"
+        <PasswordField name="password" validationLabel="비밀번호"
             autoComplete="current-password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             maxLength={72}
-          />
-        </label>
+        />
       </LoginPage>
     )
   }
@@ -788,7 +789,9 @@ export function LocalServiceApp({
       storageNotice={storageNotice}
       profilePage={developer ? <p>개발자 계정은 서버·DB 계정이 아닙니다. 일반 계정으로 로그인하면 서버 측정을 사용할 수 있어요.</p> : accounts ?
         <ServerAccountPage blocked={measuring} onProfile={workspace.setProfile}
-          social={discordLoginEnabled() ? accounts.social : undefined}
+          social={accounts.social}
+          showDiscord={discordLoginEnabled()}
+          onPasswordChange={accountMailApi.enabledFor('reset') && email ? () => openAuth('password-change') : undefined}
           onBusy={busy => { accountMutation.current = busy }}
           onSignedOut={message => { accounts.suspend?.(); clearWorkspace(); setError(message) }} /> :
         <ProfilePage

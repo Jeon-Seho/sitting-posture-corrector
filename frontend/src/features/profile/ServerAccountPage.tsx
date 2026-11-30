@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
 import { apiRequest, type ApiErrorKind } from '../platform/api'
 import { fromApiProfile, toApiProfile, type ApiProfile, type SocialClient } from '../auth/accountClient'
-import { SocialLinkSection } from './SocialLinkSection'
+import { LoginMethodsSection } from './LoginMethodsSection'
 import { ConfirmDialog } from '../dialog/ConfirmDialog'
-import { validServerPassword } from '../auth/password'
 import { validProfileInput } from '../storage/validation'
 import { sameSnapshot } from '../storage/serverSnapshots'
 import type { Profile } from '../storage/types'
@@ -15,17 +14,16 @@ const request = (path: string, method: 'GET' | 'PUT' | 'DELETE' = 'GET', body?: 
 const editable = (w: Workspace) => ({ profile: w.profile, rules: w.rules, preferences: w.preferences })
 
 /** Mutations always go to the JWT account; a local copy is never presented as a server change. */
-export function ServerAccountPage({ blocked, onProfile, onSignedOut, onBusy, social }: {
-  /** Discord linking; left out when Discord sign-in is off. */
+export function ServerAccountPage({ blocked, onProfile, onSignedOut, onBusy, social, showDiscord, onPasswordChange }: {
   social?: SocialClient
+  showDiscord?: boolean
+  onPasswordChange?: () => void
   blocked: boolean; onProfile: (profile: Profile) => void; onSignedOut: (message: string) => void; onBusy: (busy: boolean) => void
 }) {
   const [base, setBase] = useState<Workspace | null>(null)
   const [name, setName] = useState('')
   const [age, setAge] = useState('')
   const [occupation, setOccupation] = useState('')
-  const [currentPassword, setCurrentPassword] = useState('')
-  const [newPassword, setNewPassword] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -50,7 +48,7 @@ export function ServerAccountPage({ blocked, onProfile, onSignedOut, onBusy, soc
       console.error('[features/profile/ServerAccountPage.tsx:run] Operation failed', error)
       setMessage(error instanceof Error ? error.message : '변경하지 못했어요.')
     }
-    finally { setBusy(false); onBusy(false); setCurrentPassword(''); setNewPassword('') }
+    finally { setBusy(false); onBusy(false) }
   }
   async function save() {
     if (!base) return
@@ -73,14 +71,9 @@ export function ServerAccountPage({ blocked, onProfile, onSignedOut, onBusy, soc
       </>}
       <button className="btn" disabled={disabled}>프로필 서버 저장</button>
     </form>
-    {social && <SocialLinkSection social={social} disabled={blocked || busy} />}
-    <h2>비밀번호 변경 · 회원 탈퇴</h2>
-    <label className="field">현재 비밀번호<input className="input" type="password" autoComplete="current-password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} /></label>
-    <label className="field">새 비밀번호<input className="input" type="password" autoComplete="new-password" value={newPassword} onChange={e => setNewPassword(e.target.value)} /></label>
-    <button className="btn" disabled={disabled || !currentPassword || !validServerPassword(newPassword)} onClick={() => void run(async () => {
-      await request('/auth/password', 'PUT', { current_password: currentPassword, new_password: newPassword })
-      onSignedOut('비밀번호를 변경했어요. 새 비밀번호로 로그인해 주세요.')
-    })}>비밀번호 변경</button>
+    {social && (showDiscord || onPasswordChange) && <LoginMethodsSection social={social} showDiscord={showDiscord}
+      onPasswordChange={onPasswordChange} disabled={blocked || busy} />}
+    <h2>회원 탈퇴</h2>
     <p>탈퇴는 되돌릴 수 없으며 서버 정책에 따라 30일 뒤 계정과 기록이 삭제됩니다.</p>
     {/* No password: Discord accounts have none, and the dialog is what stops a slip (FE proposal 요구 1, 11/16). */}
     <button className="btn btn-danger" disabled={disabled} onClick={() => setConfirming(true)}>서버 계정 탈퇴</button>

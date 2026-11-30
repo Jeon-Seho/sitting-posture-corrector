@@ -63,7 +63,7 @@ V2.2 기존 계정의 과거 동의 시각은 만들어 넣지 않는다. 개정
 
 - 본문은 `{email, code}`다(`/validate`·`/confirm` 공통, `/confirm`은 `new_password`도). 둘 중 하나라도 없거나 비었으면(공백만 포함) 400 `INVALID_CONTRACT`. 없앤 링크의 `token`을 포함해 모르는 키, 문자열이 아닌 값도 400이다.
 - 코드 글자는 `23456789ABCDEFGHJKMNPQRSTUVWXYZ` 31자(`0 O 1 I L` 없음) 중 6자다. 서버는 대문자로 바꾸고 공백·`-`를 모두 뺀 뒤 비교한다(`code`는 16자까지 받음). 정리한 값이 31자 글자 6자가 아니면 410이고 틀린 횟수로 세지 않는다.
-- 유효 시간은 5분이다(`posegood.auth.password-reset.lifetime`).
+- 가입과 재설정은 `EmailCodeService`의 5분 유효 시간을 공유한다.
 - 이메일로 계정을 찾고, 그 계정의 아직 쓰지 않은 최신 메일 하나와만 비교한다. **틀린 코드만** 세며 메일 하나에 5번까지다. 5번째로 틀리면 그 메일의 코드는 무효가 된다. 맞은 확인(`/validate`·`/confirm`)과 비밀번호 재사용(400)으로 롤백된 완료는 세지 않는다. 그래서 4번 틀린 뒤 맞히면 확인과 저장이 모두 된다.
 - 실패는 없는 이메일·틀린 코드·만료·5번 틀림·이미 사용을 구분하지 않고 410 `RESET_TOKEN_INVALID`다(「5번 초과」를 따로 알리면 가입 여부가 드러나므로 남은 횟수는 화면이 센다). 다른 사람이 내 이메일로 5번 틀리면 내 메일의 코드도 무효가 되어 새 메일을 요청해야 한다(알고 받아들임, IP별 제한은 두지 않음).
 
@@ -74,7 +74,7 @@ V2.2 기존 계정의 과거 동의 시각은 만들어 넣지 않는다. 개정
 
 | 경로 | 요청과 결과 |
 | --- | --- |
-| `POST /auth/email-verification/requests` | `{email}` → 202 + HttpOnly `posegood_email_verification`. 서버가 6자리 코드를 생성해 SMTP로 발송. 15분, 주소당 60초 재발송(같은 주소 동시 요청도 하나만 발송), 출처당 15분 5회. 발송 요청 실패 503(그 코드는 무효, 재발송 간격에는 들어감), 제한 429 + `Retry-After`(같은 주소면 남은 재발송 시간, 출처 한도면 가장 오래된 요청이 15분 창을 벗어날 때까지) |
+| `POST /auth/email-verification/requests` | `{email}` → 202 + HttpOnly `posegood_email_verification`. 서버가 공용 서비스의 5분짜리 영문·숫자 6자리 코드(`XXX-XXX`)를 SMTP로 발송한다. 인증 쿠키 수명도 5분이다. 주소당 60초 재발송(같은 주소 동시 요청도 하나만 발송), 출처당 15분 5회. 발송 요청 실패 503(그 코드는 무효, 재발송 간격에는 들어감), 제한 429 + `Retry-After`(같은 주소면 남은 재발송 시간, 출처 한도면 가장 오래된 요청이 15분 창을 벗어날 때까지) |
 | `POST /auth/email-verification/confirm` | 같은 쿠키 + `{token}` → 204. 최대 5회 확인. 잘못된 코드/만료/대기 없음/이미 확인함은 410 `EMAIL_VERIFICATION_REQUIRED` |
 | `POST /auth/register` | 기능이 켜졌으면 같은 이메일의 인증 쿠키를 검사하고 가입 성공 때 한 번 소비(가입이 실패하면 소비하지 않아 같은 쿠키로 다시 시도). 미인증·이메일 변경·소비됨·만료는 410 `EMAIL_VERIFICATION_REQUIRED` |
 | `POST /auth/password-reset/validate` | `{email,code}` → 204. 코드와 활성 계정 확인만 하며 최종 저장 전에는 소비하지 않음(맞으면 틀린 횟수도 쓰지 않음). 무효 410 `RESET_TOKEN_INVALID`, 본문이 틀리면 400 `INVALID_CONTRACT`(위 「재설정 6자리 코드」) |

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { LoginPage } from '../../pages/LoginPage'
 import { ValidatedInput } from '../../components/InlineForm'
+import { PasswordField } from './PasswordField'
 import { CheckCircle } from '../../components/icons'
 import { accountMailApi, emailLooksValid, mailCode, MAIL_RULES, MailApiError, newPasswordValid, type MailApi, type MailPurpose, type ResetProof } from './mailApi'
 
@@ -28,8 +29,8 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : '요청을 �
  * 비밀번호 찾기와 가입 이메일 인증. 한 화면에서 아래로 열어 간다(11/30 결정):
  * 이메일과 「코드 받기」 → 메일의 6자리 코드와 남은 시간 → (찾기만) 확인된 줄로 접고 새 비밀번호.
  */
-export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, onVerified, api = accountMailApi }: {
-  purpose?: MailPurpose; initialEmail?: string; onBack: () => void; onVerified?: () => void; api?: MailApi
+export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, onVerified, onPasswordChanged, api = accountMailApi }: {
+  purpose?: MailPurpose; initialEmail?: string; onBack: () => void; onVerified?: () => void; onPasswordChanged?: () => void; api?: MailApi
 }) {
   const id = useId()
   const [email, setEmail] = useState(initialEmail)
@@ -44,7 +45,7 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, o
   const [error, setError] = useState('')
   const [now, setNow] = useState(() => {
     const at = Date.now()
-    for (const [key, sent] of sentMail) if (at - sent.at >= MAIL_RULES.lifetimeSeconds.verify * 1000) sentMail.delete(key)
+    for (const [key, sent] of sentMail) if (at - sent.at >= MAIL_RULES.lifetimeSeconds * 1000) sentMail.delete(key)
     return at
   })
   const pending = useRef<AbortController | null>(null)
@@ -62,7 +63,7 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, o
   if (sentState.key !== key) setSentState({ key, sent: sentMail.get(key) })
   const sent = stage === 'code' && sentState.key === key ? sentState.sent : undefined
   const waitLeft = Math.max(sent ? secondsLeft(sent.at + MAIL_RULES.resendSeconds * 1000, now) : 0, secondsLeft(blocked, now))
-  const codeLeft = sent ? secondsLeft(sent.at + MAIL_RULES.lifetimeSeconds[purpose] * 1000, now) : 0
+  const codeLeft = sent ? secondsLeft(sent.at + MAIL_RULES.lifetimeSeconds * 1000, now) : 0
   const usedUp = !!sent && sent.misses >= MAIL_RULES.attempts
   const codeDead = !!sent && (usedUp || codeLeft === 0)
   const ticking = stage === 'code' && (waitLeft > 0 || codeLeft > 0)
@@ -105,18 +106,16 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, o
     if (busy || !sent || codeDead) return
     // 6자리 코드 모양이 아니면 서버에 보내지 않는다(틀린 횟수를 쓰지 않는다).
     const typed = mailCode(purpose, code)
-    if (!typed) { setError(purpose === 'reset' ? '메일의 6자리 코드를 확인해 주세요.' : '메일의 6자리 숫자 코드를 확인해 주세요.'); return }
+    if (!typed) { setError('메일의 6자리 코드를 확인해 주세요.'); return }
     setError(''); setMessage('')
     const signal = start('check')
     try {
+      const next = { email: email.trim().toLowerCase(), code: typed }
+      await api.confirmCode(purpose, next, signal)
+      if (signal.aborted) return
       if (purpose === 'reset') {
-        const next = { email: email.trim().toLowerCase(), code: typed }
-        await api.validate(next, signal)
-        if (signal.aborted) return
         setProof(next); setStage('password')
       } else {
-        await api.verify(typed, signal)
-        if (signal.aborted) return
         remember(undefined); setStage('done')
         setMessage('이메일 인증이 완료됐어요. 회원가입을 계속해 주세요.')
       }
@@ -145,6 +144,10 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, o
       await api.reset(proof, password, signal)
       if (signal.aborted) return
       remember(undefined, mailKey(purpose, proof.email))
+      if (onPasswordChanged) {
+        onPasswordChanged()
+        return
+      }
       setProof(null); setPassword(''); setAgain(''); setStage('done')
       setMessage('비밀번호를 재설정했어요. 모든 기기에서 로그아웃됐으니 새 비밀번호로 로그인해 주세요.')
     } catch (e) {
@@ -171,7 +174,7 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, o
       : sent ? '재전송' : '코드 받기'
   const deadText = usedUp ? '이 코드는 더 쓸 수 없어요. 재전송을 눌러 새 코드를 받아 주세요.' : '코드 유효 시간이 지났어요. 재전송을 눌러 새 코드를 받아 주세요.'
 
-  return <LoginPage title={purpose === 'verify' ? '회원가입 · 이메일 인증' : '비밀번호 찾기'}
+  return <LoginPage title={purpose === 'verify' ? '회원가입 · 이메일 인증' : onPasswordChanged ? '비밀번호 변경' : '비밀번호 찾기'}
     lead={stage === 'password' ? '기존 비밀번호와 다른 새 비밀번호를 두 번 입력해 주세요.'
       : purpose === 'reset' ? '가입한 이메일로 받은 6자리 코드로 본인을 확인해요.' : '메일로 받은 6자리 코드로 이메일을 확인해요.'}
     submitLabel={stage === 'done' ? purpose === 'verify' && onVerified ? '회원가입 계속하기' : '로그인으로 돌아가기'
@@ -190,7 +193,7 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, o
         <div className="mail-row">
           <div className="mail-input">
             <ValidatedInput id={`${id}-email`} className="input" name="email" validationLabel="이메일" type="email" required maxLength={254}
-              value={email} disabled={!!busy} readOnly={purpose === 'verify' && !!onVerified} autoComplete="email"
+              value={email} disabled={!!busy} readOnly={!!(onVerified || onPasswordChanged)} autoComplete="email"
               onChange={e => { setEmail(e.target.value); setCode(''); setError(''); setMessage('') }}
               onKeyDown={e => { if (e.key === 'Enter' && !sent) { e.preventDefault(); void send() } }} />
           </div>
@@ -200,12 +203,11 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, o
       {sent && <div className="field mail-open">
         <span className="mail-code-head">
           <label htmlFor={`${id}-code`}>메일의 6자리 코드</label>
-          {/* 찾기 코드는 5분이라 남은 시간을 보인다. 가입 코드(15분)는 충분히 길어 보이지 않고, 지나면 막기만 한다. */}
-          {purpose === 'reset' && <span className="mail-timer" role="timer">{clockText(codeLeft)}</span>}
+          <span className="mail-timer" role="timer">{clockText(codeLeft)}</span>
         </span>
-        <ValidatedInput id={`${id}-code`} className={purpose === 'reset' ? 'input input-code' : 'input'} name="mail-code" validationLabel="6자리 코드" required
-          maxLength={purpose === 'reset' ? 12 : 6} inputMode={purpose === 'reset' ? 'text' : 'numeric'} autoCapitalize="characters"
-          autoComplete="one-time-code" spellCheck={false} placeholder={purpose === 'reset' ? '예: K7M-4QX' : '예: 123456'}
+        <ValidatedInput id={`${id}-code`} className="input input-code" name="mail-code" validationLabel="6자리 코드" required
+          maxLength={12} inputMode="text" autoCapitalize="characters"
+          autoComplete="one-time-code" spellCheck={false} placeholder="예: K7M-4QX"
           value={code} disabled={!!busy || codeDead} onChange={e => { setCode(e.target.value); setError('') }} />
         {codeDead && <p className="fine" role="status">{deadText}</p>}
       </div>}
@@ -213,9 +215,9 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, o
       <CheckCircle size={18} weight="fill" className="icon" />{(proof?.email ?? email).trim().toLowerCase()} 확인됨
     </p>}
     {stage === 'password' && <div className="mail-open mail-section">
-      <label className="field">새 비밀번호<ValidatedInput className="input" name="new-password" validationLabel="새 비밀번호" type="password" required minLength={12} maxLength={72} autoComplete="new-password" value={password} disabled={!!busy} onChange={e => setPassword(e.target.value)} /></label>
+      <PasswordField name="new-password" validationLabel="새 비밀번호" required minLength={12} maxLength={72} autoComplete="new-password" value={password} disabled={!!busy} onChange={e => setPassword(e.target.value)} />
       <p className="fine">12자 이상, 기존 비밀번호와 다르게 입력해 주세요.</p>
-      <label className="field">새 비밀번호 확인<ValidatedInput className="input" name="password-again" validationLabel="비밀번호 확인" type="password" required minLength={12} maxLength={72} autoComplete="new-password" value={again} disabled={!!busy} onChange={e => setAgain(e.target.value)} /></label>
+      <PasswordField name="password-again" validationLabel="새 비밀번호 확인" required minLength={12} maxLength={72} autoComplete="new-password" value={again} disabled={!!busy} onChange={e => setAgain(e.target.value)} />
     </div>}
   </LoginPage>
 }

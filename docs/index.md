@@ -4,6 +4,8 @@
 
 ## 현재 상태와 작업
 
+- [계정 메일 디자인과 공용 이메일 인증](plans/completed/0105-account-mail-presentation.md): 가입과 비밀번호 재설정의 5분 인증 코드, HTML 메일, 비밀번호 표시, Windows 패키징.
+
 - [개발자 전용 자세 수집 메뉴·오류 테마 일치](plans/completed/0087-collection-sidebar-and-fallback-theme.md): 왼쪽 자세 수집 → 실제 /dev 진입, CSV 도구 명칭 구분, 앱 로컬 연결 실패 테마 복원 검증.
 
 - [개발자 도구를 설정식 목록으로 정리](plans/completed/0102-developer-tools-settings-list.md): 탭·2열 카드 대신 주제별 카드 7개·한 줄 도구 18개, 계정 메일 흐름은 「계정」으로, 「실제」 표시.

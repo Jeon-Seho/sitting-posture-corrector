@@ -1,12 +1,8 @@
 package org.posegood.api.account;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Locale;
 import java.util.function.Supplier;
 
 import org.posegood.api.common.ApiError;
@@ -38,12 +34,11 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 @Service
 public class EmailVerificationService {
-	static final Duration LIFETIME = Duration.ofMinutes(15);
 	static final Duration RESEND = Duration.ofSeconds(60);
 	static final int MAX_ATTEMPTS = 5;
-	private static final SecureRandom RANDOM = new SecureRandom();
 	private final boolean enabled;
 	private final EmailVerificationRepository verifications;
+	private final EmailCodeService codes;
 	private final PasswordResetMailer mailer;
 	private final RequestLimiter limiter;
 	private final TransactionTemplate tx;
@@ -52,16 +47,17 @@ public class EmailVerificationService {
 	@Autowired
 	public EmailVerificationService(
 		@Value("${posegood.auth.email-verification.enabled:false}")
-		boolean enabled, EmailVerificationRepository verifications, PasswordResetMailer mailer,
+		boolean enabled, EmailVerificationRepository verifications, EmailCodeService codes, PasswordResetMailer mailer,
 		RequestLimiter limiter, TransactionTemplate tx) {
-		this(enabled, verifications, mailer, limiter, tx, Clock.systemUTC());
+		this(enabled, verifications, codes, mailer, limiter, tx, Clock.systemUTC());
 	}
 
 	EmailVerificationService(
-		boolean enabled, EmailVerificationRepository verifications, PasswordResetMailer mailer,
+		boolean enabled, EmailVerificationRepository verifications, EmailCodeService codes, PasswordResetMailer mailer,
 		RequestLimiter limiter, TransactionTemplate tx, Clock clock) {
 		this.enabled = enabled;
 		this.verifications = verifications;
+		this.codes = codes;
 		this.mailer = mailer;
 		this.limiter = limiter;
 		this.tx = tx;
@@ -84,17 +80,18 @@ public class EmailVerificationService {
 			throw ApiError.rateLimited("retry later", wait);
 		}
 		String id = SocialPending.random();
-		String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
+		var code = codes.issue(id, now);
+		String idHash = EmailCodeService.hash(id);
 		// 재발송 간격 확인과 이전 코드·인증 증명 무효화, 새 요청 저장을 메일보다 먼저 한다.
-		var reserved = verifications.reserve(email, hash(id), codeHash(id, code), now, now.plus(LIFETIME),
+		var reserved = verifications.reserve(email, idHash, code.hash(), now, code.expiresAt(),
 			now.minus(RESEND));
 		if (reserved != EmailVerificationRepository.Reserve.RESERVED) {
 			throw ApiError.rateLimited("retry later", resendWait(email, reserved, now));
 		}
 		try {
-			mailer.sendVerification(email, code, LIFETIME.toMinutes());
+			mailer.sendVerification(email, code.code(), EmailCodeService.LIFETIME.toMinutes());
 		} catch (RuntimeException failed) {
-			verifications.revoke(hash(id), clock.instant());
+			verifications.revoke(idHash, clock.instant());
 			throw new ApiError(503, "MAIL_UNAVAILABLE", "email could not be sent");
 		}
 		return id;
@@ -121,9 +118,8 @@ public class EmailVerificationService {
 		if (verifications.attempt(stored.id(), now, MAX_ATTEMPTS) != 1) {
 			throw invalid();
 		}
-		if (!MessageDigest.isEqual(
-			stored.codeHash().getBytes(StandardCharsets.US_ASCII),
-			codeHash(id, code).getBytes(StandardCharsets.US_ASCII))) {
+		String normalized = codes.normalize(code, true);
+		if (normalized == null || !codes.matches(stored.codeHash(), id, normalized)) {
 			throw invalid();
 		}
 		if (verifications.verify(stored.id(), now) != 1) {
@@ -157,7 +153,7 @@ public class EmailVerificationService {
 	}
 
 	private EmailVerificationRepository.Stored find(String id) {
-		var stored = id == null ? null : verifications.find(hash(id));
+		var stored = id == null ? null : verifications.find(EmailCodeService.hash(id));
 		if (stored == null || !clock.instant().isBefore(stored.expiresAt())) {
 			throw invalid();
 		}
@@ -168,15 +164,6 @@ public class EmailVerificationService {
 		if (!enabled) {
 			throw new ApiError(404, "EMAIL_VERIFICATION_DISABLED", "email verification is not configured");
 		}
-	}
-
-	private static String hash(String id) {
-		return PasswordResetService.hash(id);
-	}
-
-	/** 코드는 경우의 수가 적어 요청 번호와 묶어 해시한다(요청 번호 원문은 DB에 없다). */
-	private static String codeHash(String id, String code) {
-		return PasswordResetService.hash(id + ":" + code);
 	}
 
 	private static ApiError invalid() {

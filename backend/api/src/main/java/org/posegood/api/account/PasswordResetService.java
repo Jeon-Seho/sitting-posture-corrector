@@ -1,12 +1,8 @@
 package org.posegood.api.account;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
@@ -14,7 +10,6 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 import org.posegood.api.common.ApiError;
-import org.posegood.api.common.Json;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,9 +30,9 @@ import jakarta.annotation.PreDestroy;
  * <li>요청: 가입 여부와 관계없이 같은 응답(202)을 바로 준다. 계정 확인·발급·메일 발송은 응답 뒤 별도 스레드에서 해
  * 응답 시간으로도 가입 여부가 드러나지 않게 한다. 출처별 제한({@link RequestLimiter}, 넘으면 429 + {@code Retry-After})과
  * 계정별 재발송 간격(조용히 202)을 둔다.</li>
- * <li>코드: 대문자+숫자 6자({@link #CODE_ALPHABET} 31자 중 고르게). DB에는 {@code SHA-256(token_hash + ":" + 코드)}만 둔다.
+ * <li>코드: 대문자+숫자 6자({@link EmailCodeService#ALPHABET} 31자 중 고르게). DB에는 {@code SHA-256(token_hash + ":" + 코드)}만 둔다.
  * {@code token_hash}는 행마다 다른 무작위 값의 SHA-256으로, 코드 해시를 행마다 다르게 하는 키다(원문은 어디에도 보내지 않는다).
- * 새로 발급하면 이전 코드는 무효다. 수명 5분(설정값).</li>
+ * 새로 발급하면 이전 코드는 무효다. 수명은 {@link EmailCodeService#LIFETIME}이다.</li>
  * <li>코드 확인: 이메일로 계정을 좁힌 뒤 그 계정의 살아 있는 최신 행 하나와 비교한다. <b>틀린 코드만</b> 원자적으로 세어
  * 행마다 {@link #MAX_MISSES}번째로 틀리면 같은 문장에서 그 행을 소비한다. 맞은 확인(validate·confirm)은 세지 않는다.
  * 틀린 횟수는 완료 트랜잭션 밖에서 커밋된다.</li>
@@ -52,16 +47,12 @@ import jakarta.annotation.PreDestroy;
 @Service
 public class PasswordResetService {
 	private static final Logger log = LoggerFactory.getLogger(PasswordResetService.class);
-	private static final SecureRandom RANDOM = new SecureRandom();
-	/** 코드 글자: 헷갈리는 0·O·1·I·L을 뺀 대문자+숫자 31자. FE·메일과 같은 약속이다. */
-	static final String CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
-	/** 저장·비교하는 코드 길이. 메일에는 가운데에 {@code -}를 넣어 보인다. */
-	static final int CODE_LENGTH = 6;
 	/** 메일(행) 하나에 틀릴 수 있는 횟수. 이 횟수째로 틀리면 그 행을 소비한다. 맞은 확인은 세지 않는다(계획 0101, 11/30). */
 	static final int MAX_MISSES = 5;
 
 	private final boolean enabled;
 	private final PasswordResetRepository resets;
+	private final EmailCodeService codes;
 	private final AccountRepository accounts;
 	private final AccountService accountService;
 	private final RequestLimiter limiter;
@@ -69,7 +60,6 @@ public class PasswordResetService {
 	private final UserLocks locks;
 	private final TransactionTemplate tx;
 	private final ApplicationEventPublisher events;
-	private final Duration lifetime;
 	private final Duration resendInterval;
 	private final Clock clock;
 	private final ExecutorService worker;
@@ -79,6 +69,7 @@ public class PasswordResetService {
 		@Value("${posegood.auth.password-reset.enabled:false}")
 		boolean enabled,
 		PasswordResetRepository resets,
+		EmailCodeService codes,
 		AccountRepository accounts,
 		AccountService accountService,
 		RequestLimiter limiter,
@@ -86,25 +77,25 @@ public class PasswordResetService {
 		UserLocks locks,
 		TransactionTemplate tx,
 		ApplicationEventPublisher events,
-		@Value("${posegood.auth.password-reset.lifetime:5m}")
-		Duration lifetime,
 		@Value("${posegood.auth.password-reset.resend-interval:60s}")
 		Duration resendInterval) {
-		this(new Settings(enabled, lifetime, resendInterval), resets, accounts, accountService, limiter,
+		this(new Settings(enabled, resendInterval), resets, codes, accounts, accountService, limiter,
 			mailer, locks, tx, events, Clock.systemUTC(),
 			new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(200)));
 	}
 
 	/** 설정값 묶음(시험에서 직접 만든다). */
-	record Settings(boolean enabled, Duration lifetime, Duration resendInterval) {
+	record Settings(boolean enabled, Duration resendInterval) {
 	}
 
 	PasswordResetService(
-		Settings settings, PasswordResetRepository resets, AccountRepository accounts, AccountService accountService,
+		Settings settings, PasswordResetRepository resets, EmailCodeService codes,
+		AccountRepository accounts, AccountService accountService,
 		RequestLimiter limiter, PasswordResetMailer mailer, UserLocks locks, TransactionTemplate tx,
 		ApplicationEventPublisher events, Clock clock, ExecutorService worker) {
 		this.enabled = settings.enabled();
 		this.resets = resets;
+		this.codes = codes;
 		this.accounts = accounts;
 		this.accountService = accountService;
 		this.limiter = limiter;
@@ -112,7 +103,6 @@ public class PasswordResetService {
 		this.locks = locks;
 		this.tx = tx;
 		this.events = events;
-		this.lifetime = settings.lifetime();
 		this.resendInterval = settings.resendInterval();
 		this.clock = clock;
 		this.worker = worker;
@@ -166,13 +156,13 @@ public class PasswordResetService {
 				return;
 			}
 			// token_hash는 칼럼이 NOT NULL·UNIQUE이고 코드 해시의 행별 키라 계속 만든다. 원문은 어디에도 보내지 않는다.
-			String tokenHash = hash(SocialPending.random());
-			String code = newCode();
+			String tokenHash = EmailCodeService.hash(SocialPending.random());
+			var code = codes.issue(tokenHash, now);
 			tx.executeWithoutResult(status -> {
 				resets.consumeAll(account.id(), now);
-				resets.insert(account.id(), tokenHash, codeHash(tokenHash, code), now, now.plus(lifetime));
+				resets.insert(account.id(), tokenHash, code.hash(), now, code.expiresAt());
 			});
-			mailer.sendReset(account.email(), code, lifetime.toMinutes());
+			mailer.sendReset(account.email(), code.code(), EmailCodeService.LIFETIME.toMinutes());
 		} catch (RuntimeException failed) {
 			log.warn("password reset mail was not sent ({})", failed.getClass().getSimpleName());
 		}
@@ -216,7 +206,7 @@ public class PasswordResetService {
 	 * </ol>
 	 */
 	private PasswordResetRepository.Live checkCode(String email, String code) {
-		String normalized = normalizeCode(code);
+		String normalized = codes.normalize(code, false);
 		if (normalized == null) {
 			throw invalid();
 		}
@@ -229,28 +219,11 @@ public class PasswordResetService {
 		if (live == null || live.codeHash() == null) {
 			throw invalid();
 		}
-		boolean matches = MessageDigest.isEqual(
-			codeHash(live.tokenHash(), normalized).getBytes(StandardCharsets.US_ASCII),
-			live.codeHash().getBytes(StandardCharsets.US_ASCII));
-		if (!matches) {
+		if (!codes.matches(live.codeHash(), live.tokenHash(), normalized)) {
 			resets.miss(live.id(), now, MAX_MISSES);
 			throw invalid();
 		}
 		return live;
-	}
-
-	/** 입력 정리: 대문자로 바꾸고 공백·{@code -}를 모두 뺀다. 31자 글자 6자가 아니면 null(FE도 같은 정리를 해서 보낸다). */
-	static String normalizeCode(String code) {
-		String normalized = code.toUpperCase(Locale.ROOT).replaceAll("[\\s-]", "");
-		if (normalized.length() != CODE_LENGTH) {
-			return null;
-		}
-		for (int i = 0; i < normalized.length(); i++) {
-			if (CODE_ALPHABET.indexOf(normalized.charAt(i)) < 0) {
-				return null;
-			}
-		}
-		return normalized;
 	}
 
 	/**
@@ -299,24 +272,6 @@ public class PasswordResetService {
 		if (!enabled) {
 			throw new ApiError(404, "PASSWORD_RESET_DISABLED", "password reset is not configured");
 		}
-	}
-
-	static String hash(String token) {
-		return Json.sha256(token.getBytes(StandardCharsets.UTF_8));
-	}
-
-	/** 31자 글자에서 6자를 고르게 뽑는다({@code nextInt(31)}이라 모듈로 편향이 없다). */
-	static String newCode() {
-		var code = new StringBuilder(CODE_LENGTH);
-		for (int i = 0; i < CODE_LENGTH; i++) {
-			code.append(CODE_ALPHABET.charAt(RANDOM.nextInt(CODE_ALPHABET.length())));
-		}
-		return code.toString();
-	}
-
-	/** 행마다 다른 {@code token_hash}를 섞어 같은 코드라도 해시가 다르다. 16진수 소문자 64자. */
-	static String codeHash(String tokenHash, String code) {
-		return Json.sha256((tokenHash + ":" + code).getBytes(StandardCharsets.UTF_8));
 	}
 
 	/** 오류 코드 {@code RESET_TOKEN_INVALID}는 FE·계약이 쓰는 이름이라 그대로 둔다. */

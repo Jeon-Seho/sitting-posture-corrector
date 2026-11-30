@@ -12,7 +12,7 @@ await mkdir(artifacts,{recursive:true})
 const profile=await mkdtemp(artifacts+sep+'profile-')
 const browser=await launchChrome({executable,port:19458,profile,artifactFolder:artifacts})
 const c=browser.cdp
-let registerCount=0,verified=false,linked=false,linkVerified=false,resetDone=false,resetChecked=false
+let registerCount=0,verified=false,linked=false,linkVerified=false,resetDone=false,resetChecked=false,passwordSet=true
 const calls=[]
 const view={user_id:'89',email:'synthetic@example.test',profile:{name:'합성 계정',age:30,occupation:'합성 시험'},today:'2026-11-16',access_token:'synthetic-access-token',token_type:'Bearer',expires_in:1800}
 c.on('Fetch.requestPaused',async({requestId,request})=>{
@@ -23,7 +23,7 @@ c.on('Fetch.requestPaused',async({requestId,request})=>{
  let code=200,value={}
  if(path.endsWith('/refresh')){code=401;value={code:'UNAUTHENTICATED',message:'authentication required'}}
  else if(path.endsWith('/email-verification/requests'))code=202
- else if(path.endsWith('/email-verification/confirm')){code=body.token==='123456'?204:410;verified=code===204}
+ else if(path.endsWith('/email-verification/confirm')){code=body.token==='N6P8AY'?204:410;verified=code===204}
  else if(path.endsWith('/password-reset/requests'))code=202
  // Codes only since 11/30 (plan 0101): a link token in the body is a contract error.
  else if(path.endsWith('/password-reset/validate')){code='token' in body?400:body.email===view.email&&body.code==='K7M4QX'?204:410;resetChecked=code===204}
@@ -32,6 +32,8 @@ c.on('Fetch.requestPaused',async({requestId,request})=>{
  else if(path.endsWith('/pending-link/verify')){linkVerified=true;code=204}
  else if(path.endsWith('/pending-link/confirm')){assert.equal(linkVerified,true);linked=true;value=view}
  else if(path.endsWith('/pending-link'))value={provider:'discord',email:view.email,verified:linkVerified}
+ else if(path.endsWith('/auth/login'))value=view
+ else if(path.endsWith('/auth/social'))value={password_set:passwordSet,providers:[{provider:'discord',available:true,linked:true}]}
  else if(path.endsWith('/workspace'))value={profile:view.profile,rules:{holdSeconds:3,recoverSeconds:3,realertSeconds:60,threshold:0.7},preferences:{alerts_on:true},consents:{optional_profile:true}}
  else if(path.endsWith('/records'))value={today:view.today,records:[]}
  else if(path.endsWith('/me'))value=view
@@ -45,18 +47,36 @@ await c.call('Fetch.enable',{patterns:[{urlPattern:'*/api/*',requestStage:'Reque
 const text=()=>c.evaluate('document.body.innerText')
 const click=label=>c.invoke(`function(label){const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===label);if(!b)throw Error('Missing button: '+label);b.click()}`,label)
 const fill=(name,value)=>c.invoke(`function(name,value){const i=document.querySelector('input[name="'+name+'"]');if(!i)throw Error('Missing input: '+name);Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,value);i.dispatchEvent(new Event('input',{bubbles:true}))}`,name,value)
+const passwordState=name=>c.invoke(`function(name){const i=document.querySelector('input[name="'+name+'"]');return [i.type,i.value]}`,name)
+const toggle=(label,action)=>c.invoke(`function(label,action){const b=[...document.querySelectorAll('button[aria-controls]')].find(b=>b.getAttribute('aria-label')===label+' '+action);if(!b)throw Error('Missing password toggle: '+label);b.click()}`,label,action)
+const checkPasswordToggle=async(name,label,value)=>{
+ assert.deepEqual(await passwordState(name),['password',value])
+ await toggle(label,'보기')
+ assert.deepEqual(await passwordState(name),['text',value])
+ await toggle(label,'숨기기')
+ assert.deepEqual(await passwordState(name),['password',value])
+}
 const wait=s=>until(async()=>(await text()).includes(s),s)
 const submit=()=>c.evaluate('document.querySelector("button[type=submit]").click()')
-const navigate=async hash=>{await c.call('Page.navigate',{url:'about:blank'});await c.call('Page.navigate',{url:new URL(hash||'.',base).href});await delay(500)}
+const navigate=async hash=>{
+ await c.call('Page.navigate',{url:'about:blank'})
+ await until(async()=>await c.evaluate('location.href')==='about:blank','previous page unloaded')
+ await c.call('Page.navigate',{url:new URL(hash||'.',base).href})
+}
 try{
  await navigate('')
  await wait('비밀번호 찾기')
+ await fill('password','synthetic-password')
+ await checkPasswordToggle('password','비밀번호','synthetic-password')
+ await browser.screenshot('login-password-toggle')
  await click('회원가입');await click('전체 동의');await submit();await wait('계정 정보')
- await fill('email',view.email);await fill('password','synthetic-new-password');await fill('name',view.profile.name);await fill('age','30');await fill('occupation','합성 시험');await submit()
+ await fill('email',view.email);await fill('password','synthetic-new-password');await checkPasswordToggle('password','비밀번호','synthetic-new-password')
+ await fill('name',view.profile.name);await fill('age','30');await fill('occupation','합성 시험');await submit()
  await wait('회원가입 · 이메일 인증');assert.equal(registerCount,0)
  await browser.screenshot('signup-email-request')
  await click('코드 받기');await wait('메일의 6자리 코드');await fill('mail-code','000000');await submit();await wait('남은 횟수 4번')
- await fill('mail-code','123456');await submit();await wait('이메일 인증이 완료');assert.equal(registerCount,0)
+ assert.match(await c.evaluate('document.querySelector("[role=timer]").textContent'),/^(5:00|4:5[0-9])$/)
+ await fill('mail-code','n6p-8ay');await submit();await wait('이메일 인증이 완료');assert.equal(registerCount,0)
  await click('회원가입 계속하기');await wait('계정 정보');await submit();await wait('자세 등록');assert.equal(registerCount,1)
  console.log('PASS browser: registration waits for email verification; failed code cannot continue')
  // An old mail link opens nothing and only loses its token (plan 0101, 11/30).
@@ -66,14 +86,18 @@ try{
  await click('비밀번호 찾기');await wait('코드 받기');await fill('email',view.email);await click('코드 받기');await wait('메일의 6자리 코드')
  await browser.screenshot('password-find-code')
  await fill('mail-code','k7m-4qx');await submit();await wait('확인됨');await wait('기존 비밀번호와 다른')
- await fill('new-password','synthetic-new-password');await fill('password-again','mismatched-password');await submit();await wait('서로 달라요');assert.equal(resetDone,false)
+ await fill('new-password','synthetic-new-password');await checkPasswordToggle('new-password','새 비밀번호','synthetic-new-password')
+ await fill('password-again','mismatched-password');await checkPasswordToggle('password-again','새 비밀번호 확인','mismatched-password')
+ await browser.screenshot('reset-password-toggles')
+ await submit();await wait('서로 달라요');assert.equal(resetDone,false)
  await fill('new-password','synthetic-old-password');await fill('password-again','synthetic-old-password');await submit();await wait('기존 비밀번호와 다른 새 비밀번호를 입력해')
  await fill('new-password','synthetic-new-password');await fill('password-again','synthetic-new-password');await submit();await wait('비밀번호를 재설정했어요');assert.equal(resetDone,true)
  console.log('PASS browser: old link ignored, email + 6-character code on one screen, password mismatch and reuse rejection, reset completion')
- await navigate('#social-link');await wait('이미 가입된 계정이 있어요');await browser.screenshot('discord-account-collision');await submit();await wait('기존 계정으로 본인 확인');await fill('link-password','synthetic-password');await submit();await wait('Discord 계정을 연결할까요?');assert.equal(linked,false)
+ await navigate('#social-link');await wait('이미 가입된 계정이 있어요');await browser.screenshot('discord-account-collision');await submit();await wait('기존 계정으로 본인 확인');await fill('link-password','synthetic-password');await checkPasswordToggle('link-password','기존 계정 비밀번호','synthetic-password');await submit();await wait('Discord 계정을 연결할까요?');assert.equal(linked,false)
  await browser.screenshot('discord-link-confirmation');await submit();await wait('합성 계정');assert.equal(linked,true)
  console.log('PASS browser: Discord collision requires password and explicit approval before sign-in')
- await navigate('');await click('비밀번호 찾기');await wait('코드 받기');await fill('email',view.email);await click('코드 받기');await wait('메일의 6자리 코드')
+ console.log('PASS browser: login, signup, reset and Discord password fields mask by default and toggle without losing the value')
+ await navigate('');await wait('비밀번호 찾기');await click('비밀번호 찾기');await wait('코드 받기');await fill('email',view.email);await click('코드 받기');await wait('메일의 6자리 코드')
  for(const [width,theme] of [[390,'light'],[690,'dark'],[1360,'light']]){
   await c.call('Emulation.setDeviceMetricsOverride',{width,height:860,deviceScaleFactor:1,mobile:false})
   await c.invoke(`function(theme){document.documentElement.dataset.theme=theme}`,theme)
@@ -82,10 +106,29 @@ try{
   await browser.screenshot('password-find-'+width+'-'+theme)
  }
  assert.equal(await c.evaluate(`Object.values(localStorage).some(v=>v.includes('synthetic-new-password')||v.includes('K7M4QX'))`),false)
+ await c.call('Emulation.clearDeviceMetricsOverride')
+ const signIn=async()=>{
+  await wait('비밀번호 찾기');await fill('email',view.email);await fill('password','synthetic-new-password');await submit()
+  await wait('합성 계정');await click('설정');await click('프로필 설정');await wait('회원 탈퇴')
+ }
+ await navigate('');await signIn();await wait('비밀번호 변경')
+ assert.equal(await c.evaluate('!!document.querySelector("input[type=password]")'),false)
+ await click('비밀번호 변경');await wait('가입한 이메일로 받은 6자리 코드')
+ assert.deepEqual(await c.evaluate('(()=>{const i=document.querySelector("input[name=email]");return [i.value,i.readOnly]})()'),[view.email,true])
+ await click('돌아가기');await wait('프로필 서버 저장');await wait('비밀번호 변경');await click('비밀번호 변경')
+ await click('코드 받기');await wait('메일의 6자리 코드');await fill('mail-code','k7m-4qx');await submit();await wait('새 비밀번호 저장')
+ await fill('new-password','synthetic-old-password');await fill('password-again','synthetic-old-password');await submit();await wait('기존 비밀번호와 다른 새 비밀번호를 입력해')
+ await fill('new-password','synthetic-new-password');await fill('password-again','synthetic-new-password');await submit()
+ await wait('비밀번호를 변경했어요. 새 비밀번호로 로그인해 주세요.');await wait('비밀번호 찾기')
+ assert.equal(calls.some(({path})=>path.endsWith('/auth/password')),false)
+ passwordSet=false
+ await signIn();await wait('이 계정은 Discord로 로그인해요.')
+ assert.equal(await c.evaluate('[...document.querySelectorAll("button")].some(b=>b.textContent.trim()==="비밀번호 변경")'),false)
+ console.log('PASS browser: profile uses the shared reset flow, fixes the account email, supports cancel, signs out after success, and hides reset for Discord-only accounts')
  assert.equal(browser.errors.length,0,browser.errors.join('\n'))
  console.log('PASS browser: light/dark, 390/690/1360 widths, no secret persistence or unexpected console errors')
 }finally{
  await browser.stop()
  assert.ok(profile.startsWith(artifacts+sep+'profile-'))
- await rm(profile,{recursive:true,force:true})
+ await rm(profile,{recursive:true,force:true,maxRetries:10,retryDelay:200})
 }

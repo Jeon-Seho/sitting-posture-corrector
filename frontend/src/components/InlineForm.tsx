@@ -7,7 +7,8 @@ function fieldError(input: HTMLInputElement): string {
   const label = input.dataset.validationLabel || '내용'
   const v = input.validity
   if (v.badInput) return '숫자로 입력해 주세요.'
-  if (v.valueMissing || (input.required && input.type !== 'password' && input.type !== 'checkbox' && !input.value.trim()))
+  const passwordField = input.type === 'password' || input.dataset.passwordField !== undefined
+  if (v.valueMissing || (input.required && !passwordField && input.type !== 'checkbox' && !input.value.trim()))
     return input.type === 'checkbox' ? '계정과 측정 기록 보관에 동의해 주세요.' : `${label}${['이름', '직업', '이메일'].includes(label) ? '을' : '를'} 입력해 주세요.`
   if (v.typeMismatch) return '이메일 주소 형식을 확인해 주세요.'
   if (v.rangeUnderflow || v.rangeOverflow) return `${input.min}~${input.max} 사이로 입력해 주세요.`

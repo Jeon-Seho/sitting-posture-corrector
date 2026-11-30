@@ -98,7 +98,7 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     const replaceState = vi.fn()
     vi.stubGlobal('window', { location: { hash: '#password-reset?token=synthetic-link', pathname: '/', search: '' }, history: { replaceState }, addEventListener: vi.fn(), removeEventListener: vi.fn() })
     accounts.me.mockResolvedValue(VIEW)
-    const validate = vi.spyOn(accountMailApi, 'validate')
+    const validate = vi.spyOn(accountMailApi, 'confirmCode')
     await mount()
     // Mail links are gone (plan 0101, 11/30): no reset screen, no server check of the old token.
     expect(replaceState).toHaveBeenCalledWith(null, '', '/')

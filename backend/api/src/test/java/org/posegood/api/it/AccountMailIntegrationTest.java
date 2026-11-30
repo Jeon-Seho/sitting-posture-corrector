@@ -85,7 +85,7 @@ class AccountMailIntegrationTest {
 		assertEquals(410, api.register(email).status());
 		assertEquals(202, api.post("/auth/email-verification/requests", Map.of("email", email)).status());
 		var code = ArgumentCaptor.forClass(String.class);
-		verify(mailer).sendVerification(eq(email), code.capture(), eq(15L));
+		verify(mailer).sendVerification(eq(email), code.capture(), eq(5L));
 		assertEquals(410, client().post("/auth/email-verification/confirm",
 			Map.of("token", code.getValue())).status());
 		assertEquals(204, api.post("/auth/email-verification/confirm",
@@ -103,7 +103,7 @@ class AccountMailIntegrationTest {
 		var first = client();
 		first.post("/auth/email-verification/requests", Map.of("email", email));
 		var codes = ArgumentCaptor.forClass(String.class);
-		verify(mailer).sendVerification(eq(email), codes.capture(), eq(15L));
+		verify(mailer).sendVerification(eq(email), codes.capture(), eq(5L));
 		assertEquals(204, first.post("/auth/email-verification/confirm", Map.of("token", codes.getValue())).status());
 		assertEquals(200, first.register(email).status());
 		// 같은 이메일 재발송 간격(60초)을 지난 것으로 만든다.
@@ -112,7 +112,7 @@ class AccountMailIntegrationTest {
 
 		var second = client();
 		assertEquals(202, second.post("/auth/email-verification/requests", Map.of("email", email)).status());
-		verify(mailer, times(2)).sendVerification(eq(email), codes.capture(), eq(15L));
+		verify(mailer, times(2)).sendVerification(eq(email), codes.capture(), eq(5L));
 		String code = codes.getValue();
 		String wrong = code.equals("000000") ? "000001" : "000000";
 		assertEquals(410, second.post("/auth/email-verification/confirm", Map.of("token", wrong)).status());
@@ -190,7 +190,7 @@ class AccountMailIntegrationTest {
 			org.mockito.ArgumentMatchers.anyLong());
 		var results = concurrently(List.of(email, email, email));
 		assertEquals(List.of("202", "429", "429"), results.stream().sorted().toList());
-		verify(mailer, times(1)).sendVerification(eq(email), org.mockito.ArgumentMatchers.anyString(), eq(15L));
+		verify(mailer, times(1)).sendVerification(eq(email), org.mockito.ArgumentMatchers.anyString(), eq(5L));
 		assertEquals(1, jdbc.queryForObject(
 			"SELECT COUNT(*) FROM email_verification_token WHERE login_email=?", Integer.class, email));
 		assertNull(jdbc.queryForObject("SELECT IS_USED_LOCK(?)", Long.class,
@@ -207,7 +207,7 @@ class AccountMailIntegrationTest {
 		String email = "reset-it-" + UUID.randomUUID() + "@example.invalid";
 		api.post("/auth/email-verification/requests", Map.of("email", email));
 		var code = ArgumentCaptor.forClass(String.class);
-		verify(mailer).sendVerification(eq(email), code.capture(), eq(15L));
+		verify(mailer).sendVerification(eq(email), code.capture(), eq(5L));
 		api.post("/auth/email-verification/confirm", Map.of("token", code.getValue()));
 		assertEquals(200, api.register(email).status());
 		assertEquals(202, api.post("/auth/password-reset/requests", Map.of("email", email)).status());

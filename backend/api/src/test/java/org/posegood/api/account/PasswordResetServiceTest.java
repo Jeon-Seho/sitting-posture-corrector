@@ -93,8 +93,8 @@ class PasswordResetServiceTest {
 			return null;
 		}).when(tx).executeWithoutResult(any());
 		service = new PasswordResetService(
-			new PasswordResetService.Settings(true, LIFETIME, Duration.ofSeconds(60)),
-			resets, accounts, accountService, new RequestLimiter(Clock.fixed(NOW, ZoneOffset.UTC)), mailer,
+			new PasswordResetService.Settings(true, Duration.ofSeconds(60)),
+			resets, new EmailCodeService(), accounts, accountService, new RequestLimiter(Clock.fixed(NOW, ZoneOffset.UTC)), mailer,
 			new UserLocks(), tx, events, Clock.fixed(NOW, ZoneOffset.UTC), new Inline());
 	}
 
@@ -116,8 +116,8 @@ class PasswordResetServiceTest {
 		// token_hash는 행 키(무작위 값의 SHA-256)로만 남는다.
 		assertTrue(hash.getValue().matches("[0-9a-f]{64}"), hash.getValue());
 		// 코드: 31자 글자 6자, DB에는 SHA-256(token_hash + ":" + 코드)만(16진수 소문자 64자).
-		assertTrue(code.getValue().matches("[" + PasswordResetService.CODE_ALPHABET + "]{6}"), code.getValue());
-		assertEquals(PasswordResetService.codeHash(hash.getValue(), code.getValue()), codeHash.getValue());
+		assertTrue(code.getValue().matches("[" + EmailCodeService.ALPHABET + "]{6}"), code.getValue());
+		assertEquals(EmailCodeService.hash(hash.getValue(), code.getValue()), codeHash.getValue());
 		assertEquals(Json.sha256((hash.getValue() + ":" + code.getValue()).getBytes(StandardCharsets.UTF_8)),
 			codeHash.getValue());
 		assertTrue(codeHash.getValue().matches("[0-9a-f]{64}"));
@@ -126,16 +126,17 @@ class PasswordResetServiceTest {
 	/** 코드 글자는 헷갈리는 0·O·1·I·L을 뺀 31자이고, 뽑은 코드는 그 글자만 쓰며 31자가 모두 나온다. */
 	@Test
 	void codesUseOnlyTheUnambiguousAlphabet() {
-		String alphabet = PasswordResetService.CODE_ALPHABET;
+		String alphabet = EmailCodeService.ALPHABET;
 		assertEquals(31, alphabet.length());
 		assertEquals(31, alphabet.chars().distinct().count());
 		for (char excluded : "0O1IL".toCharArray()) {
 			assertEquals(-1, alphabet.indexOf(excluded));
 		}
 		var seen = new java.util.HashSet<Character>();
+		var codes = new EmailCodeService();
 		for (int i = 0; i < 2000; i++) {
-			String code = PasswordResetService.newCode();
-			assertEquals(PasswordResetService.CODE_LENGTH, code.length());
+			String code = codes.issue("test-key", NOW).code();
+			assertEquals(EmailCodeService.LENGTH, code.length());
 			for (char c : code.toCharArray()) {
 				assertTrue(alphabet.indexOf(c) >= 0, code);
 				seen.add(c);
@@ -147,8 +148,8 @@ class PasswordResetServiceTest {
 	/** 같은 코드라도 행(token_hash)이 다르면 해시가 다르다. */
 	@Test
 	void sameCodeHashesDifferentlyPerRow() {
-		assertFalse(PasswordResetService.codeHash("a".repeat(64), CODE)
-			.equals(PasswordResetService.codeHash("b".repeat(64), CODE)));
+		assertFalse(EmailCodeService.hash("a".repeat(64), CODE)
+			.equals(EmailCodeService.hash("b".repeat(64), CODE)));
 	}
 
 	/** 없는·닫힌·소셜 전용·재발송 간격 안 계정은 모두 같은 202이고 아무것도 보내지 않는다(간격 안도 429가 아니다). */
@@ -189,9 +190,9 @@ class PasswordResetServiceTest {
 
 	/** 행 키 원문 {@code key}와 코드 {@code code}(null이면 V2.8 API가 만든 옛 링크 행)로 만든 살아 있는 행. */
 	private static PasswordResetRepository.Live live(long id, long owner, String key, String code) {
-		String tokenHash = PasswordResetService.hash(key);
+		String tokenHash = EmailCodeService.hash(key);
 		return new PasswordResetRepository.Live(id, owner, tokenHash,
-			code == null ? null : PasswordResetService.codeHash(tokenHash, code));
+			code == null ? null : EmailCodeService.hash(tokenHash, code));
 	}
 
 	private static AccountContracts.PasswordResetProof byCode(String email, String code) {
@@ -230,11 +231,11 @@ class PasswordResetServiceTest {
 	@Test
 	void codeInputIsNormalized() {
 		for (var input : new String[] {"K7M4QX", "k7m-4qx", " K7M 4QX ", "k7m\t4qx", "K-7-M-4-Q-X"}) {
-			assertEquals(CODE, PasswordResetService.normalizeCode(input), input);
+			assertEquals(CODE, new EmailCodeService().normalize(input, false), input);
 		}
 		for (var input : new String[] {"", "K7M4Q", "K7M4QX2", "K7M4QO", "K7M4Q0", "K7M4QI", "K7M4Q1", "K7M4QL",
 			"K7M_4QX", "------"}) {
-			assertEquals(null, PasswordResetService.normalizeCode(input), input);
+			assertEquals(null, new EmailCodeService().normalize(input, false), input);
 		}
 	}
 
@@ -378,8 +379,8 @@ class PasswordResetServiceTest {
 	@Test
 	void disabledResetAnswers404BeforeCheckingTheBody() {
 		var disabled = new PasswordResetService(
-			new PasswordResetService.Settings(false, LIFETIME, Duration.ofSeconds(60)),
-			resets, accounts, accountService, new RequestLimiter(Clock.fixed(NOW, ZoneOffset.UTC)), mailer,
+			new PasswordResetService.Settings(false, Duration.ofSeconds(60)),
+			resets, new EmailCodeService(), accounts, accountService, new RequestLimiter(Clock.fixed(NOW, ZoneOffset.UTC)), mailer,
 			new UserLocks(), mock(TransactionTemplate.class), events, Clock.fixed(NOW, ZoneOffset.UTC), new Inline());
 		var empty = new AccountContracts.PasswordResetProof(null, null);
 		assertEquals("PASSWORD_RESET_DISABLED", assertThrows(ApiError.class, () -> disabled.validate(empty)).code());

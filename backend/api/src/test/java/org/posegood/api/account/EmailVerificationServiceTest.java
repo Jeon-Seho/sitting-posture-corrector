@@ -168,12 +168,12 @@ class EmailVerificationServiceTest {
 				}
 			}
 		};
-		service = new EmailVerificationService(true, rows, mailer, new RequestLimiter(clock), tx, clock);
+		service = new EmailVerificationService(true, rows, new EmailCodeService(), mailer, new RequestLimiter(clock), tx, clock);
 	}
 
 	private String code() {
 		var code = ArgumentCaptor.forClass(String.class);
-		verify(mailer).sendVerification(eq("new@example.test"), code.capture(), eq(15L));
+		verify(mailer).sendVerification(eq("new@example.test"), code.capture(), eq(5L));
 		return code.getValue();
 	}
 
@@ -181,7 +181,7 @@ class EmailVerificationServiceTest {
 	void normalizedEmailAndSixDigitCodeAreBoundToTheBrowserAndConsumedOnce() {
 		String id = service.request(" New@Example.test ", "client");
 		String code = code();
-		assertEquals(true, code.matches("[0-9]{6}"));
+		assertEquals(true, code.matches("[" + EmailCodeService.ALPHABET + "]{6}"));
 		assertThrows(ApiError.class, () -> service.confirm("another-browser", code));
 		service.confirm(id, code);
 		assertThrows(ApiError.class, () -> service.register(id, "other@example.test", () -> "bad"));
@@ -247,9 +247,9 @@ class EmailVerificationServiceTest {
 	void serverRestartKeepsThePendingCodeButExpiryDoesNot() {
 		String id = service.request("new@example.test", "client");
 		String code = code();
-		var restarted = new EmailVerificationService(true, rows, mailer, new RequestLimiter(clock), tx, clock);
+		var restarted = new EmailVerificationService(true, rows, new EmailCodeService(), mailer, new RequestLimiter(clock), tx, clock);
 		restarted.confirm(id, code);
-		when(clock.instant()).thenReturn(NOW.plusSeconds(900));
+		when(clock.instant()).thenReturn(NOW.plusSeconds(300));
 		assertThrows(ApiError.class, () -> restarted.register(id, "new@example.test", () -> "late"));
 	}
 
@@ -257,7 +257,7 @@ class EmailVerificationServiceTest {
 	void expiredCodeIsRejected() {
 		String id = service.request("new@example.test", "client");
 		String code = code();
-		when(clock.instant()).thenReturn(NOW.plusSeconds(900));
+		when(clock.instant()).thenReturn(NOW.plusSeconds(300));
 		assertThrows(ApiError.class, () -> service.confirm(id, code));
 	}
 
@@ -337,17 +337,17 @@ class EmailVerificationServiceTest {
 	@Test
 	void dailyPurgeRemovesRowsExpiredForADay() {
 		service.request("new@example.test", "client");
-		when(clock.instant()).thenReturn(NOW.plusSeconds(900).plusSeconds(86_400));
+		when(clock.instant()).thenReturn(NOW.plusSeconds(300).plusSeconds(86_400));
 		service.purgeExpired();
 		assertEquals(1, rows.rows.size());
-		when(clock.instant()).thenReturn(NOW.plusSeconds(901).plusSeconds(86_400));
+		when(clock.instant()).thenReturn(NOW.plusSeconds(301).plusSeconds(86_400));
 		service.purgeExpired();
 		assertTrue(rows.rows.isEmpty());
 	}
 
 	@Test
 	void disabledVerificationRegistersWithoutProofAndRejectsRequests() {
-		var disabled = new EmailVerificationService(false, rows, mailer, new RequestLimiter(clock), tx, clock);
+		var disabled = new EmailVerificationService(false, rows, new EmailCodeService(), mailer, new RequestLimiter(clock), tx, clock);
 		assertEquals("created", disabled.register(null, "new@example.test", () -> "created"));
 		assertEquals(404, assertThrows(ApiError.class,
 			() -> disabled.request("new@example.test", "client")).status());

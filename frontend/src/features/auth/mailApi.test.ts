@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { MAIL_RULES, RESET_CODE_ALPHABET, createMailApi, emailLooksValid, isOldMailLink, mailCode, newPasswordValid, normalizeResetCode } from './mailApi'
+import { MAIL_RULES, EMAIL_CODE_ALPHABET, createMailApi, emailLooksValid, isOldMailLink, mailCode, newPasswordValid } from './mailApi'
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } })
@@ -22,12 +22,12 @@ describe('account mail API (codes only, plan 0101)', () => {
   it.each([400, 410, 429, 500])('returns bounded error messages for HTTP %s', async status => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const fetcher = vi.fn().mockResolvedValueOnce(new Response('private server detail', { status }))
-    await expect(createMailApi({ enabled: true, fetcher }).verify('123456')).rejects.not.toThrow('private server detail')
+    await expect(createMailApi({ enabled: true, fetcher }).confirmCode('verify', { email: 'a@example.com', code: '123456' })).rejects.not.toThrow('private server detail')
   })
   it('sends the reset code with the email and never a link token', async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
     const api = createMailApi({ enabled: true, fetcher })
-    await api.validate({ email: 'a@example.com', code: 'K7M4QX' })
+    await api.confirmCode('reset', { email: 'a@example.com', code: 'K7M4QX' })
     await api.reset({ email: 'a@example.com', code: 'K7M4QX' }, 'new-password')
     expect(fetcher.mock.calls[0][0]).toBe('/api/auth/password-reset/validate')
     expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ email: 'a@example.com', code: 'K7M4QX' })
@@ -35,15 +35,15 @@ describe('account mail API (codes only, plan 0101)', () => {
   })
   it('sends the signup code in `token`, as the contract names it', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(new Response(null, { status: 204 }))
-    await createMailApi({ enabled: true, fetcher }).verify('123456')
+    await createMailApi({ enabled: true, fetcher }).confirmCode('verify', { email: 'a@example.com', code: '123456' })
     expect(fetcher.mock.calls[0][0]).toBe('/api/auth/email-verification/confirm')
     expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({ token: '123456' })
   })
   it('answers a wrong, expired or used code with one message (the server does not say which)', async () => {
     const fetcher = vi.fn().mockResolvedValue(json(410, { code: 'RESET_TOKEN_INVALID' }))
     const api = createMailApi({ enabled: true, fetcher })
-    await expect(api.validate({ email: 'a@example.com', code: 'K7M4QX' })).rejects.toMatchObject({ code: 'INVALID_CODE', message: '코드가 맞지 않거나 만료됐어요.' })
-    await expect(api.verify('123456')).rejects.toMatchObject({ code: 'INVALID_CODE', message: '인증 코드가 맞지 않거나 만료됐어요.' })
+    await expect(api.confirmCode('reset', { email: 'a@example.com', code: 'K7M4QX' })).rejects.toMatchObject({ code: 'INVALID_CODE', message: '코드가 맞지 않거나 만료됐어요.' })
+    await expect(api.confirmCode('verify', { email: 'a@example.com', code: '123456' })).rejects.toMatchObject({ code: 'INVALID_CODE', message: '인증 코드가 맞지 않거나 만료됐어요.' })
   })
   it('tells the kinds of 400 apart instead of calling them a wrong code', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -56,7 +56,7 @@ describe('account mail API (codes only, plan 0101)', () => {
     await expect(api.request('reset', 'a@example')).rejects.toMatchObject({ code: 'BAD_EMAIL', message: '이메일 주소 형식을 확인해 주세요.' })
     await expect(api.reset({ email: 'a@example.com', code: 'K7M4QX' }, 'synthetic-old-password')).rejects.toMatchObject({ code: 'PASSWORD_REUSED' })
     await expect(api.reset({ email: 'a@example.com', code: 'K7M4QX' }, 'short')).rejects.toMatchObject({ code: 'INVALID_PASSWORD' })
-    await expect(api.validate({ email: 'a@example.com', code: 'K7M4QX' })).rejects.toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining('처음부터') })
+    await expect(api.confirmCode('reset', { email: 'a@example.com', code: 'K7M4QX' })).rejects.toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining('처음부터') })
     expect(console.error).toHaveBeenCalledWith(expect.any(String), 'password-reset/validate', 'INVALID_CONTRACT')
   })
   it('keeps the request button off for Retry-After seconds on 429, else for the resend wait', async () => {
@@ -86,13 +86,13 @@ describe('account mail API (codes only, plan 0101)', () => {
       .rejects.toMatchObject({ code: 'UNAVAILABLE', message: expect.stringContaining('네트워크') })
   })
   it('turns typed input into a code only when it can be one', () => {
-    expect(normalizeResetCode(' k7m-4qx ')).toBe('K7M4QX')
     expect(mailCode('reset', 'k7m 4qx')).toBe('K7M4QX')
     // 서버가 만들지 않는 글자(0 O 1 I L), 길이가 다른 값, 옛 링크 토큰은 보내지 않는다.
     for (const bad of ['K7M4Q', 'K7M4QO', 'K7M4Q1', 'K7M4QL', '', 'Ab3_-xYz0123456789']) expect(mailCode('reset', bad)).toBeNull()
-    expect([...RESET_CODE_ALPHABET].some(c => '0O1IL'.includes(c))).toBe(false)
+    expect([...EMAIL_CODE_ALPHABET].some(c => '0O1IL'.includes(c))).toBe(false)
     expect(mailCode('verify', ' 123456 ')).toBe('123456')
-    for (const bad of ['12345', '12345a', 'K7M4QX']) expect(mailCode('verify', bad)).toBeNull()
+    expect(mailCode('verify', ' k7m-4qx ')).toBe('K7M4QX')
+    for (const bad of ['12345', '12345a']) expect(mailCode('verify', bad)).toBeNull()
   })
   it('recognizes old mail links only to wipe them', () => {
     expect(isOldMailLink('#password-reset?token=example-token')).toBe(true)
