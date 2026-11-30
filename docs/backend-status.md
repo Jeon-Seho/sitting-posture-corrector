@@ -87,6 +87,7 @@
 | 4단계 API 안 판정 삭제, ADR 0020 대체 | 전원 | 후속 — local 경로·엔진 유지 | 0031 4단계 |
 | 좌표 적재 | DB/BE·DevOps | `posture.features` 원문 → J1 → `features.jsonl`. 추론에 사용한 현재 프레임과 기준 자세를 함께 보관 | [계획 0100](plans/active/0100-kafka-frame-rf-integration.md), [Kafka 명세](design/kafka-spec.md) |
 | 추론 DLQ | BE·DevOps | 실패 사유·원본 토픽·파티션·오프셋만 발행 | [Kafka 명세](design/kafka-spec.md#5-dlq-posturedlq) |
+| 기록 모델명 | BE | Kafka의 `POSEGOOD_KAFKA_RECORD_MODEL_VERSION`을 기록 조회에 사용. local은 HTTP 추론 설정을 참조 | [계획 0100](plans/active/0100-kafka-frame-rf-integration.md) |
 
 ### 2.6 FE 요청·배포 (V3 브랜치 기준)
 
@@ -113,6 +114,7 @@
 | 기본 전체 게이트 | Python 233 통과·Spark 15 건너뜀, FE Vitest 1,051·Node 8 통과, 타입·빌드 통과 | 2026-11-22 |
 | build -Pmysql-integration | API 167건(MySQL 전용 19건 포함)·processing 67건 전부 통과, 실패·건너뜀 0. Checkstyle·빌드 통과 | 2026-11-22 |
 | 별도 Kafka 추론·Spark 배치 | 17건·42건 통과, Spark 건너뜀 0 | 2026-11-22 |
+| RF 통합 합성 종단 간 | local·Kafka 각각 관측 167건, MySQL 종료 저장·재측정·R1 모델명, J1 원문 169줄·HDFS 파일 3개·archive 1행 확인 | 2026-11-30 |
 | 실제 local/Kafka × 신형/구형 WS | 74개 확인 항목·종료 후 동일 계정 재측정·DB 저장, 좌표 334건·DLQ 0 | 2026-11-22 |
 | Kafka → J1 → HDFS → MySQL archive | keypoints.jsonl 단일 파일·archive 2행·중복 제거·null/시각 생략·재실행 새 행 0 확인 | 2026-11-22 |
 | 예시 기본 위치·legacy 분리 및 디렉터리 개편 롤백 후 | Python 계약 26건·FE 프레임 8건 통과 | 2026-11-22 |

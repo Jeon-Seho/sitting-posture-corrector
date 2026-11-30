@@ -134,7 +134,7 @@ Kafka 모드의 HTTP는 상태 점검용이다. 컨테이너 내 포트는 8092,
 
 별도 추론 PC에서는 같은 이미지를 Kafka 모드로 실행하고 `KAFKA_BOOTSTRAP_SERVERS`에 `<SERVER_LAN_IP>:9094`를 지정한다.
 컨테이너당 Uvicorn 프로세스 하나로 구독하며 추론 HTTP 포트 매핑은 생략한다. 서버 PC의 Kafka 추론 컨테이너를 중지하면 별도 PC의 소비자가 같은 그룹으로 이어 받는다.
-API는 `POSEGOOD_REALTIME_PIPELINE=kafka`로 켠다.
+API는 `POSEGOOD_REALTIME_PIPELINE=kafka`로 켜고 `POSEGOOD_KAFKA_RECORD_MODEL_VERSION`을 배포한 RF 식별자에 맞춘다.
 
 ### FE ↔ BE 서버 안 연동 시험 (T-13)
 

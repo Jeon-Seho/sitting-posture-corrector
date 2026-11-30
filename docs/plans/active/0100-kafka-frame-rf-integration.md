@@ -1,6 +1,6 @@
 # 0100 Kafka 실시간 측정에 프레임 RF 연결
 
-- 상태: in_progress (ML·빅데이터/DevOps 합의 완료, 정책 반영·추론 서버 단일화·통합 검증 대기)
+- 상태: in_progress (정책 반영·추론 서버 단일화·합성 종단 간 검증 완료, 신형 FE 공동 확인 대기)
 - 담당: BE 연동·검증, ML 추론 정책, 빅데이터·DevOps 적재·배포 협의
 - 시작일: 2026-11-23
 - 브랜치: `feature/repo-frame-rf-integration`, 평탄화 브랜치 `feature/repo-realtime-message-simplification`의 `6ee13f2b`에서 분기
@@ -32,9 +32,9 @@
 2. [x] [RF 브랜치](https://github.com/Jeon-Seho/sitting-posture-corrector/tree/feature/repo-frame-rf-inference)의 추론 워커·스키마·README·테스트 충돌 5개를 정리하고 `2a6195c6`으로 병합했다.
 3. [x] Java·Python과 계약·합성 예시·Kafka 시험용 입구·재생 도구를 평탄화 입력에 맞췄다. 목업 HTTP와 Kafka RF의 공통 입력을 관련 시험에서 확인했다.
 4. [x] 평탄화 PR #143이 반영된 `develop` `baa61afd`를 동기화했다(`2db6376a`). 요청 검증 시험은 평탄화된 좌표를 사용한다.
-5. [ ] RF 전처리와 추론 워커 DLQ에 합의한 정책을 반영한다. `keypoints.jsonl` 및 `posture.keypoints` 사용처를 확인하고, 필요한 사용처를 전환한 뒤 별도 발행·적재 경로를 제거한다.
-6. [ ] Kafka 소비자 시작·종료와 상태 검사를 공통 FastAPI 앱에 연결한다. 두 Compose와 빌드·시험 참조를 공통 코드와 이미지로 전환하고, 옮긴 경로의 회귀 확인 후 기존 `backend/inference` 디렉터리를 제거한다.
-7. [ ] Kafka 환경에서 합성 종단 간 기능을 검증한다. 확인 결과를 계약·Kafka 명세·개발 상태에 반영하고 실제 신형 FE 연동은 FE 담당자와 확인한다.
+5. [x] RF 전처리와 추론 워커 DLQ에 합의한 정책을 반영한다. `keypoints.jsonl` 및 `posture.keypoints` 사용처를 확인하고, 필요한 사용처를 전환한 뒤 별도 발행·적재 경로를 제거한다.
+6. [x] Kafka 소비자 시작·종료와 상태 검사를 공통 FastAPI 앱에 연결한다. 두 Compose와 빌드·시험 참조를 공통 코드와 이미지로 전환하고, 옮긴 경로의 회귀 확인 후 기존 `backend/inference` 디렉터리를 제거한다.
+7. [ ] 격리 Kafka 환경의 합성 종단 간 검증과 문서 반영을 마쳤다. 신형 FE 연동은 FE 담당자와 확인한다.
 8. [ ] RF PR #140의 수신부와 Java 송신부를 같은 통합 PR에서 검토·병합하고 함께 배포한다. Kafka 검증 환경을 새 Kafka 계약으로 전환하고 기준 자세를 다시 등록한다.
 9. [ ] 기능 연동 확인 후 배포 대상 장비에서 동시 세션 부하 시험을 수행한다.
 
@@ -44,17 +44,20 @@
 | --- | --- |
 | 전환 범위 | 새 Kafka 입력으로 한 번에 전환한다. 개발 데이터 이관과 구형 Kafka 본문 동시 지원은 제외한다. 계획 0099의 구형·신형 WebSocket 호환은 유지한다. |
 | ML 품질 정책 | visibility 하한, 고개 돌림 제외, 코·어깨의 화면 가장자리 제한, 최소 어깨 간격 검사를 RF 전처리에서 제거한다. FE가 품질을 판정한다. 서버는 좌표 형식·유한성과 특징 계산 가능성을 확인하고 계산 가능한 `running` 프레임을 그대로 채점한다. |
-| HDFS 통합 | 특징 변화량을 보내던 시기에 원본 좌표 보관용으로 만든 `posture.keypoints`·`keypoints.jsonl`은 추론 요청 자체에 좌표가 들어가면서 중복된다. 토픽 구독·파일 조회 작업을 확인하고 필요한 사용처를 `features.jsonl`로 전환한 뒤 별도 경로를 제거한다. |
+| HDFS 통합 | 특징 변화량을 보내던 시기에 원본 좌표 보관용으로 만든 `posture.keypoints`·`keypoints.jsonl`은 추론 요청 자체에 좌표가 들어가면서 중복된다. 저장소에서 J1과 점검 도구를 확인해 `features.jsonl`로 전환했다. 이전 세션 파일을 보존하며 이전 임시 파일에는 기존 보존 일수를 적용한다. |
 | DLQ 예외 정책 | 추론 워커의 처리 실패에는 `reason`, `source_topic`, `source_partition`, `source_offset`만 남긴다. 정상 `unmeasurable`은 미채점 관측으로 보낸다. |
-| 모델 메타데이터 | RF 연동 후 기록 조회의 모델 식별자를 확인한다. 현재 조회는 API 설정의 목업 모델명을 사용한다. 세션별 모델 버전 컬럼 추가나 기존 기록 보정으로 범위를 확대하지 않는다. |
+| 모델 메타데이터 | Kafka 모드의 기록 조회에 `POSEGOOD_KAFKA_RECORD_MODEL_VERSION`을 설정한다(기본 `frame-rf-100x-v1`). local은 기존 HTTP 모델명을 사용한다. 저장된 행별 모델명은 기록하지 않는다. |
 
 ## 검증 결과와 남은 한계
 
-- RF 브랜치 `6b321562`를 가져와 공통 추론 계약으로 맞췄다. 이번에 합의한 필터 제거·별도 적재 경로 제거·DLQ 변경은 구현 대기다.
+- RF 브랜치 `6b321562`를 가져와 공통 추론 계약으로 맞췄다. 서비스 RF 필터·별도 좌표 발행을 제거하고 워커 DLQ를 메타데이터 네 필드로 바꿨다.
 - JDK 21의 `:api:build :processing:build` 통과(API 기본 시험 148건·MySQL 19건 건너뜀, 처리 67건, Checkstyle·JAR 빌드). HTTP·계약·WS 관련 Python unittest 42건과 Kafka 워커 pytest 31건이 통과했다.
 - `develop` 동기화 후 관련 Java 시험 29건과 Python 실시간 계약 시험 12건이 통과했다.
-- 이미지 빌드 및 실제 Kafka·MySQL·HDFS 종단 간 검증은 아직 수행하지 않았다.
-- 구현 후 관련 Java·Python·계약 시험을 먼저 실행한다. [품질 기준](../../quality.md)에 따라 Kafka에서 판정·DB 종료 저장과 J1의 좌표 보관을 확인하고, `local`에서 HTTP 추론·API 내부 판정·저장 회귀를 검증한다.
+- `python tools/dev.py check` 통과. Python unittest 256건(12건 건너뜀)·Kafka pytest 32건, FE 시험 1,059건과 타입 검사·빌드, Java API 154건(별도 MySQL 23건 건너뜀)·처리 70건과 JAR 빌드를 확인했다. Windows 체크아웃의 기존 CRLF Checkstyle 경고가 남아 있다.
+- 공용 이미지(Python 3.12) 빌드 후 격리 환경에서 내부 토큰을 사용한 local HTTP와 Kafka RF를 확인했다. 실제 Kafka에서 정상 RF 관측·측정 불가·시작/종료·DLQ 네 필드 왕복, 로컬 Spark에서 J1 원문 적재·중복 제거를 확인했다. 신형 FE와 별도 추론 PC에서의 검증은 남아 있다.
+- 격리 Docker에서 Kafka RF와 local HTTP 각각 WebSocket 167구간·관측 167건, 8초 확정·68초 재알림·78초 복귀, 종료 후 MySQL 저장·재측정·R1 모델명을 확인했다. J1은 Kafka 원문 169줄(시작·종료 포함)을 `features.jsonl`에 그대로 옮겼고, HDFS 세션 파일 3개와 `feature_archive` 1행을 확인했다. Spark J1 시험 9건과 별도 MySQL `MySqlIntegrationTest` 16건도 통과했다.
+- 추가 점검에서 추론·재생 pytest 35건과 계약·과거 규칙 회귀 11건이 통과했다. 격리 Kafka에서 플랫폼 스크립트의 DLQ 구간을 실행했고, 정수 변환·중첩 한계 오류를 메타데이터 DLQ로 보낸 뒤 다음 정상 RF 관측이 발행되는지 확인했다.
+- 최초 기동 직후 API의 `/health`가 200이어도 Java 결과 구독 그룹에 아직 파티션이 할당되지 않을 수 있다. 커밋된 오프셋이 없는 그룹(`latest`)이 이 구간의 관측을 건너뛰는 현상을 재현했다. 이번 종단 간 시험은 결과 그룹이 준비된 뒤 시작하며 API 준비 상태의 변경은 후속으로 분리한다.
 - 같은 이미지에서 브로커와 Redis 없이 `local`의 `/health`·`/infer`(내부 인증·규칙 모델 식별자 포함)가 동작하는지 확인한다. 별도 추론 PC에서는 Kafka 소비자를 켜고, 가중치 로딩과 브로커 연결 상태 및 `posture.features` → `posture.inference`의 합성 요청·RF 관측 왕복을 확인한다.
 - 합성 입력으로 낮은 visibility·고개 돌림·화면 가장자리·좁은 어깨 간격이어도 계산 가능한 `running` 프레임을 채점하는지 확인한다. 9점 순서·기준 자세 재사용, 측정 불가(관측 시각 유무)·휴식·자리 비움, 종료 후 재측정·기록 조회도 확인한다.
 - J1에서 추론 요청의 현재 프레임과 기준 자세를 `features.jsonl`에 원문 그대로 저장하고 별도 좌표 발행·적재가 사라졌는지 확인한다. 처리 실패 DLQ의 네 필드와 정상 측정 불가의 미채점 응답을 검증한다.
