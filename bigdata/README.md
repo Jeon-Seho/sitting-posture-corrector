@@ -7,7 +7,7 @@
 |---|---|---|---|---|
 | J2 일별 통계 | `jobs/j2_daily_stat.py` | 매일 00:10 | 어제부터 7일 전까지(KST) 끝난 세션 → 사용자별 `daily_stat`, 바뀐 날만 다시 씀 | 서버 확인(D-05, 11/01) |
 | J3 탈퇴 삭제 | `jobs/j3_withdrawal_delete.py` | 매일 04:00 | 유예 30일 지난 탈퇴 → HDFS 사용자 폴더 → DB 행 | 서버 확인(D-49, 11/01) |
-| J1 적재 | `jobs/j1_hdfs_archive.py` | 매시간 20분 | Kafka 토픽(+ 좌표 구간 `posture.keypoints`, D-92) → HDFS 임시 폴더 → 끝난 세션을 사용자별 폴더 + `feature_archive` | 서버 확인(D-33, 11/01) — 실제 세션은 D-57 뒤 |
+| J1 적재 | `jobs/j1_hdfs_archive.py` | 매시간 20분 | Kafka 실시간 토픽 3개 → HDFS 임시 폴더 → 끝난 세션을 사용자별 폴더 + `feature_archive` | 서버 확인(D-33, 11/01) — 실제 세션은 D-57 뒤 |
 
 ## 실행 방식
 
@@ -36,7 +36,7 @@ tools/platform/batch.sh j2 --date 2026-10-31 --days 3 --dry-run   # 10/29~10/31,
 
 ## J1 판정 과정·좌표 적재
 
-좌표 생산자는 평탄화 본문을 사용한다. J1은 `posture.keypoints` 하나를 구독하고 기존 `keypoints.jsonl`에 원문을 적재한다.
+J1은 `posture.features`의 추론 요청 원문을 `features.jsonl`에 적재한다. 현재 프레임과 기준 자세 좌표가 같은 본문에 있다.
 별도 형식 식별·토픽·파일·체크포인트를 추가하지 않는다. 기존 파일을 변환하거나 덮어쓰지 않는다.
 
 ```bash
@@ -46,14 +46,13 @@ tools/platform/batch.sh j1 --session <uuid> --settle-sec 0   # 시험용 — 그
 ```
 
 1. **받기**: `posture.features`·`posture.inference`·`posture.episodes`을 Structured Streaming `availableNow`로 지난번 위치부터 지금까지 읽어 `/data/staging/realtime/topic=…/date=…`(Parquet — 봉투 몇 칸 + 원문 JSON)에 붙인다. 읽은 위치는 `/data/checkpoints/j1-realtime`. 처음 실행은 토픽에 남은 가장 앞부터 읽는다(지워진 위치는 건너뜀). Kafka 소스 패키지(`spark-sql-kafka-0-10_2.13`, spark 이미지와 같은 판 — `batch.sh`가 이미지 태그에서 읽음)도 처음 한 번 받는다.
-   (D-92) 좌표 구간 토픽 `posture.keypoints`은 **별도 쿼리·체크포인트·임시 폴더**(`/data/checkpoints/j1-keypoints`, `/data/staging/keypoints/topic=…/date=…`)로 받는다 — 기존 체크포인트의 구독 목록을 바꾸면 Spark가 이어 읽기를 보장하지 않고, 두 쿼리가 같은 임시 폴더(같은 `_spark_metadata`)에 쓰면 뒤 쿼리의 배치가 「이미 쓴 배치」로 건너뛰어져 아무것도 쓰지 않은 채 읽은 위치만 넘어간다(11/13 서버에서 확인, 시험 `test_two_staging_streams_both_write`). 이 토픽은 kafka 경로에서 io-api 스위치 `POSEGOOD_ARCHIVE_KEYPOINTS=true`일 때만 쌓인다(기본 꺼짐 — 좌표 활용 동의 범위 확인 전).
    (D-93) **처음부터 다시 받으려고 체크포인트를 지우면** 그 임시 폴더의 `_spark_metadata`(쓴 배치 번호)가 남아 새 쿼리의 앞 배치들이 「이미 쓴 배치」로 건너뛰어진다(오류 없이 0건 — 11/13 서버). J1은 받기 전에 체크포인트가 없는데 메타데이터가 있으면 메타데이터를 지우고 로그를 남긴다(이미 받아 둔 Parquet은 그대로, 다시 받은 것과의 중복은 정리 단계가 뺀다). 손으로 정리할 때도 체크포인트와 그 임시 폴더의 `_spark_metadata`를 함께 지운다.
-2. **정리**: DB에서 끝난 지 10분(`--settle-sec`) 지났고 `feature_archive`가 없는 세션(계정 ACTIVE, 7일 안)을 골라 임시 폴더의 메시지를 모은다. 중복은 하나만(구간·관측 `sequence`, 사건 `event_id`, 그 밖은 `message_id` — 가장 앞 offset). 세션 폴더 `/data/users/{user_account_id}/{시작일 KST}/{client_session_uuid}/`에 **파일 3개**(`features.jsonl`·`inference.jsonl`·`episodes.jsonl`, 토픽 원문 한 줄에 하나)와 좌표 구간이 있으면 `keypoints.jsonl`(D-92, 중복은 `sequence`로)을 쓰고 `feature_archive` 1행(`file_uri`, 첫·마지막 구간 시각 = 세션 시작 + `start_ms`/`end_ms`, 적재 시각)을 넣는다. 파일을 먼저 쓰고(덮어쓰기) 행을 넣어, 중간에 멈추면 다음 실행이 다시 쓴다.
+2. **정리**: DB에서 끝난 지 10분(`--settle-sec`) 지났고 `feature_archive`가 없는 세션(계정 ACTIVE, 7일 안)을 골라 임시 폴더의 메시지를 모은다. 중복은 하나만(구간·관측 `sequence`, 사건 `event_id`, 그 밖은 `message_id` — 가장 앞 offset). 세션 폴더 `/data/users/{user_account_id}/{시작일 KST}/{client_session_uuid}/`에 **파일 3개**(`features.jsonl`·`inference.jsonl`·`episodes.jsonl`, 토픽 원문 한 줄에 하나)를 쓰고 `feature_archive` 1행(`file_uri`, 첫·마지막 구간 시각 = 세션 시작 + `start_ms`/`end_ms`, 적재 시각)을 넣는다. 파일을 먼저 쓰고(덮어쓰기) 행을 넣어, 중간에 멈추면 다음 실행이 다시 쓴다.
 3. **임시 폴더 정리**: 7일(`--keep-days`)보다 오래된 `date=` 폴더를 지운다.
 
 - 임시 폴더에 메시지가 없는 세션은 건너뛴다(`missing`). 실제 앱 세션은 입출구 서버가 Kafka 경로를 사용할 때 적재된다(local 기본값에서는 발행하지 않음). 좌표는 추가로 적재 스위치를 켜야 한다. 운영 활성화 상태는 별도로 확인한다.
 - 탈퇴(CLOSED) 계정의 세션은 적재하지 않는다. 적재된 폴더·행은 J3가 사용자 폴더째 지운다. 임시 폴더의 그 사용자 메시지는 7일 뒤 정리로 사라진다(유예 30일보다 짧음).
-- HDFS ↔ 학습 환경은 연결하지 않는다(D-33). RF 연동 후 features 본문에 프레임·기준 좌표가 들어가므로 features.jsonl에서 추론 입력을 보관한다. 별도 keypoints.jsonl 경로의 통합은 [계획 0100](../docs/plans/active/0100-kafka-frame-rf-integration.md)에서 협의한다. 원본 영상·이메일은 적재하지 않는다.
+- [계획 0100](../docs/plans/active/0100-kafka-frame-rf-integration.md)에서 별도 좌표 발행·수신을 종료했다. 이전 `keypoints.jsonl`은 보존하며 남은 좌표 임시 폴더에도 기존 보존 기간을 적용한다. HDFS와 학습 환경은 연결하지 않으며 원본 영상·이메일은 적재하지 않는다.
 
 ## J3 탈퇴 최종 삭제
 

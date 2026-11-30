@@ -1,7 +1,6 @@
 package org.posegood.api.realtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,7 +26,6 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
-import org.apache.kafka.clients.producer.Callback;
 import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
@@ -190,72 +188,9 @@ class KafkaPipelineTest {
 		assertEquals(3, sent.size()); // 시작 2(파이프라인마다) + 구간 1
 	}
 
-	/** (D-92) 적재 켬: features 뒤 같은 구간을 좌표 토픽으로 — 같은 키, 본문은 앱이 보낸 구간 그대로(valid는 있을 때만). */
 	@Test
-	void archiveSendsTheCoordinateIntervalAsItIsAfterFeatures() throws Exception {
-		when(producer.send(any(), any())).thenAnswer(call -> {
-			sent.add(call.getArgument(0));
-			return CompletableFuture.completedFuture((RecordMetadata)null);
-		});
-		var archiving = new KafkaPipeline(sessions, producer, "posture.features", "posture.keypoints", JSON,
-			Duration.ofSeconds(3), Duration.ofHours(24), Clock.fixed(Instant.parse("2026-11-10T01:00:01Z"),
-			ZoneOffset.UTC));
-		archiving.open(OWNER, SESSION);
-		var interval = interval(3, 1500, 2000);
-		assertEquals(3, archiving.frames(OWNER, SESSION, interval, BASELINE).lastSequence());
-
-		assertEquals(3, sent.size()); // 시작, features, keypoints
-		assertEquals("posture.features", sent.get(1).topic());
-		assertEquals("posture.keypoints", sent.get(2).topic());
-		assertEquals(SESSION.toString(), sent.get(2).key());
-		var keypoints = message(2);
-		sameShape("keypoints-keypoints.json", keypoints);
-		assertEquals("keypoints", keypoints.get("kind").asString());
-		var body = keypoints.get("body");
-		var item = MAPPER.readTree(Files.readString(APP.resolve("legacy/ws-features.json"))).get("items").get(0);
-		assertEquals(3, body.get("sequence").asLong());
-		assertEquals(1500, body.get("start_ms").asLong());
-		assertEquals(2000, body.get("end_ms").asLong());
-		assertEquals("1.0", keypoints.get("schema_version").asString());
-		assertEquals("running", body.get("phase").asString());
-		assertEquals(1500, body.get("t_ms").asLong());
-		assertEquals(item.get("frames").get(0).get("p"), body.get("p"));
-		assertFalse(body.has("frames"));
-
-		assertEquals(0, archiving.keypointsFailed());
-	}
-
-	/** (D-92) 적재는 기다리지 않는다 — 실패해도 구간은 받고 실패 수만 센다. 기본(스위치 꺼짐)은 보내지 않는다. */
-	@Test
-	void archiveFailureDoesNotBlockTheIntervalAndOffSendsNothing() throws Exception {
-		var callbacks = new ArrayList<Callback>();
-		when(producer.send(any(), any())).thenAnswer(call -> {
-			callbacks.add(call.getArgument(1));
-			return CompletableFuture.completedFuture((RecordMetadata)null);
-		});
-		var archiving = new KafkaPipeline(sessions, producer, "posture.features", "posture.keypoints", JSON,
-			Duration.ofSeconds(3), Duration.ofHours(24), Clock.systemUTC());
-		archiving.open(OWNER, SESSION);
-		assertEquals(0, archiving.frames(OWNER, SESSION, interval(0, 0, 100), BASELINE).lastSequence());
-		callbacks.get(0).onCompletion(null, new IllegalStateException("down"));
-		when(producer.send(any(), any())).thenThrow(new IllegalStateException("buffer full"));
-		assertEquals(1, archiving.frames(OWNER, SESSION, interval(1, 100, 200), BASELINE).lastSequence());
-		assertEquals(2, archiving.keypointsFailed());
-
-		pipeline.open(OWNER, SESSION); // 기본 생성자 = 꺼짐
-		pipeline.frames(OWNER, SESSION, interval(0, 0, 100), BASELINE);
-		verify(producer, times(2)).send(any(), any()); // 켠 파이프라인의 구간 2개뿐
-	}
-
-	@Test
-	void flatArchivePreservesNullAndDistinguishesNoObservationFromRest() throws Exception {
-		when(producer.send(any(), any())).thenAnswer(call -> {
-			sent.add(call.getArgument(0));
-			return CompletableFuture.completedFuture((RecordMetadata)null);
-		});
-		var archiving = new KafkaPipeline(sessions, producer, "posture.features", "posture.keypoints", JSON,
-			Duration.ofSeconds(3), Duration.ofHours(24), Clock.systemUTC());
-		archiving.open(OWNER, SESSION);
+	void featuresPreserveNullAndDistinguishNoObservationFromRest() throws Exception {
+		pipeline.open(OWNER, SESSION);
 		var names = List.of("ws-unmeasurable.json", "ws-no-observation.json", "ws-rest.json", "ws-away.json");
 		for (int i = 0; i < names.size(); i++) {
 			var input = (ObjectNode)MAPPER.readTree(Files.readString(APP.resolve(names.get(i))));
@@ -263,20 +198,14 @@ class KafkaPipelineTest {
 			if (input.has("t_ms")) {
 				input.put("t_ms", i * 500 + 100);
 			}
-			archiving.frames(OWNER, SESSION, FrameInterval.readFlat(input), BASELINE);
-			var internal = message(sent.size() - 2).get("body");
-			var archived = message(sent.size() - 1).get("body");
-			assertEquals(input.get("phase"), archived.get("phase"));
-			assertEquals(input.has("t_ms"), archived.has("t_ms"));
-			assertEquals(input.has("p"), archived.has("p"));
+			pipeline.frames(OWNER, SESSION, FrameInterval.readFlat(input), BASELINE);
+			assertEquals(i + 2, sent.size());
+			var internal = message(i + 1).get("body");
 			assertEquals(input.get("phase"), internal.get("phase"));
 			assertEquals(input.has("t_ms"), internal.has("t_ms"));
 			assertEquals(input.has("p"), internal.has("p"));
 			if (input.has("p")) {
 				assertTrue(internal.get("p").isNull());
-			}
-			if (input.has("p")) {
-				assertTrue(archived.get("p").isNull());
 			}
 		}
 	}

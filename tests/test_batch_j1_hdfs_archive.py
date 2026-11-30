@@ -23,6 +23,8 @@ except ImportError:  # pragma: no cover
 
 S1 = "11111111-1111-4111-8111-111111111111"
 S2 = "22222222-2222-4222-8222-222222222222"
+FEATURES_EXAMPLE = json.loads((Path(__file__).resolve().parents[1] /
+                              "contracts/realtime/examples/features-features.json").read_text(encoding="utf-8"))
 
 
 def msg(session, kind, body, mid):
@@ -43,7 +45,9 @@ def kafka_rows():
         rows.append((topic, 0, n, value.encode(), ts))
     add(f, msg(S1, "session_started", {"policy": {}}, 1))
     for seq in range(3):
-        add(f, msg(S1, "features", {"sequence": seq, "start_ms": 500 * seq + 1000, "end_ms": 500 * seq + 1500}, 10 + seq))
+        start = 500 * seq + 1000
+        body = dict(FEATURES_EXAMPLE["body"], sequence=seq, start_ms=start, end_ms=start + 500, t_ms=start)
+        add(f, msg(S1, "features", body, 10 + seq))
     add(f, msg(S1, "features", {"sequence": 1, "start_ms": 1500, "end_ms": 2000}, 99))  # 재전송(다른 message_id)
     add(f, msg(S1, "session_ended", {"end_ms": 3000}, 2))
     for seq in range(3):
@@ -151,71 +155,12 @@ class J1OrganizeTest(unittest.TestCase):
         features = (self.hdfs.root / folder.lstrip("/") / "features.jsonl").read_text().splitlines()
         self.assertEqual([json.loads(x)["kind"] for x in features],
                          ["session_started", "features", "features", "features", "session_ended"])
+        self.assertEqual(features[1], kafka_rows()[1][3].decode())
+        self.assertFalse(self.hdfs.exists(folder + "keypoints.jsonl"))
         self.assertNotIn("000000000099", "".join(features))  # 재전송은 빠짐(앞 offset만)
         self.assertEqual(jdbc.inserts[0], [5, folder, "2026-11-01 10:00:01.000", "2026-11-01 10:00:02.500",
                                            jdbc.inserts[0][4]])
         self.assertEqual(jdbc.commits, 1)
-
-    def test_keypoints_are_a_fourth_file_deduped_by_sequence(self):
-        """(D-92) 좌표 구간 토픽이 있는 세션은 keypoints.jsonl도 — 순번으로 중복을 빼고, 구간 범위는 features로 정한다."""
-        ts = dt.datetime(2026, 11, 1, 10, 0, 0)
-        k = "posture.keypoints"
-        bodies = [
-            {"sequence": 0, "start_ms": 1000, "end_ms": 1500, "phase": "running",
-             "t_ms": 1000, "p": [[0.5, 0.4, 0.9]] * 9},
-            {"sequence": 1, "start_ms": 1500, "end_ms": 2000, "phase": "unmeasurable",
-             "t_ms": 1500, "p": None},
-            {"sequence": 2, "start_ms": 2000, "end_ms": 2500, "phase": "unmeasurable", "p": None},
-            {"sequence": 3, "start_ms": 2500, "end_ms": 2750, "phase": "rest"},
-            {"sequence": 4, "start_ms": 2750, "end_ms": 3000, "phase": "away"},
-        ]
-        rows = [(k, 0, 200 + n, msg(S1, "keypoints", bodies[seq], 50 + n).encode(), ts)
-                for n, seq in enumerate([0, 1, 1, 2, 3, 4])]  # 순번 1 재전송
-        raw = self.spark.createDataFrame(rows, "topic string, partition int, offset long, value binary, timestamp timestamp")
-        job.staging_columns(raw).write.partitionBy("topic", "date").parquet(self.hdfs.uri + job.KEYPOINTS_STAGING)
-        cand = {"monitor_session_id": "5", "client_session_uuid": S1, "user_account_id": "7",
-                "started_at": "2026-11-01 10:00:00.000000"}
-        jdbc = FakeJdbc([cand])
-        done, _, _ = job.organize(self.spark, jdbc, self.hdfs, Args(), dt.datetime(2026, 11, 1, 11, 0))
-        self.assertEqual(done[0]["lines"], {"features.jsonl": 5, "inference.jsonl": 3, "episodes.jsonl": 3,
-                                            "keypoints.jsonl": 5})
-        folder = self.hdfs.root / f"data/users/7/2026-11-01/{S1}"
-        keypoints = (folder / "keypoints.jsonl").read_text().splitlines()
-        archived = [json.loads(x)["body"] for x in keypoints]
-        self.assertEqual(archived, bodies)  # null·관측 시각 생략·휴식/자리 비움과 좌표를 그대로 보존
-        self.assertNotIn("000000000052", "".join(keypoints))  # 같은 순번의 재전송은 제외
-        self.assertFalse((folder / "keypoints-flat.jsonl").exists())
-        self.assertFalse(any("frames" in body for body in archived))
-        self.assertEqual(jdbc.inserts[0][2:4], ["2026-11-01 10:00:01.000", "2026-11-01 10:00:02.500"])
-
-    def test_session_without_keypoints_has_no_keypoints_file(self):
-        cand = {"monitor_session_id": "5", "client_session_uuid": S1, "user_account_id": "7",
-                "started_at": "2026-11-01 10:00:00.000000"}
-        job.organize(self.spark, FakeJdbc([cand]), self.hdfs, Args(), dt.datetime(2026, 11, 1, 11, 0))
-        self.assertFalse(self.hdfs.exists(f"/data/users/7/2026-11-01/{S1}/keypoints.jsonl"))
-
-    def test_two_staging_streams_both_write(self):
-        """(D-92 회귀) 판정 과정·좌표 쿼리가 각자 임시 폴더에 쓴다 — 같은 폴더였을 때는 뒤 쿼리가 아무것도 못 썼다(11/13)."""
-        schema = "topic string, partition int, offset long, value binary, timestamp timestamp"
-        src = Path(self.tmp) / "src"
-        rows = kafka_rows()
-        uri, main_root = self.hdfs.uri, "/data/staging/main-test"
-        main_rows = 0
-        for _ in range(2):  # 판정 과정 쿼리를 두 번(같은 체크포인트) 돌려 그 폴더의 배치 번호를 앞서게 한다
-            self.spark.createDataFrame(rows[:4], schema).write.mode("append").parquet(str(src / "main"))
-            stream = self.spark.readStream.schema(schema).parquet(str(src / "main"))
-            main_rows += job.stage_stream(stream, uri, main_root, "/data/checkpoints/main-test")
-        kp = [("posture.keypoints",) + r[1:] for r in rows[:2]]
-        self.spark.createDataFrame(kp, schema).write.parquet(str(src / "kp"))
-
-        def kp_stream():
-            return self.spark.readStream.schema(schema).parquet(str(src / "kp"))
-        # 예전 방식(같은 임시 폴더, 새 체크포인트) — 배치 0이 「이미 쓴 배치」로 건너뛰어져 읽은 수 0
-        self.assertEqual(job.stage_stream(kp_stream(), uri, main_root, "/data/checkpoints/kp-shared"), 0)
-        # 지금 방식(따로 둔 임시 폴더) — 다 쓴다
-        kp_rows = job.stage_stream(kp_stream(), uri, job.KEYPOINTS_STAGING, "/data/checkpoints/kp-test")
-        self.assertEqual((main_rows, kp_rows), (8, 2))
-        self.assertEqual(self.spark.read.parquet(uri + job.KEYPOINTS_STAGING).count(), 2)
 
     def test_deleted_checkpoint_with_leftover_sink_metadata_is_reset(self):
         """(D-93 회귀) 체크포인트만 지우면 남은 _spark_metadata 때문에 새 쿼리가 0건이 된다 — 받기 전에 메타데이터를 지운다."""
@@ -248,10 +193,10 @@ class J1OrganizeTest(unittest.TestCase):
 
     def test_clean_staging_removes_only_old_dates(self):
         self.hdfs.write_text(job.STAGING + "/topic=posture.features/date=2026-10-20/x.parquet", "")
-        self.hdfs.write_text(job.KEYPOINTS_STAGING + "/topic=posture.keypoints/date=2026-10-20/x.parquet", "")
+        self.hdfs.write_text(job.RETIRED_KEYPOINTS_STAGING + "/date=2026-10-20/x.parquet", "")
         removed = job.clean_staging(self.hdfs, dt.date(2026, 11, 1), 7)
         self.assertEqual(removed, [job.STAGING + "/topic=posture.features/date=2026-10-20",
-                                   job.KEYPOINTS_STAGING + "/topic=posture.keypoints/date=2026-10-20"])
+                                   job.RETIRED_KEYPOINTS_STAGING + "/date=2026-10-20"])
         self.assertTrue(self.hdfs.exists(job.STAGING + "/topic=posture.features/date=2026-11-01"))
 
 
@@ -266,28 +211,6 @@ class J1PureTest(unittest.TestCase):
     def test_kst_plus_ms_and_folder(self):
         self.assertEqual(job.kst_plus_ms("2026-11-01 23:59:59.500000", 1500), "2026-11-02 00:00:01.000")
         self.assertEqual(job.session_folder(7, "2026-11-01 23:59:59.500", S1), f"/data/users/7/2026-11-01/{S1}/")
-
-    def test_keypoints_topic_is_read_with_its_own_checkpoint(self):
-        """(D-92) 기존 체크포인트의 구독 목록은 그대로 — 좌표 토픽은 따로."""
-        self.assertNotIn("posture.keypoints", job.TOPICS)
-        self.assertEqual(set(job.ALL_TOPICS), set(job.TOPICS) | {"posture.keypoints"})
-        self.assertNotEqual(job.KEYPOINTS_CHECKPOINT, job.CHECKPOINT)
-        # 임시 폴더도 따로 — 같은 폴더(같은 _spark_metadata)면 뒤 쿼리의 배치가 건너뛰어져 아무것도 쓰지 않는다(11/13 서버)
-        for a, b in ((job.STAGING, job.KEYPOINTS_STAGING), (job.KEYPOINTS_STAGING, job.STAGING)):
-            self.assertFalse((b + "/").startswith(a + "/"))
-        self.assertEqual(job.staging_root("posture.keypoints"), job.KEYPOINTS_STAGING)
-        self.assertEqual(job.staging_root("posture.features"), job.STAGING)
-
-    def test_flat_archive_preserves_original_lines_in_one_file(self):
-        body = {"sequence": 3, "start_ms": 1000, "end_ms": 1500, "phase": "unmeasurable", "p": None}
-        raw = msg(S1, "keypoints", body, 1)
-        lines = {topic: [] for topic in job.ALL_TOPICS}
-        lines["posture.keypoints"] = [raw]
-        files = job.file_lines(lines)
-        self.assertEqual(files["keypoints.jsonl"], [raw])
-        self.assertEqual(json.loads(files["keypoints.jsonl"][0])["body"], body)
-        self.assertNotIn("t_ms", json.loads(files["keypoints.jsonl"][0])["body"])
-        self.assertNotIn("keypoints-flat.jsonl", files)
 
     def test_bootstrap_default_and_override(self):
         self.assertEqual(job.kafka_bootstrap({}), "kafka:19092")

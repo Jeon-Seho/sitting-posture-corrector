@@ -35,8 +35,8 @@ FE가 측정 불가를 전달하도록 접점을 단순화하되, 전환 중 기
 
 계약 상세는 [WS 스키마](../../../contracts/realtime/realtime-ws.schema.json),
 [단일 프레임 본문](../../../contracts/realtime/frames/posture-frame.schema.json),
-[현재·legacy 예시](../../../contracts/realtime/examples-ws/), [좌표 적재 스키마](../../../contracts/realtime/kafka-keypoints.schema.json),
-[BE API 명세 11장](../../design/api-spec.md#11-websocket-realtime)을 따른다. 형식·JSON 예시는 이 계획에 중복하지 않는다.
+[현재·legacy 예시](../../../contracts/realtime/examples-ws/), [당시 좌표 적재 결정](../../decisions/0053-realtime-flat-input-and-server-filter-removal.md),
+[BE API 명세 11장](../../design/api-spec.md#11-websocket-realtime)을 따른다. 현재 좌표 적재 경로는 [통합 계획 0100](0100-kafka-frame-rf-integration.md)에서 관리한다.
 
 ## 작업 단계
 

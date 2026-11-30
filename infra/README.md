@@ -311,11 +311,11 @@ tools/platform/integration_test.sh                                           # 7
 
 ### Kafka 토픽 보존 설정 (D-82)
 
-실시간 토픽 6개(`posture.features`·`inference`·`episodes`·`alerts`·`stored`·`keypoints`)는 보존 3일, `posture.dlq`는 7일, 세그먼트는 모두 1일이다([Kafka 명세](../docs/design/kafka-spec.md) 2장). 처리 서비스(`RealtimeTopicsConfig`)는 토픽을 **새로 만들 때만** 이 값을 넣으므로, 이미 있는 토픽은 한 번 맞춘다. 세그먼트를 줄이지 않으면 브로커 기본값(7일)이라 보존 3일이어도 최대 약 10일 남는다.
+실시간 토픽 5개(`posture.features`·`inference`·`episodes`·`alerts`·`stored`)는 보존 3일, `posture.dlq`는 7일, 세그먼트는 모두 1일이다([Kafka 명세](../docs/design/kafka-spec.md) 2장). 처리 서비스(`RealtimeTopicsConfig`)는 토픽을 **새로 만들 때만** 이 값을 넣으므로, 이미 있는 토픽은 한 번 맞춘다. 세그먼트를 줄이지 않으면 브로커 기본값(7일)이라 보존 3일이어도 최대 약 10일 남는다.
 
 ```bash
 KC="docker exec kafka /opt/kafka/bin/kafka-configs.sh --bootstrap-server localhost:9092"
-for t in posture.features posture.inference posture.episodes posture.alerts posture.stored posture.keypoints; do
+for t in posture.features posture.inference posture.episodes posture.alerts posture.stored; do
   $KC --alter --entity-type topics --entity-name $t --add-config retention.ms=259200000,segment.ms=86400000
 done
 $KC --alter --entity-type topics --entity-name posture.dlq --add-config retention.ms=604800000,segment.ms=86400000

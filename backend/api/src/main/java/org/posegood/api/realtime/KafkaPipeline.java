@@ -4,14 +4,11 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicLong;
 
 import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -38,9 +35,7 @@ import org.springframework.scheduling.annotation.Scheduled;
  * ADR 0024) 이 상태는 메모리에 둔다. 판정 결과(관측·사건·진행·알림)는 결과 토픽에서 따로 받는다.
  * 좌표·특징 값은 로그에 남기지 않는다.
  *
- * <p>(D-92) 적재 스위치를 켜면 마지막 관측으로 정규화한 좌표 구간을 {@code posture.keypoints}에도 보낸다(J1이 HDFS 세션 폴더에
- * {@code keypoints.jsonl}로 저장 — 학습용 좌표 보관). 판정 경로가 아니라서 브로커 확인을 기다리지 않고, 실패해도
- * 측정은 계속한다(그 구간 좌표만 빠짐, 실패 수를 센다). 계약: contracts/realtime/kafka-keypoints.schema.json.
+ * J1은 추론에 보낸 {@code posture.features} 원문을 HDFS에 적재한다.
  */
 final class KafkaPipeline implements MeasurementPipeline, AutoCloseable {
 	private static final Logger log = LoggerFactory.getLogger(KafkaPipeline.class);
@@ -50,9 +45,6 @@ final class KafkaPipeline implements MeasurementPipeline, AutoCloseable {
 	private final SessionService sessions;
 	private final Producer<String, String> producer;
 	private final String topic;
-	/** (D-92) 좌표 구간 적재 토픽. null이면 보내지 않는다(기본 꺼짐). */
-	private final String keypointsTopic;
-	private final AtomicLong keypointsFailed = new AtomicLong();
 	private final Json json;
 	private final Duration sendTimeout;
 	private final long maxSessionMs;
@@ -68,22 +60,9 @@ final class KafkaPipeline implements MeasurementPipeline, AutoCloseable {
 		Duration sendTimeout,
 		Duration maxSession,
 		Clock clock) {
-		this(sessions, producer, topic, null, json, sendTimeout, maxSession, clock);
-	}
-
-	KafkaPipeline(
-		SessionService sessions,
-		Producer<String, String> producer,
-		String topic,
-		String keypointsTopic,
-		Json json,
-		Duration sendTimeout,
-		Duration maxSession,
-		Clock clock) {
 		this.sessions = sessions;
 		this.producer = producer;
 		this.topic = topic;
-		this.keypointsTopic = keypointsTopic;
 		this.json = json;
 		this.sendTimeout = sendTimeout;
 		this.maxSessionMs = maxSession.toMillis();
@@ -135,7 +114,6 @@ final class KafkaPipeline implements MeasurementPipeline, AutoCloseable {
 				}
 				var request = InferenceRequest.from(state.baselineId, interval, baseline);
 				send(sessionId, owner, "features", request.body());
-				archive(sessionId, owner, interval);
 				state.lastSequence = interval.sequence();
 				state.lastEndMs = interval.endMs();
 				state.touched = clock.instant();
@@ -190,37 +168,6 @@ final class KafkaPipeline implements MeasurementPipeline, AutoCloseable {
 			results.close();
 		}
 		producer.close(Duration.ofSeconds(5));
-	}
-
-	/** (D-92) 적재 실패 수(시작한 뒤부터). 시험·점검용. */
-	long keypointsFailed() {
-		return keypointsFailed.get();
-	}
-
-	/**
-	 * (D-92) 좌표 구간을 적재 토픽으로 — 기다리지 않는다. 실패는 세고 원인 종류만 로그로(좌표 없음).
-	 */
-	private void archive(UUID sessionId, long owner, FrameInterval interval) {
-		if (keypointsTopic == null) {
-			return;
-		}
-		try {
-			var value = envelope(sessionId, owner, "keypoints", keypoints(interval));
-			producer.send(new ProducerRecord<>(keypointsTopic, sessionId.toString(), value), (metadata, failure) -> {
-				if (failure != null) {
-					keypointsLost(failure);
-				}
-			});
-		} catch (RuntimeException failure) {
-			keypointsLost(failure);
-		}
-	}
-
-	private void keypointsLost(Exception failure) {
-		long lost = keypointsFailed.incrementAndGet();
-		if (lost == 1 || lost % 100 == 0) {
-			log.warn("realtime keypoints archive failed: total={} cause={}", lost, failure.getClass().getSimpleName());
-		}
 	}
 
 	private String envelope(UUID sessionId, long owner, String kind, Object body) {
@@ -285,25 +232,5 @@ final class KafkaPipeline implements MeasurementPipeline, AutoCloseable {
 	}
 
 	record SessionEnded(long endMs) {
-	}
-
-	/** 새 적재 본문은 구형 WS에서도 마지막 관측 한 장으로 정규화한다. */
-	private static Map<String, Object> keypoints(FrameInterval interval) {
-		var body = new LinkedHashMap<String, Object>();
-		body.put("sequence", interval.sequence());
-		body.put("start_ms", interval.startMs());
-		body.put("end_ms", interval.endMs());
-		String phase = interval.phase().name();
-		if (interval.phase() == FrameInterval.Phase.running) {
-			var frame = interval.lastFrame();
-			boolean tracked = frame != null && frame.tracked();
-			phase = tracked ? "running" : "unmeasurable";
-			if (frame != null) {
-				body.put("t_ms", frame.tMs());
-			}
-			body.put("p", tracked ? frame.p() : null);
-		}
-		body.put("phase", phase);
-		return body;
 	}
 }

@@ -1,13 +1,9 @@
-"""Spark 배치 J1 — 판정 과정·좌표 적재: Kafka 토픽 → HDFS 임시 폴더 → 끝난 세션을 사용자별 폴더로 + feature_archive (D-33·D-92).
+"""Spark 배치 J1 — 판정 과정·좌표 적재: Kafka 토픽 → HDFS 임시 폴더 → 끝난 세션을 사용자별 폴더로 + feature_archive (D-33, 계획 0100).
 
 두 단계로 돈다(매시간 cron, tools/platform/batch.sh j1):
 1. 받기: posture.features·posture.inference·posture.episodes을 Structured Streaming trigger(availableNow)로
    지난번 위치부터 지금까지 읽어 임시 폴더 /data/staging/realtime/topic=…/date=…(Parquet, 원문 JSON 그대로)에 붙인다.
    읽은 위치는 /data/checkpoints/j1-realtime에 남아 다음 실행이 이어 읽는다(처음에는 토픽에 남은 가장 앞부터).
-   (D-92) 좌표 구간 토픽 posture.keypoints은 따로 읽는다 — 쿼리·체크포인트(/data/checkpoints/j1-keypoints)와
-   임시 폴더(/data/staging/keypoints/topic=…/date=…)를 모두 따로 둔다. 기존 체크포인트의 구독 목록을 바꾸면 Spark가 이어
-   읽기를 보장하지 않고, 두 쿼리가 같은 임시 폴더(같은 _spark_metadata)에 쓰면 뒤 쿼리의 배치가 「이미 쓴 배치」로 건너뛰어져
-   아무것도 쓰지 않은 채 읽은 위치만 넘어가기 때문이다(11/13 서버에서 확인).
    (D-93) 같은 이유로 체크포인트만 지우면(다시 처음부터 읽게 하려고) 남은 _spark_metadata의 배치 번호 때문에 새 쿼리의
    앞 배치들이 건너뛰어진다. 그래서 받기 전에 체크포인트가 없는데 그 임시 폴더에 _spark_metadata가 있으면 메타데이터를 지운다
    (정리 단계는 하위 폴더를 직접 읽어 메타데이터를 쓰지 않는다 — 이미 받아 둔 Parquet 파일은 그대로).
@@ -15,14 +11,13 @@
    임시 폴더에서 그 세션 메시지를 모아 중복을 빼고 세션 폴더
    /data/users/{user_account_id}/{세션 시작일(KST)}/{client_session_uuid}/에 파일 3개(토픽마다 JSON Lines)로 쓴 뒤
    feature_archive 1행(file_uri·첫/마지막 구간 시각·적재 시각)을 넣는다. 세션 하나 = 폴더 하나 = 1행(DB V2.7).
-   (D-92) 좌표 구간이 있는 세션(kafka 모드 + ws 스위치 켬)은 keypoints.jsonl도 쓴다(없으면 파일을 만들지 않음).
-   - 중복: features·observation·keypoints는 body.sequence, decision은 event.event_id, 그 밖은 message_id로 하나만(가장 앞 offset).
+   - 중복: features·observation은 body.sequence, decision은 event.event_id, 그 밖은 message_id로 하나만(가장 앞 offset).
    - 임시 폴더에 메시지가 없는 세션(지금 앱 측정은 Kafka를 거치지 않음 — D-57 전)은 건너뛴다.
    - 파일을 먼저 쓰고(덮어쓰기) 행을 넣는다 — 중간에 멈추면 다음 실행이 다시 쓴다.
 3. 임시 폴더 정리: date 폴더가 보존 일수(기본 7일)보다 오래되면 지운다.
 
-features 본문은 추론용 프레임 좌표와 기준 좌표, keypoints는 선택 적재용 프레임 좌표다(관절 9개 [x, y, visibility],
-계약 contracts/realtime/kafka-keypoints.schema.json). 이메일은 어디에도 없다. 로그·출력에는 개수만 남긴다(좌표 금지).
+features.jsonl은 추론 요청의 현재 프레임과 기준 자세 9점을 함께 보관한다(계약 contracts/inference-request.schema.json).
+로그·출력에는 개수만 남긴다(좌표 금지).
 실행: tools/platform/batch.sh j1 [--session UUID] [--settle-sec N] [--dry-run] [--skip-ingest]
 """
 
@@ -40,13 +35,10 @@ import batch_common as bc  # noqa: E402
 JOB = "J1"
 TOPICS = {"posture.features": "features.jsonl", "posture.inference": "inference.jsonl",
           "posture.episodes": "episodes.jsonl"}
-# (D-92) 좌표 구간 — 세션 폴더에 있을 때만 쓰는 파일. 받기는 별도 쿼리(체크포인트 따로)
-KEYPOINTS = {"posture.keypoints": "keypoints.jsonl"}
-ALL_TOPICS = {**TOPICS, **KEYPOINTS}
 STAGING = "/data/staging/realtime"
-KEYPOINTS_STAGING = "/data/staging/keypoints"   # (D-92) 쿼리마다 임시 폴더를 따로(같은 폴더면 파일 싱크가 배치를 건너뜀)
 CHECKPOINT = "/data/checkpoints/j1-realtime"
-KEYPOINTS_CHECKPOINT = "/data/checkpoints/j1-keypoints"
+# 전환 전에 쌓인 좌표 임시 파일에도 기존 보존 일수를 적용한다.
+RETIRED_KEYPOINTS_STAGING = "/data/staging/keypoints/topic=posture.keypoints"
 SETTLE_SEC = 600
 KEEP_DAYS = 7
 UUID = re.compile(r"^[0-9a-fA-F-]{36}$")
@@ -73,11 +65,6 @@ def staging_columns(df):
         F.date_format(F.col("timestamp"), "yyyy-MM-dd").alias("date"))
 
 
-def staging_root(topic):
-    """토픽의 임시 폴더 맨 위(쿼리마다 따로)."""
-    return KEYPOINTS_STAGING if topic in KEYPOINTS else STAGING
-
-
 def reset_orphan_sink_log(hdfs, staging, checkpoint):
     """(D-93) 체크포인트가 없는데 임시 폴더에 파일 싱크 메타데이터가 남아 있으면 지운다. 지웠으면 True.
 
@@ -92,17 +79,16 @@ def reset_orphan_sink_log(hdfs, staging, checkpoint):
     return True
 
 
-def ingest_topics(spark, hdfs, topics, staging, checkpoint):
-    """토픽 묶음 하나를 지난번 위치부터 지금까지 그 묶음의 임시 폴더로. 받은 건수."""
-    reset_orphan_sink_log(hdfs, staging, checkpoint)
-    hdfs_uri = hdfs.uri
+def ingest(spark, hdfs):
+    """판정 경로의 토픽 3개를 지난번 위치부터 임시 폴더로 받는다."""
+    reset_orphan_sink_log(hdfs, STAGING, CHECKPOINT)
     raw = (spark.readStream.format("kafka")
            .option("kafka.bootstrap.servers", kafka_bootstrap())
-           .option("subscribe", ",".join(topics))
+           .option("subscribe", ",".join(TOPICS))
            .option("startingOffsets", "earliest")
            .option("failOnDataLoss", "false")   # 보존 기간이 지나 지워진 위치는 건너뛴다
            .load())
-    return stage_stream(raw, hdfs_uri, staging, checkpoint)
+    return stage_stream(raw, hdfs.uri, STAGING, CHECKPOINT)
 
 
 def stage_stream(raw, hdfs_uri, staging, checkpoint):
@@ -112,13 +98,6 @@ def stage_stream(raw, hdfs_uri, staging, checkpoint):
              .partitionBy("topic", "date").trigger(availableNow=True).start())
     query.awaitTermination()
     return sum(int(p.get("numInputRows", 0)) for p in query.recentProgress)
-
-
-def ingest(spark, hdfs):
-    """판정 과정 3개 토픽 + (D-92) 좌표 토픽. (전체, 좌표) 받은 건수."""
-    rows = ingest_topics(spark, hdfs, TOPICS, STAGING, CHECKPOINT)
-    keypoints = ingest_topics(spark, hdfs, KEYPOINTS, KEYPOINTS_STAGING, KEYPOINTS_CHECKPOINT)
-    return rows + keypoints, keypoints
 
 
 # ---------------------------------------------------------------------------
@@ -138,10 +117,10 @@ def candidates_sql(settle_cutoff, since, sessions):
 def staging_paths(hdfs, today, keep_days):
     """보존 기간 안의 date 폴더만(오래된 것은 3단계가 지움). 없는 폴더는 뺀다."""
     out = []
-    for topic in ALL_TOPICS:
+    for topic in TOPICS:
         for back in range(keep_days + 1):
             day = (today - dt.timedelta(days=back)).isoformat()
-            path = f"{staging_root(topic)}/topic={topic}/date={day}"
+            path = f"{STAGING}/topic={topic}/date={day}"
             if hdfs.exists(path):
                 out.append(path)
     return out
@@ -149,16 +128,7 @@ def staging_paths(hdfs, today, keep_days):
 
 def read_staging(spark, hdfs, paths):
     # 하위 폴더를 직접 읽는다 — 임시 폴더 맨 위의 _spark_metadata(지운 파일 목록)를 거치지 않게. topic·date는 basePath로.
-    # 임시 폴더가 쿼리마다 따로라(D-92) 맨 위 폴더별로 읽어 합친다
-    frames = []
-    for root in (STAGING, KEYPOINTS_STAGING):
-        group = [hdfs.uri + p for p in paths if p.startswith(root + "/")]
-        if group:
-            frames.append(spark.read.option("basePath", hdfs.uri + root).parquet(*group))
-    out = frames[0]
-    for frame in frames[1:]:
-        out = out.unionByName(frame)
-    return out
+    return spark.read.option("basePath", hdfs.uri + STAGING).parquet(*(hdfs.uri + path for path in paths))
 
 
 def dedupe(df):
@@ -167,7 +137,7 @@ def dedupe(df):
     from pyspark.sql import functions as F
     seq = F.get_json_object("value", "$.body.sequence")
     event_id = F.get_json_object("value", "$.body.event.event_id")
-    key = (F.when(F.col("kind").isin("features", "observation", "keypoints") & seq.isNotNull(),
+    key = (F.when(F.col("kind").isin("features", "observation") & seq.isNotNull(),
                   F.concat(F.lit("s:"), seq))
            .when((F.col("kind") == "decision") & event_id.isNotNull(), F.concat(F.lit("e:"), event_id))
            .when(F.col("kind").isin("session_started", "session_ended"), F.col("kind"))
@@ -181,7 +151,7 @@ def collect_session(df, session_id):
     """토픽별 원문 줄 목록(offset 순)과 구간 범위(ms). 범위는 features 구간 → 없으면 observation."""
     rows = (df.where(df.session_id == session_id).select("topic", "partition", "offset", "kind", "value")
             .orderBy("topic", "partition", "offset").collect())
-    lines = {t: [] for t in ALL_TOPICS}
+    lines = {t: [] for t in TOPICS}
     starts, ends, obs_starts, obs_ends = [], [], [], []
     for r in rows:
         lines[r["topic"]].append(r["value"])
@@ -210,14 +180,12 @@ INSERT_ARCHIVE = ("INSERT INTO feature_archive (monitor_session_id, file_uri, ra
 
 
 def file_lines(lines):
-    """세션 폴더에 쓸 파일 → 줄 목록. 판정 과정 3개는 늘 쓰고, 좌표(D-92)는 있을 때만."""
-    out = {name: lines[topic] for topic, name in TOPICS.items()}
-    out.update({name: lines[topic] for topic, name in KEYPOINTS.items() if lines[topic]})
-    return out
+    """세션 폴더에 쓸 토픽별 원문 줄 목록."""
+    return {name: lines[topic] for topic, name in TOPICS.items()}
 
 
 def archive_session(jdbc, hdfs, cand, lines, rng, now_text):
-    """파일 3개(좌표가 있으면 4개) 쓰고 행 1개. 쓴 줄 수."""
+    """파일 3개 쓰고 행 1개. 쓴 줄 수."""
     folder = session_folder(cand["user_account_id"], cand["started_at"], cand["client_session_uuid"])
     counts = {}
     for name, rows in file_lines(lines).items():
@@ -280,8 +248,9 @@ def old_staging_dirs(listing, today, keep_days):
 
 def clean_staging(hdfs, today, keep_days):
     listing = []
-    for topic in ALL_TOPICS:
-        listing += hdfs.list_dirs(f"{staging_root(topic)}/topic={topic}")
+    for topic in TOPICS:
+        listing += hdfs.list_dirs(f"{STAGING}/topic={topic}")
+    listing += hdfs.list_dirs(RETIRED_KEYPOINTS_STAGING)
     old = old_staging_dirs(listing, today, keep_days)
     for path in old:
         hdfs.delete(path)
@@ -307,17 +276,17 @@ def main(argv=None):
     spark = bc.spark_session("posegood-j1-hdfs-archive")
     try:
         hdfs = bc.Hdfs(spark)
-        ingested, ingested_keypoints = None, None
+        ingested = None
         if not args.skip_ingest:
-            ingested, ingested_keypoints = ingest(spark, hdfs)
-            bc.log(JOB, f"받기 — Kafka 메시지 {ingested}건(그중 좌표 구간 {ingested_keypoints}건) → {STAGING}·{KEYPOINTS_STAGING}")
+            ingested = ingest(spark, hdfs)
+            bc.log(JOB, f"받기 — Kafka 메시지 {ingested}건 → {STAGING}")
         now = dt.datetime.now(bc.KST).replace(tzinfo=None)
         with bc.Jdbc(spark, db) as jdbc:
             done, missing, total = organize(spark, jdbc, hdfs, args, now)
         removed = [] if args.dry_run else clean_staging(hdfs, now.date(), args.keep_days)
         bc.log(JOB, f"{'DRY-RUN ' if args.dry_run else 'OK '}대상 세션 {total}개 · 적재 {len(done)}개 · "
                     f"임시 폴더에 없음 {len(missing)}개 · 오래된 임시 폴더 {len(removed)}개 지움")
-        print(json.dumps({"ingested": ingested, "ingested_keypoints": ingested_keypoints, "archived": done, "missing": missing, "removed_staging": removed},
+        print(json.dumps({"ingested": ingested, "archived": done, "missing": missing, "removed_staging": removed},
                          ensure_ascii=False), flush=True)
     finally:
         spark.stop()
