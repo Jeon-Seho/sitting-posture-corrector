@@ -27,7 +27,9 @@ async def invalid_request(request: Request, error: RequestValidationError):
 def create_app(frame_model: Optional[FrameRandomForest] = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI):
-        mode = os.environ.get("POSEGOOD_INFERENCE_MODEL", "rule")
+        application.state.realtime_enabled = os.environ.get("REALTIME_ENABLED", "false").lower() == "true"
+        default_model = RF_MODEL if application.state.realtime_enabled else "rule"
+        mode = os.environ.get("POSEGOOD_INFERENCE_MODEL", default_model)
         if mode == "rule":
             application.state.frame_inference = FrameInference()
         elif mode == RF_MODEL:
@@ -39,13 +41,24 @@ def create_app(frame_model: Optional[FrameRandomForest] = None) -> FastAPI:
                 logger.error("Frame RF model could not be loaded")
         else:
             logger.error("Invalid inference model configuration")
+        consumer = None
         try:
+            if application.state.realtime_enabled and application.state.frame_inference is not None:
+                from .realtime import RealtimeFeaturesConsumer
+                consumer = RealtimeFeaturesConsumer(application.state.frame_inference)
+                application.state.realtime_consumer = consumer
+                consumer.start()
             yield
         finally:
+            if consumer is not None:
+                consumer.stop()
+            application.state.realtime_consumer = None
             application.state.frame_inference = None
 
-    application = FastAPI(title="PoseGood development inference", version="0.1.0", lifespan=lifespan)
+    application = FastAPI(title="PoseGood inference", version="0.1.0", lifespan=lifespan)
     application.state.frame_inference = None
+    application.state.realtime_enabled = False
+    application.state.realtime_consumer = None
     application.add_middleware(InternalTokenMiddleware, token=configured_token())
     application.add_exception_handler(RequestValidationError, invalid_request)
     application.include_router(router)

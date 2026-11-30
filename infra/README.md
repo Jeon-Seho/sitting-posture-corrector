@@ -110,7 +110,7 @@ python tools/deploy_restore.py --project posegood-recovery --input .cache/backup
 
 ## 빅데이터 플랫폼 (서버 PC)
 
-Kafka·Redis·HDFS·Spark와 판정 서비스(`backend/processing`)·추론 서비스(`backend/inference`)는
+Kafka·Redis·HDFS·Spark와 판정 서비스(`backend/processing`)·추론 서비스(`model/inference`)는
 [compose/bigdata.yaml](compose/bigdata.yaml)로 따로 띄운다(DevOps, 아키텍처 v5.2). MySQL은 컨테이너가 아닌 외부 서버다.
 프로젝트 이름은 파일 안의 `name: platform`으로 고정해 옛 `platform/` 위치의 볼륨(`platform_*`)을 그대로 쓴다.
 
@@ -124,6 +124,17 @@ cp infra/compose/hadoop.env.example infra/compose/hadoop.env
 docker compose -f infra/compose/bigdata.yaml up -d --build
 tools/platform/integration_test.sh --quick
 ```
+
+### 추론 이미지와 실행 모드
+
+루트 Compose와 플랫폼은 [같은 Dockerfile](docker/inference.Dockerfile)과 `POSEGOOD_INFERENCE_IMAGE` 태그를 쓴다.
+플랫폼의 `inference`는 local의 `POST /infer`를 기존 내부 인증으로 제공한다(`REALTIME_ENABLED=false`, `POSEGOOD_INFERENCE_MODEL=rule`).
+`inference-service`는 같은 이미지에서 Kafka 구독을 켜고 RF를 로드한다(`REALTIME_ENABLED=true`, `POSEGOOD_INFERENCE_MODEL=frame-rf-100x`).
+Kafka 모드의 HTTP는 상태 점검용이다. 컨테이너 내 포트는 8092, 서버 PC의 기본 헬스 확인 주소는 `127.0.0.1:8000/health`이다.
+
+별도 추론 PC에서는 같은 이미지를 Kafka 모드로 실행하고 `KAFKA_BOOTSTRAP_SERVERS`에 `<SERVER_LAN_IP>:9094`를 지정한다.
+컨테이너당 Uvicorn 프로세스 하나로 구독하며 추론 HTTP 포트 매핑은 생략한다. 서버 PC의 Kafka 추론 컨테이너를 중지하면 별도 PC의 소비자가 같은 그룹으로 이어 받는다.
+API는 `POSEGOOD_REALTIME_PIPELINE=kafka`로 켠다.
 
 ### FE ↔ BE 서버 안 연동 시험 (T-13)
 
@@ -157,7 +168,7 @@ docker exec hdfs-namenode hdfs dfsadmin -report | grep 'Under replicated'   # 0
 
 팀 `backend/api`([API 명세](../docs/design/api-spec.md)의 REST와 WebSocket `/realtime`)를 같은 compose의 프로필 `io`로 띄운다.
 DB는 외부 MySQL의 서비스 DB(V2.8 — 운영은 V2.7이라 이 API를 배포할 때 migration 018·019를 함께 적용한다, `.env`의 `SERVICE_DB_SCHEMA` — API가 시작할 때 버전을 확인한다)이고 접속 정보는 위 `.env`의 `DB_*`를 쓴다(다르면 `IO_DB_USER`·`IO_DB_PASSWORD`·`IO_DB_NAME`).
-점수는 같은 프로필의 `inference`(팀 `model/inference`, 포트 없음)를 내부 토큰으로 부른다.
+local 점수는 같은 프로필의 `inference`에 내부 토큰으로 요청한다. Kafka 점수는 `inference-service`가 토픽을 통해 계산한다.
 로그인은 access·refresh 토큰([ADR 0031](../docs/decisions/0031-jwt-access-refresh-login.md))이고 서명 키가 필요하다(D-71).
 처음 한 번 두 비밀값 파일을 만든다(Git 제외, 값은 화면·문서·채팅에 남기지 않는다).
 

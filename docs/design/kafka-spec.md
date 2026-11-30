@@ -13,7 +13,7 @@
 ## 1. 흐름
 
 ```
-앱 ─WebSocket /realtime─▶ 입출구 서버 ws ─▶ posture.features ─▶ 추론(backend/inference) ─▶ posture.inference
+앱 ─WebSocket /realtime─▶ 입출구 서버 ws ─▶ posture.features ─▶ 추론(model/inference) ─▶ posture.inference
                                                                                                       │
 앱 ◀─WebSocket─ 입출구 서버 ws ◀── posture.episodes ◀── 판정(backend/processing) ◀────────────────┘
                                           │

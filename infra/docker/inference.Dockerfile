@@ -1,12 +1,12 @@
 FROM python:3.12-slim-bookworm
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-# Uvicorn worker processes; each loads the model once. Compose overrides with POSEGOOD_INFERENCE_WORKERS.
-ENV WEB_CONCURRENCY=2
+# One Kafka consumer per container. Local HTTP Compose can opt into additional workers.
+ENV WEB_CONCURRENCY=1
 WORKDIR /app
 COPY requirements-dev.txt ./requirements-dev.txt
 COPY model/inference/requirements.txt ./requirements-inference.txt
 # Exclude research requirements and install the RF runtime pins separately.
-RUN grep -v '^-r ' requirements-dev.txt > requirements-runtime.txt \
+RUN grep -Ev '^(-r |pytest==)' requirements-dev.txt > requirements-runtime.txt \
     && pip install --no-cache-dir -r requirements-runtime.txt -r requirements-inference.txt \
     && groupadd --gid 10001 posegood \
     && useradd --uid 10001 --gid posegood --no-create-home posegood

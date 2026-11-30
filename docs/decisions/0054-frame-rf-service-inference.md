@@ -4,7 +4,7 @@
 - 날짜: 2026-11-19
 - 관련: [계획 0101](../plans/active/0101-frame-rf-service-inference.md), [ADR 0020](0020-single-api-decision-engine.md), [ADR 0047](0047-posture-from-deviation-probability.md), [100배 증강 RF 후보](../../model/pretrained/frame-rf-100x/README.md)
 
-> 통합 시점의 계약은 [계획 0100](../plans/active/0100-kafka-frame-rf-integration.md)에 따른다. 아래 내용은 RF 브랜치에서 좌표 배열 입력을 설계·검증한 당시 기록이다. 통합 입력은 단일 프레임이고 local은 개발용 HTTP로 유지한다.
+> 통합 시점의 계약은 [계획 0100](../plans/active/0100-kafka-frame-rf-integration.md)에 따른다. 아래 내용은 RF 브랜치에서 좌표 배열 입력을 설계·검증한 당시 기록이다. 통합 입력은 단일 프레임이다. 서비스 RF의 품질 판정은 FE에서 수행하고, 아래 결정 3의 추론 서버 필터는 계획 0100에서 제거했다. HTTP와 Kafka의 현재 실행 코드는 `model/inference`에 있다.
 
 ## 배경
 

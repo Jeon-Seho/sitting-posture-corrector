@@ -16,7 +16,7 @@ RF 통합 브랜치에서 `local`의 `POST /infer`와 Kafka `posture.features`�
   → 프런트
 ```
 
-시간 판정은 API 판정 엔진이 담당한다. Kafka 경로(BE → `posture.features` → 추론 → `posture.inference` → 판정 → BE)는 설정으로 켠다. Kafka features 본문은 `/infer`와 같은 키포인트 요청이고, Kafka 추론 소비자(`backend/inference`)가 같은 특징 계산·프레임 RF로 점수를 낸다(계획 0100). 시간 판정은 Kafka 경로의 Java 처리 서비스가 맡는다. [Kafka features 계약](../contracts/realtime/kafka-features.schema.json), [Kafka 전환 계획](../docs/plans/active/0031-realtime-kafka-transition.md)
+시간 판정은 API 판정 엔진이 담당한다. Kafka 경로(BE → `posture.features` → 추론 → `posture.inference` → 판정 → BE)는 설정으로 켠다. Kafka features 본문은 `/infer`와 같은 키포인트 요청이고, Kafka 추론 소비자(`model/inference/realtime.py`)가 같은 특징 계산·프레임 RF로 점수를 낸다(계획 0100). 시간 판정은 Kafka 경로의 Java 처리 서비스가 맡는다. [Kafka features 계약](../contracts/realtime/kafka-features.schema.json), [Kafka 전환 계획](../docs/plans/active/0031-realtime-kafka-transition.md)
 
 ### 1-1. 프런트 → API 서버: 키포인트
 
@@ -65,7 +65,7 @@ API는 같은 [평탄화 추론 요청](../contracts/inference-request.schema.js
 
 서비스 RF는 FE가 보낸 `running`에서 계약에 맞고 특징을 계산할 수 있는 프레임을 채점한다. 가시성 하한, 고개 돌림, 코·어깨의 화면 가장자리, 최소 어깨 간격은 FE가 관리한다. 추론은 기존 6개 특징과 세로 이동 보정기를 사용한다. 양어깨가 겹쳐 기준을 계산할 수 없으면 HTTP는 422, Kafka는 처리 실패로 응답한다.
 
-추론 서버는 시작 시 보정기와 분류기의 트리를 `CompiledForest`의 NumPy 배열로 변환해 모든 트리를 한꺼번에 계산한다. Compose의 `POSEGOOD_INFERENCE_WORKERS`로 Uvicorn 프로세스 수를 지정하며 기본은 2개다. 각 프로세스가 시작할 때 모델을 한 번씩 메모리에 올린다.
+공용 FastAPI 앱은 시작 시 RF의 두 모델을 NumPy 배열로 변환한다. Kafka 모드의 한 프로세스가 그 추론기를 소비자에 전달한다. HTTP 모드는 `POSEGOOD_INFERENCE_WORKERS`로 프로세스 수를 지정할 수 있다.
 
 ### 1-3. 추론 서버 → 판정 엔진: 관측 결과
 

@@ -9,14 +9,16 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
 
 import pytest
+from fastapi.testclient import TestClient
+from unittest.mock import Mock
 
-from app.realtime import (
-    RealtimeFeaturesConsumer, dead_letter, load_inference, observation_from_keypoints, process_features_message,
+from model.inference.app import create_app
+from model.inference.realtime import (
+    RealtimeFeaturesConsumer, dead_letter, observation_from_keypoints, process_features_message,
 )
-from model.inference.frame_model import RF_MODEL_VERSION
+from model.inference.frame_model import DEFAULT_MODEL_DIR, RF_MODEL_VERSION, load_frame_model
 from model.inference.service import REFERENCE_MODEL_VERSION, FrameInference
 from tools.platform.replay_realtime import build_session
 
@@ -30,9 +32,7 @@ OBSERVATION_FIELDS = {"schema_version", "sequence", "start_ms", "end_ms", "phase
 
 @pytest.fixture(scope="module")
 def rf():
-    inference = load_inference()
-    assert inference is not None and inference.rf is not None
-    return inference
+    return FrameInference(load_frame_model(DEFAULT_MODEL_DIR))
 
 
 def body(**change):
@@ -102,20 +102,9 @@ def test_rf_scores_low_visibility_running_frame(rf):
     assert observation_from_keypoints(body(p=points), rf)["valid"] is True
 
 
-def test_rule_mode_scores_the_same_keypoints(monkeypatch):
-    monkeypatch.setenv("POSEGOOD_INFERENCE_MODEL", "rule")
-    inference = load_inference()
-    assert inference is not None and inference.rf is None
-    observation = observation_from_keypoints(body(), inference)
+def test_rule_mode_scores_the_same_keypoints():
+    observation = observation_from_keypoints(body(), FrameInference())
     assert observation["valid"] is True and observation["model_version"] == REFERENCE_MODEL_VERSION
-
-
-def test_bad_model_configuration_loads_nothing(monkeypatch, tmp_path):
-    monkeypatch.setenv("POSEGOOD_INFERENCE_MODEL", "lstm")
-    assert load_inference() is None
-    monkeypatch.setenv("POSEGOOD_INFERENCE_MODEL", "frame-rf-100x")
-    monkeypatch.setenv("POSEGOOD_MODEL_DIR", str(tmp_path))  # 가중치 없음
-    assert load_inference() is None
 
 
 @pytest.mark.parametrize("bad", [
@@ -178,7 +167,7 @@ class _Producer:
 
 
 def test_consumer_routes_bad_messages_to_dlq_and_good_to_inference(rf):
-    from app.realtime import DLQ_TOPIC, INFERENCE_TOPIC
+    from model.inference.realtime import DLQ_TOPIC, INFERENCE_TOPIC
     c = RealtimeFeaturesConsumer(rf)
     c._producer = _Producer()
     c._handle(_Msg(b"\xff", offset=7))
@@ -195,30 +184,73 @@ def test_consumer_routes_bad_messages_to_dlq_and_good_to_inference(rf):
 
 @pytest.mark.parametrize("error", [ValueError("integer limit"), RecursionError("nesting limit")])
 def test_consumer_routes_parser_limits_to_metadata_only_dlq(monkeypatch, rf, error):
-    from app.realtime import DLQ_TOPIC
+    from model.inference.realtime import DLQ_TOPIC
 
     consumer = RealtimeFeaturesConsumer(rf)
     consumer._producer = _Producer()
-    monkeypatch.setattr("app.realtime.json.loads", Mock(side_effect=error))
+    monkeypatch.setattr("model.inference.realtime.json.loads", Mock(side_effect=error))
     consumer._handle(_Msg(b"synthetic", partition=2, offset=8))
     assert consumer._producer.sent == [(DLQ_TOPIC, None, {
         "reason": "JSON 파싱 실패", "source_topic": "posture.features", "source_partition": 2, "source_offset": 8,
     })]
 
 
-def test_consumer_does_not_start_without_a_model(monkeypatch):
-    monkeypatch.setenv("POSEGOOD_INFERENCE_MODEL", "lstm")
-    c = RealtimeFeaturesConsumer()
-    c.start()
-    status = c.status()
-    assert status["running"] is False and status["modelVersion"] is None
+def test_kafka_app_uses_one_model_and_stops_consumer(monkeypatch, rf):
+    consumer = Mock()
+    factory = Mock(return_value=consumer)
+    monkeypatch.setattr("model.inference.realtime.RealtimeFeaturesConsumer", factory)
+    monkeypatch.setenv("REALTIME_ENABLED", "true")
+    monkeypatch.setenv("POSEGOOD_INFERENCE_MODEL", "frame-rf-100x")
+    application = create_app(frame_model=rf.rf)
+    with TestClient(application) as client:
+        factory.assert_called_once_with(application.state.frame_inference)
+        assert application.state.frame_inference.rf is rf.rf
+        consumer.start.assert_called_once_with()
+        consumer.ready.return_value = False
+        assert client.get("/health").status_code == 503
+        consumer.ready.return_value = True
+        assert client.get("/health").json()["model_version"] == RF_MODEL_VERSION
+        assert client.post("/infer", json=body()).status_code == 404
+    consumer.stop.assert_called_once_with()
 
 
-def test_health_is_down_when_realtime_has_no_model(monkeypatch):
-    import app.main as main
-    monkeypatch.setattr(main, "check_redis", lambda: {"status": "UP"})
-    monkeypatch.setattr(main, "check_kafka", lambda: {"status": "UP"})
-    monkeypatch.setattr(main, "realtime_consumer", RealtimeFeaturesConsumer())
-    assert main.health().status_code == 503
-    monkeypatch.setattr(main, "realtime_consumer", RealtimeFeaturesConsumer(FrameInference()))
-    assert main.health().status_code == 200
+def test_local_http_does_not_start_kafka(monkeypatch):
+    factory = Mock(side_effect=AssertionError("Kafka must be disabled"))
+    monkeypatch.setattr("model.inference.realtime.RealtimeFeaturesConsumer", factory)
+    monkeypatch.setenv("REALTIME_ENABLED", "false")
+    monkeypatch.setenv("POSEGOOD_INFERENCE_MODEL", "rule")
+    with TestClient(create_app()) as client:
+        assert client.get("/health").status_code == 200
+        assert client.post("/infer", json=body()).json()["model_version"] == REFERENCE_MODEL_VERSION
+    factory.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["frame-rf-100x", "unknown"])
+def test_kafka_does_not_start_without_a_model(monkeypatch, tmp_path, mode):
+    factory = Mock(side_effect=AssertionError("Kafka must not start without a model"))
+    monkeypatch.setattr("model.inference.realtime.RealtimeFeaturesConsumer", factory)
+    monkeypatch.setenv("REALTIME_ENABLED", "true")
+    monkeypatch.setenv("POSEGOOD_INFERENCE_MODEL", mode)
+    monkeypatch.setenv("POSEGOOD_MODEL_DIR", str(tmp_path))
+    with TestClient(create_app()) as client:
+        assert client.get("/health").status_code == 503
+    factory.assert_not_called()
+
+
+def test_worker_health_requires_broker_and_realtime_topics(monkeypatch, rf):
+    from kafka.errors import NoBrokersAvailable
+
+    admin = Mock()
+    connect = Mock(return_value=admin)
+    monkeypatch.setattr("model.inference.realtime.KafkaAdminClient", connect)
+    consumer = RealtimeFeaturesConsumer(rf)
+    assert consumer.ready() is False
+    connect.assert_not_called()
+    consumer._ready.set()
+    admin.list_topics.return_value = ["posture.features", "posture.inference"]
+    assert consumer.ready() is False
+    admin.list_topics.return_value.append("posture.dlq")
+    assert consumer.ready() is True
+    assert admin.close.call_count == 2
+    connect.side_effect = NoBrokersAvailable
+    assert consumer.ready() is False

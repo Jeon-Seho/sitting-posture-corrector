@@ -1,5 +1,7 @@
 # 0101 프레임 RF를 서비스 추론에 연결
 
+> RF PR의 설계·검증 기록이다. 통합 후 서비스 품질 정책·실행 경로는 [계획 0100](0100-kafka-frame-rf-integration.md)을 따른다.
+
 - 상태: in_progress (2026-11-19 시작, 브랜치 `feature/repo-frame-rf-inference`)
 - 담당: ML(jisung)은 추론 서버(HTTP `/infer`, Kafka 소비자 `backend/inference`)와 계약을 담당한다. Java API의 키포인트 요청 전환(Kafka `posture.features`)은 BE가 담당한다.
 - 관련: [ADR 0054](../../decisions/0054-frame-rf-service-inference.md), [ADR 0020](../../decisions/0020-single-api-decision-engine.md), [ADR 0047](../../decisions/0047-posture-from-deviation-probability.md),

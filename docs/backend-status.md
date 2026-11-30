@@ -6,7 +6,7 @@
 
 ## 1. 요약
 
-- [계획 0100](plans/active/0100-kafka-frame-rf-integration.md) 통합 브랜치에서는 local의 목업 HTTP와 Kafka RF가 같은 단일 프레임·기준 자세 입력을 사용한다. 특징 계산은 Python이 담당한다. FE가 보낸 계산 가능한 프레임을 RF로 채점한다. 추론 워커의 DLQ에는 원본 위치와 오류 사유를 남긴다.
+- [계획 0100](plans/active/0100-kafka-frame-rf-integration.md) 통합 브랜치에서는 local의 목업 HTTP와 Kafka RF가 같은 단일 프레임·기준 자세 입력을 사용한다. 특징 계산은 Python이 담당한다. FE가 보낸 계산 가능한 프레임을 RF로 채점한다. 두 경로는 하나의 추론 이미지로 실행한다.
 
 - 서버는 local(기본값)·Kafka 경로를 모두 구현했다. local은 `/realtime` → API의 좌표 전달 → FastAPI `/infer` → `engine/SessionEngine` → MySQL이고,
   Kafka는 `KafkaPipeline` → 추론·판정·저장 서비스 → `KafkaResults`로 이어진다([계획 0031](plans/active/0031-realtime-kafka-transition.md)).

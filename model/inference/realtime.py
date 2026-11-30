@@ -17,16 +17,15 @@ import os
 import threading
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Optional, Tuple
 
-from kafka import KafkaConsumer, KafkaProducer
+from kafka import KafkaAdminClient, KafkaConsumer, KafkaProducer
 from kafka.errors import KafkaError
 from pydantic import ValidationError
 
-from model.inference.frame_model import DEFAULT_MODEL_DIR, RF_MODEL, PredictionError, load_frame_model
-from model.inference.schemas import InferenceRequest
-from model.inference.service import FrameInference, InvalidBaseline
+from .frame_model import PredictionError
+from .schemas import InferenceRequest
+from .service import FrameInference, InvalidBaseline
 
 logger = logging.getLogger("inference-service.realtime")
 
@@ -35,24 +34,7 @@ FEATURES_TOPIC = os.getenv("KAFKA_TOPIC_POSTURE_FEATURES", "posture.features")
 INFERENCE_TOPIC = os.getenv("KAFKA_TOPIC_POSTURE_INFERENCE", "posture.inference")
 CONSUMER_GROUP_ID = os.getenv("KAFKA_CONSUMER_GROUP_ID", "inference-service")
 DLQ_TOPIC = os.getenv("KAFKA_TOPIC_POSTURE_DLQ", "posture.dlq")
-REALTIME_ENABLED = os.getenv("REALTIME_ENABLED", "true").lower() != "false"
 PASS_THROUGH_KINDS = ("session_started", "session_ended")
-
-
-def load_inference() -> Optional[FrameInference]:
-    """POSEGOOD_INFERENCE_MODEL(기본 frame-rf-100x, 또는 rule)대로 추론기를 만든다. 실패하면 None."""
-    mode = os.getenv("POSEGOOD_INFERENCE_MODEL", RF_MODEL)
-    if mode == "rule":
-        return FrameInference()
-    if mode != RF_MODEL:
-        logger.error("POSEGOOD_INFERENCE_MODEL 값이 맞지 않음(frame-rf-100x 또는 rule)")
-        return None
-    try:
-        directory = Path(os.getenv("POSEGOOD_MODEL_DIR", str(DEFAULT_MODEL_DIR)))
-        return FrameInference(load_frame_model(directory))
-    except Exception:  # noqa: BLE001 - 원인과 무관하게 소비하지 않는다
-        logger.exception("프레임 RF 모델을 불러오지 못함")
-        return None
 
 
 def observation_from_keypoints(body: dict, inference: FrameInference) -> dict:
@@ -115,25 +97,24 @@ def dead_letter(source_topic: str, partition: int, offset: int, reason: str) -> 
 class RealtimeFeaturesConsumer:
     """posture.features → posture.inference (별도 스레드, 별도 컨슈머 그룹)."""
 
-    def __init__(self, inference: Optional[FrameInference] = None) -> None:
+    def __init__(self, inference: FrameInference) -> None:
         self._inference = inference
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
+        self._ready = threading.Event()
         self._producer: Optional[KafkaProducer] = None
         self.processed = 0
         self.skipped = 0
         self.dead_lettered = 0
 
     def start(self) -> None:
-        if not REALTIME_ENABLED or self._thread is not None:
-            if not REALTIME_ENABLED:
-                logger.info("REALTIME_ENABLED=false — features 소비 비활성화")
+        if self._thread is not None:
             return
-        if self._inference is None:
-            self._inference = load_inference()
-        if self._inference is None:
-            logger.error("추론 모델이 없어 features 소비를 시작하지 않음")
-            return
+        logging.basicConfig(
+            level=os.getenv("LOG_LEVEL", "INFO"),
+            format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+        )
+        logging.getLogger("kafka").setLevel(os.getenv("KAFKA_LOG_LEVEL", "WARNING"))
         self._stop_event.clear()
         self._thread = threading.Thread(target=self._run, name="realtime-consumer", daemon=True)
         self._thread.start()
@@ -144,48 +125,66 @@ class RealtimeFeaturesConsumer:
         self._stop_event.set()
         if self._thread is not None:
             self._thread.join(timeout=10)
-            self._thread = None
-        if self._producer is not None:
-            self._producer.flush(timeout=5)
-            self._producer.close(timeout=5)
-            self._producer = None
+            if self._thread.is_alive():
+                logger.warning("실시간 컨슈머 종료 대기 시간 초과")
+            else:
+                self._thread = None
 
-    def status(self) -> dict:
-        return {"enabled": REALTIME_ENABLED, "running": self._thread is not None,
-                "modelVersion": self._inference.model_version if self._inference is not None else None,
-                "processed": self.processed, "skipped": self.skipped, "deadLettered": self.dead_lettered}
+    def ready(self) -> bool:
+        if self._stop_event.is_set() or not self._ready.is_set():
+            return False
+        try:
+            admin = KafkaAdminClient(
+                bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
+                api_version_auto_timeout_ms=3000,
+                request_timeout_ms=3000,
+                client_id="inference-service-healthcheck",
+            )
+            try:
+                return {FEATURES_TOPIC, INFERENCE_TOPIC, DLQ_TOPIC} <= set(admin.list_topics())
+            finally:
+                admin.close()
+        except KafkaError:
+            return False
 
     def _run(self) -> None:
+        consumer = None
         try:
             consumer = KafkaConsumer(
                 FEATURES_TOPIC,
                 bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
                 group_id=CONSUMER_GROUP_ID,
+                api_version_auto_timeout_ms=3000,
                 auto_offset_reset="earliest",
                 enable_auto_commit=True,
                 consumer_timeout_ms=1000,
             )
             self._producer = KafkaProducer(
                 bootstrap_servers=KAFKA_BOOTSTRAP_SERVERS,
+                api_version_auto_timeout_ms=3000,
                 value_serializer=lambda v: json.dumps(v, ensure_ascii=False).encode("utf-8"),
                 key_serializer=lambda k: k.encode("utf-8") if k is not None else None,
                 acks="all",
                 retries=3,
                 linger_ms=5,
             )
-        except KafkaError as exc:
-            logger.error("실시간 컨슈머/프로듀서 생성 실패: %s", exc)
-            return
-        try:
+            self._ready.set()
             while not self._stop_event.is_set():
                 for message in consumer:
                     if self._stop_event.is_set():
                         break
                     self._handle(message)
-        except Exception:  # noqa: BLE001 - 스레드가 조용히 죽지 않게
-            logger.exception("실시간 컨슈머 루프 예외, 스레드 종료")
+        except Exception as exc:
+            logger.error("실시간 컨슈머 종료: %s", type(exc).__name__)
         finally:
-            consumer.close()
+            self._ready.clear()
+            try:
+                if consumer is not None:
+                    consumer.close()
+            finally:
+                if self._producer is not None:
+                    self._producer.close(timeout=5)
+                    self._producer = None
 
     def _handle(self, message) -> None:
         try:
@@ -214,5 +213,3 @@ class RealtimeFeaturesConsumer:
             self.dead_lettered += 1
         except KafkaError as exc:
             logger.error("DLQ 발행 실패 (%s-%s@%s): %s", message.topic, message.partition, message.offset, exc)
-
-realtime_consumer = RealtimeFeaturesConsumer()
