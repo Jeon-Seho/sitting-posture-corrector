@@ -153,7 +153,7 @@ database/
 | 대상 | 내용 |
 |---|---|
 | `password_reset_token.code_hash` | 추가 (020). `CHAR(64) NULL`, `token_hash` 바로 뒤. 비밀번호 재설정 메일의 6자리 코드(대문자+숫자 31자 중 6자)를 「`token_hash`:코드」로 묶은 SHA-256(16진수 소문자 64자). 코드 원문은 메일에만 있다. 경우의 수가 약 8.9억이라 행마다 다른 `token_hash`를 섞는다(계산은 API). NULL은 V2.8 API가 만든 행(링크만)이다. 찾는 기준은 계정(이메일 → 계정 → 최신 행)이라 UNIQUE를 두지 않았다 |
-| `password_reset_token.attempt_count` | 추가 (020). `TINYINT UNSIGNED NOT NULL DEFAULT 0`. 코드 확인 실패 횟수. 5번째 실패에서 API가 그 행의 `consumed_at`을 채워 링크·코드를 모두 무효로 만든다. 기본값이 있어 V2.8 API의 INSERT도 그대로 들어간다 |
+| `password_reset_token.attempt_count` | 추가 (020). `TINYINT UNSIGNED NOT NULL DEFAULT 0`. 코드 확인 시도 횟수. 5번에 닿은 뒤 틀리면 API가 그 행의 `consumed_at`을 채워 링크·코드를 모두 무효로 만든다. 기본값이 있어 V2.8 API의 INSERT도 그대로 들어간다. **칸 설명(COMMENT)은 「코드 확인 실패 횟수」지만 API(계획 0101 BE)는 비교 전에 세므로 맞은 시도도 센다**(validate 1 + confirm 1 = 2). 설명만 다른 것이라 고치지 않고 여기 적어 둔다(2026-11-30 결정 — 고치려면 설명만 바꾸는 migration이 필요하다) |
 | `ck_password_reset_token_code_hash` | 추가 (020). `code_hash IS NULL OR CHAR_LENGTH(code_hash) = 64` |
 | 그대로 둔 것 | `password_reset_token`의 기존 칼럼·UK-20·FK-30·CHECK 2개와 표 설명, 다른 테이블. 한 행 = 메일 한 통 = 링크 1개 + 코드 1개이고 유효 시간은 기존 `expires_at`(30분)이다. 기존 행 데이터는 옮기지 않는다 |
 | 인덱스 | 넣지 않았다(7장 — 인덱스는 다른 파일). 사용자별 최신 행은 FK-30 자동 인덱스로 찾고, 행이 매일 정리되어 적다. DB-05에서 정한다 |
