@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -227,6 +228,56 @@ class PasswordResetServiceTest {
 			assertEquals("RESET_TOKEN_INVALID", error.code());
 		}
 		verify(accountService, never()).applyResetPassword(anyLong(), anyString());
+	}
+
+	/** 본문 판정(계획 0101): 링크 토큰 하나, 또는 이메일+코드. 그 밖의 조합은 400 INVALID_CONTRACT이고 표를 읽지 않는다. */
+	@Test
+	void proofMustBeATokenOrAnEmailAndCode() {
+		String[][] wrong = {
+			{"tok", "user@example.test", "K7M4QX"}, {null, null, null}, {"", " ", ""}, {null, null, "K7M4QX"},
+			{null, "user@example.test", null}, {"tok", "user@example.test", null}, {"tok", null, "K7M4QX"}};
+		for (var body : wrong) {
+			var proof = new AccountContracts.PasswordResetProof(body[0], body[1], body[2]);
+			var validate = assertThrows(ApiError.class, () -> service.validate(proof));
+			assertEquals(400, validate.status());
+			assertEquals("INVALID_CONTRACT", validate.code());
+			var done = new AccountContracts.PasswordResetConfirm(body[0], body[1], body[2], "a-new-password-123");
+			var confirm = assertThrows(ApiError.class, () -> service.confirm(done));
+			assertEquals(400, confirm.status());
+			assertEquals("INVALID_CONTRACT", confirm.code());
+		}
+		verify(resets, never()).find(anyString());
+		verify(resets, never()).findLive(anyLong(), any());
+		verify(resets, never()).attempt(anyLong(), any(), anyInt());
+	}
+
+	/** 토큰만 보내면 지금의 링크 처리 그대로다. 빈 email·code는 없는 것으로 본다. */
+	@Test
+	void tokenOnlyProofIsTheLinkFlow() {
+		when(resets.find(PasswordResetService.hash("valid")))
+			.thenReturn(new PasswordResetRepository.Stored(11, 4, NOW.plusSeconds(60), null));
+		when(accounts.find(4L)).thenReturn(account(4, true));
+		when(resets.consume(11L, NOW)).thenReturn(1);
+		service.validate(new AccountContracts.PasswordResetProof("valid", null, null));
+		service.validate(new AccountContracts.PasswordResetProof("valid", "", " "));
+		verify(resets, never()).consume(anyLong(), any());
+		service.confirm(new AccountContracts.PasswordResetConfirm("valid", "", null, "a-new-password-123"));
+		verify(resets).consume(11L, NOW);
+		verify(accountService).applyResetPassword(4L, "a-new-password-123");
+		verify(resets, never()).findLive(anyLong(), any());
+	}
+
+	/** 기능이 꺼져 있으면 본문을 보기 전에 404다(지금과 같음). */
+	@Test
+	void disabledResetAnswers404BeforeCheckingTheBody() {
+		var disabled = new PasswordResetService(
+			new PasswordResetService.Settings(false, "", Duration.ofMinutes(30), Duration.ofSeconds(60)),
+			resets, accounts, accountService, new RequestLimiter(Clock.fixed(NOW, ZoneOffset.UTC)), mailer,
+			new UserLocks(), mock(TransactionTemplate.class), events, Clock.fixed(NOW, ZoneOffset.UTC), new Inline());
+		var empty = new AccountContracts.PasswordResetProof(null, null, null);
+		assertEquals("PASSWORD_RESET_DISABLED", assertThrows(ApiError.class, () -> disabled.validate(empty)).code());
+		var done = new AccountContracts.PasswordResetConfirm(null, null, null, "a-new-password-123");
+		assertEquals("PASSWORD_RESET_DISABLED", assertThrows(ApiError.class, () -> disabled.confirm(done)).code());
 	}
 
 	@Test

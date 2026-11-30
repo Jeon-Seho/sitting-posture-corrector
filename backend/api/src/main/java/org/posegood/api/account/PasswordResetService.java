@@ -179,6 +179,61 @@ public class PasswordResetService {
 		}
 	}
 
+	/**
+	 * 확인 본문(계획 0101): 링크 토큰이면 {@link #validate(String)}, 이메일+코드면 코드 확인. 그 밖의 조합은 400.
+	 * 어느 쪽이든 소비하지 않는다.
+	 */
+	public void validate(AccountContracts.PasswordResetProof proof) {
+		requireEnabled();
+		if (linkProof(proof.token(), proof.email(), proof.code())) {
+			validate(proof.token());
+		} else {
+			validateCode(proof.email(), proof.code());
+		}
+	}
+
+	/** 완료 본문(계획 0101): 링크 토큰이면 {@link #confirm(String, String)}, 이메일+코드면 코드로 완료. 그 밖의 조합은 400. */
+	public void confirm(AccountContracts.PasswordResetConfirm body) {
+		requireEnabled();
+		if (linkProof(body.token(), body.email(), body.code())) {
+			confirm(body.token(), body.newPassword());
+		} else {
+			confirmCode(body.email(), body.code(), body.newPassword());
+		}
+	}
+
+	/**
+	 * 본문 판정: {@code token}만 있으면 링크(true), {@code email}과 {@code code}만 있으면 코드(false).
+	 * 셋 다·모두 없음·{@code code}만·{@code email}만·{@code token}과 다른 값을 함께 보낸 것은 400. 빈 값(공백만 포함)은 없는 것으로 본다.
+	 */
+	static boolean linkProof(String token, String email, String code) {
+		boolean hasToken = present(token);
+		boolean hasEmail = present(email);
+		boolean hasCode = present(code);
+		if (hasToken && !hasEmail && !hasCode) {
+			return true;
+		}
+		if (!hasToken && hasEmail && hasCode) {
+			return false;
+		}
+		throw ApiError.badRequest("send either token, or email and code");
+	}
+
+	private static boolean present(String value) {
+		return value != null && !value.isBlank();
+	}
+
+	/** 이메일+코드 확인(소비하지 않음). 5단계에서 채운다 — 그 전에는 모두 410. */
+	private void validateCode(String email, String code) {
+		throw invalid();
+	}
+
+	/** 이메일+코드로 완료. 5단계에서 채운다 — 그 전에는 비밀번호 규칙을 본 뒤 모두 410. */
+	private void confirmCode(String email, String code, String newPassword) {
+		AccountService.requireNewPassword(newPassword);
+		throw invalid();
+	}
+
 	/** 링크 유효성만 확인한다. 비밀번호 화면을 열며 소비는 최종 저장 때 한다. 완료({@link #confirm})와 같이 비밀번호 없는 계정은 거절한다. */
 	public void validate(String token) {
 		requireEnabled();

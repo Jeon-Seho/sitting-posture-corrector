@@ -217,4 +217,47 @@ class AccountMailIntegrationTest {
 		assertEquals(401, client().login(email, "synthetic-password-1").status());
 		assertEquals(200, client().login(email, "synthetic-password-2").status());
 	}
+
+	/**
+	 * 재설정 본문(계획 0101): {@code token} 하나 또는 {@code email}+{@code code}. 그 밖의 조합은 400 INVALID_CONTRACT.
+	 * 가입 인증 확인({@code MailToken})은 그대로 {@code token}이 꼭 있어야 한다.
+	 */
+	@Test
+	void resetBodyMustBeATokenOrAnEmailAndCode() throws Exception {
+		var api = client();
+		String email = "nobody-" + UUID.randomUUID() + "@example.invalid";
+		List<Map<String, String>> wrong = List.of(
+			Map.of("token", "tok", "email", email, "code", "K7M4QX"), Map.of(), Map.of("code", "K7M4QX"),
+			Map.of("email", email), Map.of("token", "tok", "email", email), Map.of("token", "tok", "code", "K7M4QX"));
+		for (var body : wrong) {
+			var validate = api.post("/auth/password-reset/validate", body);
+			assertEquals(400, validate.status(), body.toString());
+			assertEquals("INVALID_CONTRACT", validate.body().get("code").asString());
+			var withPassword = new java.util.HashMap<String, String>(body);
+			withPassword.put("new_password", "synthetic-password-9");
+			var confirm = api.post("/auth/password-reset/confirm", withPassword);
+			assertEquals(400, confirm.status(), body.toString());
+			assertEquals("INVALID_CONTRACT", confirm.body().get("code").asString());
+		}
+		// 모르는 키·문자열이 아닌 값도 지금처럼 400(빠질 수 있는 칸만 직접 읽는다).
+		for (var body : List.<Map<String, Object>>of(Map.of("token", "tok", "extra", "x"), Map.of("token", 123),
+			Map.of("email", email, "code", 123456))) {
+			var validate = api.post("/auth/password-reset/validate", body);
+			assertEquals(400, validate.status(), body.toString());
+			assertEquals("INVALID_CONTRACT", validate.body().get("code").asString());
+		}
+		var noPassword = api.post("/auth/password-reset/confirm", Map.of("email", email, "code", "K7M4QX"));
+		assertEquals(400, noPassword.status());
+		// 없는 이메일 + 코드는 다른 실패와 같은 410(가입 여부를 드러내지 않음).
+		var unknown = api.post("/auth/password-reset/validate", Map.of("email", email, "code", "K7M4QX"));
+		assertEquals(410, unknown.status());
+		assertEquals("RESET_TOKEN_INVALID", unknown.body().get("code").asString());
+		var unknownConfirm = api.post("/auth/password-reset/confirm",
+			Map.of("email", email, "code", "K7M4QX", "new_password", "synthetic-password-9"));
+		assertEquals(410, unknownConfirm.status());
+		// 가입 인증 확인은 MailToken 그대로: token이 없으면 400.
+		var verification = api.post("/auth/email-verification/confirm", Map.of());
+		assertEquals(400, verification.status());
+		assertEquals("INVALID_CONTRACT", verification.body().get("code").asString());
+	}
 }

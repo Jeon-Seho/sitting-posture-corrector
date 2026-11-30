@@ -1,6 +1,11 @@
 package org.posegood.api.account;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.fasterxml.jackson.annotation.JsonCreator;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -9,6 +14,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 계정 API의 요청·응답 본문 모음(가입, 로그인, 비밀번호 변경, 탈퇴, 내 정보).
@@ -96,13 +102,63 @@ public final class AccountContracts {
 	public record PasswordResetRequest(@NotBlank @Size(max = 254) String email) {
 	}
 
-	/** 이메일 코드 또는 재설정 링크의 토큰 확인. */
+	/** 가입 이메일 인증 코드 확인. 재설정은 {@link PasswordResetProof}를 쓴다(계획 0101). */
 	public record MailToken(@NotBlank @Size(max = 128) String token) {
 	}
 
-	/** 비밀번호 재설정 완료. {@code token}은 메일 링크의 일회용 값이다. */
+	/**
+	 * 비밀번호 재설정 확인: 메일 링크의 {@code token} 하나, 또는 {@code email}과 메일의 6자리 {@code code} 둘 중 한 가지
+	 * (계획 0101). 어느 쪽인지는 서비스가 판단하고, 그 밖의 조합은 400이다. {@code code}는 공백·{@code -}가 섞여도
+	 * 받도록 16자까지 두고, 정리한 뒤 6자인지 본다.
+	 */
+	public record PasswordResetProof(
+		@Size(max = 128) String token,
+		@Email @Size(max = 254) String email,
+		@Size(max = 16) String code) {
+
+		@JsonCreator(mode = JsonCreator.Mode.DELEGATING)
+		static PasswordResetProof read(JsonNode node) {
+			var fields = optionalStrings(node, Set.of("token", "email", "code"));
+			return new PasswordResetProof(fields.get("token"), fields.get("email"), fields.get("code"));
+		}
+	}
+
+	/** 비밀번호 재설정 완료. 확인 방법은 {@link PasswordResetProof}와 같다. {@code new_password}는 꼭 있어야 한다. */
 	public record PasswordResetConfirm(
-		@NotBlank @Size(max = 128) String token, @NotNull @Size(min = 12, max = 72) String newPassword) {
+		@Size(max = 128) String token,
+		@Email @Size(max = 254) String email,
+		@Size(max = 16) String code,
+		@NotNull @Size(min = 12, max = 72) String newPassword) {
+
+		@JsonCreator(mode = JsonCreator.Mode.DELEGATING)
+		static PasswordResetConfirm read(JsonNode node) {
+			var fields = optionalStrings(node, Set.of("token", "email", "code", "new_password"));
+			return new PasswordResetConfirm(fields.get("token"), fields.get("email"), fields.get("code"),
+				fields.get("new_password"));
+		}
+	}
+
+	/**
+	 * 빠질 수 있는 문자열 칸만 있는 본문 읽기(재설정 확인·완료, 계획 0101). 두 가지 본문 중 하나를 받아야 해서 전역 설정의
+	 * creator 속성 누락 검사(application.properties) 대신 여기서 같은 엄격함으로 읽는다: 객체가 아니거나, 모르는 키가 있거나,
+	 * 값이 문자열·null이 아니면 거절(400 INVALID_CONTRACT)한다. 빠진 칸은 null이다.
+	 */
+	private static Map<String, String> optionalStrings(JsonNode node, Set<String> allowed) {
+		if (node == null || !node.isObject()) {
+			throw new IllegalArgumentException("body must be an object");
+		}
+		var values = new HashMap<String, String>();
+		for (String name : node.propertyNames()) {
+			if (!allowed.contains(name)) {
+				throw new IllegalArgumentException("unknown field");
+			}
+			var value = node.get(name);
+			if (!value.isNull() && !value.isString()) {
+				throw new IllegalArgumentException(name + " must be a string");
+			}
+			values.put(name, value.isNull() ? null : value.asString());
+		}
+		return values;
 	}
 
 	/** {@code POST /auth/refresh} 응답: 새 access 토큰. 새 refresh 토큰은 쿠키로 바뀐다. */
