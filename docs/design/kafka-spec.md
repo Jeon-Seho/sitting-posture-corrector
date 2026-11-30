@@ -33,7 +33,7 @@
 | `posture.features` | 3 | `session_id` | 입출구 `ws`(Kafka 경로)·시험용 입구 → 추론(`inference-service`) | `session_started` / `features` / `session_ended` | [kafka-features](../../contracts/realtime/kafka-features.schema.json) |
 | `posture.inference` | 3 | `session_id` | 추론 → 판정(`judge`) | `session_started` / `observation` / `session_ended` | [kafka-inference](../../contracts/realtime/kafka-inference.schema.json) |
 | `posture.episodes` | 3 | `session_id` | 판정 → 판정 결과 저장(`report-store`), 입출구 `ws`(Kafka 경로) | `observation` / `decision` / `progress` | [kafka-episodes](../../contracts/realtime/kafka-episodes.schema.json) |
-| `posture.dlq` | 1 | 원래 키 | 추론·판정·저장 컨슈머 → 사람이 확인 | — | 5장 |
+| `posture.dlq` | 1 | 추론은 키 없음, Java는 원래 키 | 추론·판정·저장 컨슈머 → 사람이 확인 | — | 5장 |
 | `posture.alerts` | 3 | `session_id` | 판정 결과 저장(`report-store` 안에서 발행) → 입출구 `ws`(Kafka 경로) | `alert` | [kafka-alerts](../../contracts/realtime/kafka-alerts.schema.json) |
 | `posture.stored` | 3 | `session_id` | 판정 결과 저장(`report-store` 안에서 발행) → 입출구 `ws`(D-67) | `session_stored` | [kafka-stored](../../contracts/realtime/kafka-stored.schema.json) |
 | `posture.keypoints` | 3 | `session_id` | 입출구 `ws`(kafka 경로·적재 스위치 켬) → Spark J1(HDFS `keypoints.jsonl`). 처리 서비스는 읽지 않음 | `keypoints` | [kafka-keypoints](../../contracts/realtime/kafka-keypoints.schema.json) |
@@ -113,11 +113,15 @@ decision의 `produced_at`이 저장 시각보다 10초(`REPORT_ALERTS_MAX_AGE_MS
 처리하지 못한 메시지(JSON 파싱 실패, 스키마·`kind` 불일치, DB 제약 위반)는 버리지 않고 DLQ로 넘긴 뒤 다음 메시지를 계속 처리한다.
 DB 연결 장애는 DLQ가 아니라 같은 메시지를 재시도한다(판정 결과 저장, 5초 간격).
 
+**추론 워커**는 `reason`·`source_topic`·`source_partition`·`source_offset` 네 필드만 발행한다. 메시지 키는 비운다. 정상 `unmeasurable`은 미채점 관측으로 발행한다.
+
+**Java 판정·저장 서비스**의 기존 형식은 다음과 같다.
+
 | 필드 | 값 |
 | --- | --- |
 | `schema_version` | `"1.0"` |
 | `failed_at` | 넘긴 시각 |
-| `consumer` | 컨슈머 그룹(예: `inference-service`) |
+| `consumer` | 컨슈머 그룹(예: `report-store`) |
 | `source_topic`·`source_partition`·`source_offset`·`key` | 원래 위치 |
 | `reason` | 이유(예: `JSON 파싱 실패: …`) |
 | `payload` | 원문 문자열(256KB 넘으면 자르고 `payload_truncated: true`) |

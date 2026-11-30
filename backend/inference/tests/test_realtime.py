@@ -6,7 +6,10 @@
 """
 import copy
 import json
+from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -15,6 +18,7 @@ from app.realtime import (
 )
 from model.inference.frame_model import RF_MODEL_VERSION
 from model.inference.service import REFERENCE_MODEL_VERSION, FrameInference
+from tools.platform.replay_realtime import build_session
 
 EXAMPLES = Path(__file__).resolve().parents[3] / "contracts" / "realtime" / "examples"
 FEATURES_MSG = json.loads((EXAMPLES / "features-features.json").read_text(encoding="utf-8"))
@@ -52,6 +56,19 @@ def test_features_become_observation_envelope(rf):
     assert observation["collapse_probability"] >= 0.7
 
 
+def test_platform_replay_scores_the_default_scenario(rf):
+    args = SimpleNamespace(session_id=None, user_id="synthetic-replay", segment_ms=500,
+                           normal_sec=5, rest_sec=0, bad_sec=70, recover_sec=10, end_gap_ms=0)
+    _, messages = build_session(args, datetime(2026, 11, 30, tzinfo=timezone.utc))
+    assert len(messages) == 172
+    for message in messages[1:-1]:
+        observation, reason = process_features_message(message, rf)
+        assert reason is None
+        assert observation["body"]["valid"] is True
+        expected_deviation = 5000 <= message["body"]["start_ms"] < 75000
+        assert (observation["body"]["collapse_probability"] >= 0.7) == expected_deviation
+
+
 def test_session_started_and_ended_pass_through_unchanged(rf):
     out, _ = process_features_message(copy.deepcopy(STARTED_MSG), rf)
     assert out == STARTED_MSG
@@ -79,10 +96,10 @@ def test_excluded_intervals_score_zero(rf, phase, captured):
     assert observation["phase"] == ("running" if phase == "unmeasurable" else phase)
 
 
-def test_rf_current_visibility_policy_is_unchanged(rf):
+def test_rf_scores_low_visibility_running_frame(rf):
     points = copy.deepcopy(FEATURES_MSG["body"]["p"])
     points[5][2] = 0.5
-    assert observation_from_keypoints(body(p=points), rf)["valid"] is False
+    assert observation_from_keypoints(body(p=points), rf)["valid"] is True
 
 
 def test_rule_mode_scores_the_same_keypoints(monkeypatch):
@@ -141,18 +158,10 @@ def test_skip_reason_does_not_carry_coordinates(rf):
 
 
 def test_dead_letter_message_fields():
-    m = dead_letter("posture.features", 1, 42, SESSION, "모르는 kind: x", '{"kind":"x"}', now="2026-10-09T05:00:00.000Z")
-    assert m == {
-        "schema_version": "1.0", "failed_at": "2026-10-09T05:00:00.000Z", "consumer": "inference-service",
-        "source_topic": "posture.features", "source_partition": 1, "source_offset": 42, "key": SESSION,
-        "reason": "모르는 kind: x", "payload": '{"kind":"x"}', "payload_truncated": False,
+    assert dead_letter("posture.features", 1, 42, "지원하지 않는 kind") == {
+        "source_topic": "posture.features", "source_partition": 1, "source_offset": 42,
+        "reason": "지원하지 않는 kind",
     }
-
-
-def test_dead_letter_truncates_huge_payload():
-    from app.realtime import DLQ_MAX_PAYLOAD_CHARS
-    m = dead_letter("t", 0, 0, None, "r", "x" * (DLQ_MAX_PAYLOAD_CHARS + 5))
-    assert len(m["payload"]) == DLQ_MAX_PAYLOAD_CHARS and m["payload_truncated"] is True
 
 
 class _Msg:
@@ -172,14 +181,29 @@ def test_consumer_routes_bad_messages_to_dlq_and_good_to_inference(rf):
     from app.realtime import DLQ_TOPIC, INFERENCE_TOPIC
     c = RealtimeFeaturesConsumer(rf)
     c._producer = _Producer()
-    c._handle(_Msg("not json"))
-    c._handle(_Msg(json.dumps({**FEATURES_MSG, "kind": "observation"})))
+    c._handle(_Msg(b"\xff", offset=7))
+    c._handle(_Msg(json.dumps({**FEATURES_MSG, "kind": FEATURES_MSG["body"]}), offset=8))
+    c._handle(_Msg(json.dumps({**FEATURES_MSG, "body": body(phase="unmeasurable", p=None)})))
     c._handle(_Msg(json.dumps(FEATURES_MSG)))
-    topics = [s[0] for s in c._producer.sent]
-    assert topics == [DLQ_TOPIC, DLQ_TOPIC, INFERENCE_TOPIC]
-    assert c.dead_lettered == 2 and c.processed == 1
-    assert c._producer.sent[0][2]["source_offset"] == 7 and c._producer.sent[0][1] == SESSION
-    assert c._producer.sent[2][2]["body"]["model_version"] == RF_MODEL_VERSION
+    failed_json, failed_kind, unmeasurable, scored = c._producer.sent
+    assert failed_json == (DLQ_TOPIC, None, dead_letter("posture.features", 0, 7, "JSON 파싱 실패"))
+    assert failed_kind == (DLQ_TOPIC, None, dead_letter("posture.features", 0, 8, "지원하지 않는 kind"))
+    assert c.dead_lettered == 2 and c.processed == 2
+    assert unmeasurable[0] == INFERENCE_TOPIC and unmeasurable[2]["body"]["valid"] is False
+    assert scored[0] == INFERENCE_TOPIC and scored[2]["body"]["model_version"] == RF_MODEL_VERSION
+
+
+@pytest.mark.parametrize("error", [ValueError("integer limit"), RecursionError("nesting limit")])
+def test_consumer_routes_parser_limits_to_metadata_only_dlq(monkeypatch, rf, error):
+    from app.realtime import DLQ_TOPIC
+
+    consumer = RealtimeFeaturesConsumer(rf)
+    consumer._producer = _Producer()
+    monkeypatch.setattr("app.realtime.json.loads", Mock(side_effect=error))
+    consumer._handle(_Msg(b"synthetic", partition=2, offset=8))
+    assert consumer._producer.sent == [(DLQ_TOPIC, None, {
+        "reason": "JSON 파싱 실패", "source_topic": "posture.features", "source_partition": 2, "source_offset": 8,
+    })]
 
 
 def test_consumer_does_not_start_without_a_model(monkeypatch):

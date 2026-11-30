@@ -81,22 +81,20 @@ class FeatureParityTests(unittest.TestCase):
     def test_geometry_and_frame_features_match_research(self):
         reference = baseline_geometry(BASELINE)
         oracle = research_frames.reference_from_points(BASELINE, quality_verified=True)
-        self.assertEqual(oracle.geometry, reference)
+        self.assertEqual(oracle.geometry[:4] + oracle.geometry[5:], reference)
         frames = (
             synthetic_frame(), synthetic_frame(dx=0.061235, dy=0.042115),
             modified_frame(7, x=0.683344, y=0.610005), modified_frame(6, y=0.429995),
-            modified_frame(3, visibility=0.649), modified_frame(3, visibility=0.64),
-            modified_frame(1, x=-0.000001), modified_frame(4, y=float("nan")),
-            modified_frame(1, y=None), modified_frame(0, x=0.56), modified_frame(7, x=0.40),
         )
         for index, points in enumerate(frames):
             with self.subTest(frame=index):
-                self.assertEqual(replay.geometry(points), geometry(points))
-                self.assertEqual(research_frames.frame_features(points, oracle), frame_features(points, reference))
+                expected = replay.geometry(points)
+                self.assertEqual(expected[:4] + expected[5:], geometry(points))
+                self.assertEqual(research_frames.frame_features(points, oracle)[0], frame_features(points, reference))
         points = frames[1]
         self.assertEqual(research_frames.service_precision(points), service_precision(points))
         self.assertEqual(replay.feature_deltas(service_precision(points), oracle.geometry),
-                         frame_features(points, reference)[0])
+                         frame_features(points, reference))
 
     def test_probability_transform(self):
         self.assertEqual([0, 0.7, 1], [transform_probability(p) for p in (0, 0.5, 1)])
@@ -121,7 +119,7 @@ class InferenceTests(unittest.TestCase):
 
     def test_synthetic_rf_probabilities_match_frame_predictor(self):
         frames = [synthetic_frame(dx=dx) for dx in (-0.07, 0, 0.065)]
-        features = [frame_features(points, self.reference)[0] for points in frames]
+        features = [frame_features(points, self.reference) for points in frames]
         expected = [self.oracle.predict(points)["score"] for points in frames]
         self.assertGreater(len(set(expected)), 1)
         self.assertEqual(expected, self.model.predict_probabilities(features, self.reference.shoulder_span))
@@ -142,13 +140,28 @@ class InferenceTests(unittest.TestCase):
             "model_version": "frame-rf-100x-v1", "invalid_reason": None,
         }, response.json())
 
+    def test_rf_scores_calculable_running_frames(self):
+        client = self.client()
+        for points in (
+            modified_frame(3, visibility=0.64),
+            modified_frame(0, visibility=0),
+            modified_frame(0, x=0.58),
+            modified_frame(0, x=0.01),
+            modified_frame(1, x=1.001),
+            modified_frame(7, x=0.35),
+        ):
+            with self.subTest(points=points):
+                response = client.post("/infer", json=synthetic_request(p=points))
+                self.assertEqual(200, response.status_code, response.text)
+                result = response.json()
+                self.assertTrue(result["valid"])
+                self.assertIsNone(result["invalid_reason"])
+                self.assertEqual("frame-rf-100x-v1", result["model_version"])
+
     def test_unusable_frames_and_inactive_phases(self):
         client = self.client()
         for changes, reason in (
-            ({"p": modified_frame(3, visibility=0.64)}, "unmeasurable"),
-            ({"p": modified_frame(3, visibility=0.649)}, "unmeasurable"),
-            ({"p": modified_frame(1, x=1.001)}, "unmeasurable"),
-            ({"p": modified_frame(0, x=0.58)}, "head_turn"),
+            ({"p": modified_frame(7, x=BASELINE[8][0])}, "unmeasurable"),
             ({"phase": "unmeasurable", "p": None}, "unmeasurable"),
             ({"phase": "unmeasurable", "p": None, "t_ms": 1010}, "unmeasurable"),
             ({"phase": "rest"}, None),
@@ -186,7 +199,7 @@ class InferenceTests(unittest.TestCase):
         points[0] = (0.58, points[0][1], 0.1)
         points[3] = (*points[3][:2], 0.1)
         body = synthetic_request(p=points)
-        current = geometry(points, strict_quality=False)
+        current = geometry(points)
         deltas = [current[i] - self.reference[i] for i in range(3)]
         rule_body = {key: value for key, value in body.items() if key not in {"baseline", "p", "t_ms"}}
         rule_body.update(

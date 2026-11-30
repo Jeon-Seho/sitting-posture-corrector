@@ -6,7 +6,7 @@
 
 ## 1. 요약
 
-- [계획 0100](plans/active/0100-kafka-frame-rf-integration.md) 통합 브랜치에서는 local의 목업 HTTP와 Kafka RF가 같은 단일 프레임·기준 자세 입력을 사용한다. 특징 계산은 Python이 담당한다. RF 필터·좌표 적재·DLQ 정책을 합의했으며 단일 추론 이미지와 함께 구현할 예정이다.
+- [계획 0100](plans/active/0100-kafka-frame-rf-integration.md) 통합 브랜치에서는 local의 목업 HTTP와 Kafka RF가 같은 단일 프레임·기준 자세 입력을 사용한다. 특징 계산은 Python이 담당한다. FE가 보낸 계산 가능한 프레임을 RF로 채점한다. 추론 워커의 DLQ에는 원본 위치와 오류 사유를 남긴다.
 
 - 서버는 local(기본값)·Kafka 경로를 모두 구현했다. local은 `/realtime` → API의 좌표 전달 → FastAPI `/infer` → `engine/SessionEngine` → MySQL이고,
   Kafka는 `KafkaPipeline` → 추론·판정·저장 서비스 → `KafkaResults`로 이어진다([계획 0031](plans/active/0031-realtime-kafka-transition.md)).
@@ -86,6 +86,7 @@
 | 2단계 API 결과 쓰기 중단·REST 정리 | DB/BE | Kafka 경로는 처리 서비스가 저장하고 API는 stored 확인 후 종료 전달·S4 조회. local 저장 경로는 유지하며 전환 완료와 구분 | `KafkaResults`, `SessionService.get`, `ClosedSessions` |
 | 4단계 API 안 판정 삭제, ADR 0020 대체 | 전원 | 후속 — local 경로·엔진 유지 | 0031 4단계 |
 | 좌표 적재 | DB/BE·DevOps | posture.keypoints 단일 토픽의 평탄화 본문 → 기존 J1 → keypoints.jsonl. 형식별 분기·파일·체크포인트 추가 없음 | [ADR 0053](decisions/0053-realtime-flat-input-and-server-filter-removal.md), [Kafka 명세](design/kafka-spec.md) |
+| 추론 DLQ | BE·DevOps | 실패 사유·원본 토픽·파티션·오프셋만 발행 | [Kafka 명세](design/kafka-spec.md#5-dlq-posturedlq) |
 
 ### 2.6 FE 요청·배포 (V3 브랜치 기준)
 

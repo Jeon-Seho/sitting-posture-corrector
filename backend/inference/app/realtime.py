@@ -9,7 +9,7 @@
 - 모델을 불러오지 못하면 소비를 시작하지 않는다(규칙으로 몰래 바꾸지 않음). 메시지는 Kafka에 남는다.
 - 관측 계약(posture-observation)에는 invalid_reason이 없어서 posture.inference에는 넣지 않는다.
 - (D-36) 처리할 수 없는 메시지는 posture.dlq로 넘기고 다음 메시지로 간다(파티션이 막히지 않게).
-  DLQ 메시지 형식은 api-server DeadLetterPublisher와 같다.
+  오류 사유와 원본 토픽·파티션·오프셋만 남긴다.
 """
 import json
 import logging
@@ -35,7 +35,6 @@ FEATURES_TOPIC = os.getenv("KAFKA_TOPIC_POSTURE_FEATURES", "posture.features")
 INFERENCE_TOPIC = os.getenv("KAFKA_TOPIC_POSTURE_INFERENCE", "posture.inference")
 CONSUMER_GROUP_ID = os.getenv("KAFKA_CONSUMER_GROUP_ID", "inference-service")
 DLQ_TOPIC = os.getenv("KAFKA_TOPIC_POSTURE_DLQ", "posture.dlq")
-DLQ_MAX_PAYLOAD_CHARS = 256 * 1024
 REALTIME_ENABLED = os.getenv("REALTIME_ENABLED", "true").lower() != "false"
 PASS_THROUGH_KINDS = ("session_started", "session_ended")
 
@@ -79,17 +78,16 @@ def process_features_message(msg: dict, inference: FrameInference,
     session_id = msg.get("session_id")
     kind = msg.get("kind")
     body = msg.get("body")
-    if msg.get("schema_version") != "1.0" or not session_id or not isinstance(body, dict):
+    if msg.get("schema_version") != "1.0" or not isinstance(session_id, str) or not session_id or not isinstance(body, dict):
         return None, "봉투 형식이 맞지 않음(schema_version/session_id/body)"
     if kind in PASS_THROUGH_KINDS:
         return msg, None  # 바꾸지 않고 그대로
     if kind != "features":
-        return None, f"모르는 kind: {kind}"
+        return None, "지원하지 않는 kind"
     try:
         observation = observation_from_keypoints(body, inference)
-    except ValidationError as exc:
-        fields = sorted({".".join(str(part) for part in error["loc"][:1]) for error in exc.errors()})
-        return None, f"좌표 구간 형식이 맞지 않음: {', '.join(fields) or 'body'}"
+    except ValidationError:
+        return None, "좌표 구간 형식이 맞지 않음"
     except InvalidBaseline:
         return None, "기준 9점이 유효하지 않음"
     except PredictionError:
@@ -105,21 +103,12 @@ def process_features_message(msg: dict, inference: FrameInference,
     }, None
 
 
-def dead_letter(source_topic: str, partition: int, offset: int, key: Optional[str],
-                reason: str, payload: Optional[str], now: Optional[str] = None) -> dict:
-    """(D-36) DLQ 메시지. api-server DeadLetterPublisher와 같은 필드."""
-    truncated = payload is not None and len(payload) > DLQ_MAX_PAYLOAD_CHARS
+def dead_letter(source_topic: str, partition: int, offset: int, reason: str) -> dict:
     return {
-        "schema_version": "1.0",
-        "failed_at": now or _now_utc(),
-        "consumer": CONSUMER_GROUP_ID,
         "source_topic": source_topic,
         "source_partition": partition,
         "source_offset": offset,
-        "key": key,
         "reason": reason,
-        "payload": payload[:DLQ_MAX_PAYLOAD_CHARS] if truncated else payload,
-        "payload_truncated": truncated,
     }
 
 
@@ -174,8 +163,6 @@ class RealtimeFeaturesConsumer:
                 group_id=CONSUMER_GROUP_ID,
                 auto_offset_reset="earliest",
                 enable_auto_commit=True,
-                key_deserializer=lambda k: k.decode("utf-8") if k is not None else None,
-                value_deserializer=lambda v: v.decode("utf-8"),
                 consumer_timeout_ms=1000,
             )
             self._producer = KafkaProducer(
@@ -201,11 +188,10 @@ class RealtimeFeaturesConsumer:
             consumer.close()
 
     def _handle(self, message) -> None:
-        raw = message.value
         try:
-            msg = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            self._dead_letter(message, f"JSON 파싱 실패: {exc}")
+            msg = json.loads(message.value)
+        except (ValueError, TypeError, RecursionError):
+            self._dead_letter(message, "JSON 파싱 실패")
             return
         out, reason = process_features_message(msg, self._inference)
         if out is None:
@@ -216,19 +202,17 @@ class RealtimeFeaturesConsumer:
             self.processed += 1
         except KafkaError as exc:
             self.skipped += 1
-            logger.warning("inference 발행 실패 (session_id=%s): %s", out.get("session_id"), exc)
+            logger.warning("inference 발행 실패: %s", type(exc).__name__)
 
     def _dead_letter(self, message, reason: str) -> None:
         self.skipped += 1
-        logger.warning("features 메시지를 DLQ로 (%s-%s@%s, key=%s): %s",
-                       message.topic, message.partition, message.offset, message.key, reason)
+        logger.warning("features 메시지를 DLQ로 (%s-%s@%s): %s",
+                       message.topic, message.partition, message.offset, reason)
         try:
-            self._producer.send(DLQ_TOPIC, key=message.key,
-                                value=dead_letter(message.topic, message.partition, message.offset,
-                                                  message.key, reason, message.value))
+            self._producer.send(DLQ_TOPIC,
+                                value=dead_letter(message.topic, message.partition, message.offset, reason))
             self.dead_lettered += 1
         except KafkaError as exc:
             logger.error("DLQ 발행 실패 (%s-%s@%s): %s", message.topic, message.partition, message.offset, exc)
-
 
 realtime_consumer = RealtimeFeaturesConsumer()

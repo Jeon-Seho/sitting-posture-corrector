@@ -29,8 +29,6 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
-import requests
-
 EXAMPLE = Path(__file__).resolve().parents[2] / "contracts/examples/inference/synthetic-inference-request.json"
 RF_INPUT = json.loads(EXAMPLE.read_text(encoding="utf-8"))
 BASELINE = RF_INPUT["baseline"]
@@ -88,6 +86,8 @@ def build_session(args, start: datetime):
 
 
 def main() -> int:
+    import requests
+
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--api", default="http://localhost:8080/api/realtime/features")
     ap.add_argument("--user-id", default="V1-REPLAY")

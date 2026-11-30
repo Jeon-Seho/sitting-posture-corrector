@@ -63,7 +63,7 @@ RF 통합 브랜치에서 `local`의 `POST /infer`와 Kafka `posture.features`�
 
 API는 같은 [평탄화 추론 요청](../contracts/inference-request.schema.json)을 local에서는 `POST /infer`로, Kafka에서는 `posture.features`로 보낸다. 요청에는 프레임 시각·좌표 9점과 DB에서 읽어 재사용하는 평균 기준 자세 9점이 들어간다. [정상 구간](../contracts/examples/inference/synthetic-inference-request.json), [측정 불가 구간](../contracts/examples/inference/synthetic-inference-request-unmeasurable.json)은 합성 예시다.
 
-RF는 9점 모두 유한하고 좌표가 0~1, visibility가 0.65 이상인 프레임을 사용한다. 기하가 유효하지 않거나 얼굴 길이가 없거나 고개 돌림 변화가 0.15를 초과하는 프레임도 제외한다. 사용 가능한 프레임마다 학습 때와 같은 6개 특징을 구하고, 세로 이동 보정기의 출력을 반영한 특징으로 분류기의 이탈 클래스 점수를 계산한다. 기준 자세의 기하가 유효하지 않으면 422를 반환한다.
+서비스 RF는 FE가 보낸 `running`에서 계약에 맞고 특징을 계산할 수 있는 프레임을 채점한다. 가시성 하한, 고개 돌림, 코·어깨의 화면 가장자리, 최소 어깨 간격은 FE가 관리한다. 추론은 기존 6개 특징과 세로 이동 보정기를 사용한다. 양어깨가 겹쳐 기준을 계산할 수 없으면 HTTP는 422, Kafka는 처리 실패로 응답한다.
 
 추론 서버는 시작 시 보정기와 분류기의 트리를 `CompiledForest`의 NumPy 배열로 변환해 모든 트리를 한꺼번에 계산한다. Compose의 `POSEGOOD_INFERENCE_WORKERS`로 Uvicorn 프로세스 수를 지정하며 기본은 2개다. 각 프로세스가 시작할 때 모델을 한 번씩 메모리에 올린다.
 
@@ -88,7 +88,7 @@ RF는 9점 모두 유한하고 좌표가 0~1, visibility가 0.65 이상인 프�
 
 `collapse_probability`는 0~1의 이탈 점수이며 점수 변환에 확률 보정의 근거는 없다. `deviation_type`은 처음 세 특징의 변화량을 기존 규칙으로 비교한 표시용 값이다. RF는 방향을 분류하지 않는다.
 
-`running`에서 쓸 수 있는 프레임이 하나도 없으면 `valid: false`, 점수 0, `deviation_type: "none"`, `invalid_reason: "unmeasurable"` 또는 `"head_turn"`을 반환한다. `rest`·`away`는 `valid: false`이고 사유는 `null`이다. 유효 관측의 사유도 `null`이다. RF를 선택한 상태에서 가중치를 불러오지 못하면 `/health`와 `/infer`는 503을 반환한다. 규칙 점수는 `POSEGOOD_INFERENCE_MODEL=rule`로 명시적으로 선택할 수 있다. [키포인트 요청·관측 응답 계약](../contracts/README.md#키포인트-입력과-관측-응답)
+`running`에서 쓸 수 있는 프레임이 하나도 없으면 `valid: false`, 점수 0, `deviation_type: "none"`, `invalid_reason: "unmeasurable"`을 반환한다. `rest`·`away`는 `valid: false`이고 사유는 `null`이다. 유효 관측의 사유도 `null`이다. RF를 선택한 상태에서 가중치를 불러오지 못하면 `/health`와 `/infer`는 503을 반환한다. 규칙 점수는 `POSEGOOD_INFERENCE_MODEL=rule`로 명시적으로 선택할 수 있다. [키포인트 요청·관측 응답 계약](../contracts/README.md#키포인트-입력과-관측-응답)
 
 ### 1-4. 판정 엔진 → 프런트: 관측과 알림
 
@@ -170,4 +170,4 @@ RF는 9점 모두 유한하고 좌표가 0~1, visibility가 0.65 이상인 프�
 
 ## 3. 서비스 연결의 남은 한계
 
-서비스의 기준 자세는 visibility를 저장하지 않아 기준 9점이 학습 때와 같은 품질 조건을 충족하는지 확인할 수 없다. RF 후보의 독립 시험과 0.5 운영 기준 검증도 남아 있다. 9점 검사에서 제외되는 구간이 늘면 열린 사건의 중단이 더 잦아질 수 있다. 이탈이 계속되면 3초 뒤 새 사건으로 확정돼 새 최초 알림이 나갈 수 있다. [ADR 0054](../docs/decisions/0054-frame-rf-service-inference.md)
+서비스의 기준 자세는 평균 좌표만 저장한다. 독립 시험과 0.5 운영 기준 검증이 남아 있다. 서비스의 품질 판단은 FE에서 수행하며, 연구 화면과 학습 도구는 각자의 품질 설정을 사용한다. [ADR 0054](../docs/decisions/0054-frame-rf-service-inference.md)

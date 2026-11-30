@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Phase = Literal["running", "rest", "away"]
 DeviationType = Literal["none", "forward_slouch", "left_lean", "right_lean", "unspecified"]
-InvalidReason = Literal["unmeasurable", "head_turn"]
+InvalidReason = Literal["unmeasurable"]
 
 
 class FeatureDeltas(BaseModel):

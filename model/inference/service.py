@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
-from .frame_features import baseline_geometry, frame_features, geometry, model_points_usable
+from .frame_features import baseline_geometry, frame_features, geometry
 from .frame_model import RF_MODEL_VERSION, FrameRandomForest
 from .schemas import (
     DeviationType, FeatureDeltaRequest, FeatureDeltas, InferenceObservation, InferenceRequest,
@@ -103,12 +103,12 @@ class FrameInference:
         if request.phase != "running":
             return result
 
-        reference = baseline_geometry(request.baseline, strict_quality=self.rf is not None)
+        reference = baseline_geometry(request.baseline)
         if reference is None:
             raise InvalidBaseline
         if self.rf is None:
             # The mock scores FE-approved frames without reintroducing the old quality/head-turn gate.
-            current = geometry(request.p, strict_quality=False)
+            current = geometry(request.p)
             if current is None:
                 result["invalid_reason"] = "unmeasurable"
                 return result
@@ -120,12 +120,9 @@ class FrameInference:
                 baseline_quality=reference.quality,
             ))
         else:
-            if not model_points_usable(request.p):
-                result["invalid_reason"] = "unmeasurable"
-                return result
-            features, reason = frame_features(request.p, reference)
+            features = frame_features(request.p, reference)
             if features is None:
-                result["invalid_reason"] = reason
+                result["invalid_reason"] = "unmeasurable"
                 return result
             probability, = self.rf.predict_probabilities([features], reference.shoulder_span)
             score = transform_probability(probability)

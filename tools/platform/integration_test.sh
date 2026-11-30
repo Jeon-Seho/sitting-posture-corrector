@@ -483,16 +483,37 @@ else
   fi
 
   # (D-36) DLQ — 깨진 메시지를 features에 직접 넣으면 추론이 posture.dlq로 넘기고 계속 처리해야 한다
-  DLQ_MARK="it-dlq-$TS-$RANDOM"
-  echo "$DLQ_MARK" | docker exec -i kafka /opt/kafka/bin/kafka-console-producer.sh $BS --topic posture.features >>"$OUT/run.log" 2>&1
+  DLQ_BEFORE_SEND="$($KT/kafka-get-offsets.sh $BS --topic posture.features)"
+  printf '%s\n' 'synthetic-invalid-json' | docker exec -i kafka /opt/kafka/bin/kafka-console-producer.sh $BS --topic posture.features >>"$OUT/run.log" 2>&1
+  DLQ_AFTER_SEND="$($KT/kafka-get-offsets.sh $BS --topic posture.features)"
+  DLQ_SOURCE="$(python3 - "$DLQ_BEFORE_SEND" "$DLQ_AFTER_SEND" <<'PYDLQ'
+import sys
+def offsets(snapshot):
+    return {int(part): int(end) for _, part, end in (line.split(":") for line in snapshot.splitlines())}
+before, after = map(offsets, sys.argv[1:])
+added = [(part, start, after.get(part)) for part, start in before.items() if after.get(part) != start]
+if len(added) == 1 and added[0][2] == added[0][1] + 1:
+    print(*added[0][:2])
+PYDLQ
+)"
   GOTDLQ=""
-  for _ in $(seq 1 10); do
-    GOTDLQ="$(timeout 30 $KT/kafka-console-consumer.sh $BS --topic posture.dlq --from-beginning --timeout-ms 5000 2>/dev/null | grep -F "$DLQ_MARK" | head -1)"
-    [ -n "$GOTDLQ" ] && break; sleep 2
-  done
-  echo "DLQ: ${GOTDLQ:-없음}" >>"$OUT/run.log"
-  if echo "$GOTDLQ" | grep -q '"source_topic": *"posture.features"'; then pass "DLQ: 깨진 메시지 → posture.dlq (D-36)"
-  else fail "DLQ" "posture.dlq에 $DLQ_MARK 없음 — docker logs inference-service 확인"; fi
+  if [ -n "$DLQ_SOURCE" ]; then
+    for _ in $(seq 1 10); do
+      GOTDLQ="$(timeout 30 $KT/kafka-console-consumer.sh $BS --topic posture.dlq --from-beginning --timeout-ms 5000 2>/dev/null | python3 -c '
+import json, sys
+partition, offset = map(int, sys.argv[1].split())
+expected = {"reason": "JSON 파싱 실패", "source_topic": "posture.features",
+            "source_partition": partition, "source_offset": offset}
+for line in sys.stdin:
+    if line.startswith("{") and json.loads(line) == expected:
+        print("ok")
+        break
+' "$DLQ_SOURCE")"
+      [ "$GOTDLQ" = ok ] && break; sleep 2
+    done
+  fi
+  if [ "$GOTDLQ" = ok ]; then pass "DLQ: 깨진 메시지의 오류 사유와 원본 위치 확인 (D-36)"
+  else fail "DLQ" "대응하는 네 필드 메시지 없음 — docker logs inference-service 확인"; fi
 fi
 
 # ---------------------------------------------------------------------
