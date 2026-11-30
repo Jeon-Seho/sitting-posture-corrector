@@ -30,7 +30,7 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : '요청을 �
  * 이메일과 「코드 받기」 → 메일의 6자리 코드와 남은 시간 → (찾기만) 확인된 줄로 접고 새 비밀번호.
  */
 export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, onVerified, onPasswordChanged, api = accountMailApi }: {
-  purpose?: MailPurpose; initialEmail?: string; onBack: () => void; onVerified?: () => void; onPasswordChanged?: () => void; api?: MailApi
+  purpose?: MailPurpose; initialEmail?: string; onBack: () => void; onVerified?: () => void | Promise<void>; onPasswordChanged?: () => void; api?: MailApi
 }) {
   const id = useId()
   const [email, setEmail] = useState(initialEmail)
@@ -116,8 +116,13 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, o
       if (purpose === 'reset') {
         setProof(next); setStage('password')
       } else {
-        remember(undefined); setStage('done')
-        setMessage('이메일 인증이 완료됐어요. 회원가입을 계속해 주세요.')
+        remember(undefined)
+        if (onVerified) {
+          await onVerified()
+        } else {
+          setStage('done')
+          setMessage('이메일 인증이 완료됐어요.')
+        }
       }
     } catch (e) {
       if (signal.aborted) return
@@ -163,7 +168,7 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, o
   }
 
   function submit() {
-    if (stage === 'done') { if (purpose === 'verify' && onVerified) onVerified(); else onBack(); return }
+    if (stage === 'done') { onBack(); return }
     if (stage === 'password') void save()
     else if (sent) void check()
     else void send()
@@ -177,7 +182,7 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, o
   return <LoginPage title={purpose === 'verify' ? '회원가입 · 이메일 인증' : onPasswordChanged ? '비밀번호 변경' : '비밀번호 찾기'}
     lead={stage === 'password' ? '기존 비밀번호와 다른 새 비밀번호를 두 번 입력해 주세요.'
       : purpose === 'reset' ? '가입한 이메일로 받은 6자리 코드로 본인을 확인해요.' : '메일로 받은 6자리 코드로 이메일을 확인해요.'}
-    submitLabel={stage === 'done' ? purpose === 'verify' && onVerified ? '회원가입 계속하기' : '로그인으로 돌아가기'
+    submitLabel={stage === 'done' ? purpose === 'verify' ? '돌아가기' : '로그인으로 돌아가기'
       : busy === 'check' || busy === 'save' ? '처리 중…'
         : stage === 'password' ? '새 비밀번호 저장' : purpose === 'reset' ? '코드 확인' : '인증 코드 확인'}
     submitDisabled={!!busy || (stage === 'code' && (!sent || codeDead))} onSubmit={submit}

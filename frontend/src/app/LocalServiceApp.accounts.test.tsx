@@ -11,6 +11,7 @@ import { setServerAuth } from '../features/platform/serverAuth'
 import { SettingsPage } from '../pages/SettingsPage'
 import { DEFAULT_RULES } from '../data/posture'
 import { accountMailApi } from '../features/auth/mailApi'
+import { forgetSentMail } from '../features/auth/MailAccessPage'
 import { AppErrorBoundary } from '../pages/ErrorPage'
 
 vi.mock('../hooks/useWriterLock', () => ({ useWriterLock: () => ({ state: 'ready', retry: vi.fn() }) }))
@@ -249,6 +250,7 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     click('회원가입')
     click('전체 동의')
     await submit()
+    expect(input('age').props.value).toBe('')
     type('email', VIEW.email)
     type('password', 'short-pw')
     type('name', '합성 서버')
@@ -264,6 +266,34 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     expect(body.profile).toEqual({ name: '합성 서버', age: 31, occupation: '합성 직업' })
     expect(body.consents.map((c: { type: string }) => c.type)).toContain('OPTIONAL_PROFILE')
     expect(renderer!.root.findByType(SetupPage).props.registerAgain).toBe(true)
+    expect(text(renderer!.root)).toContain('3/3 자세 등록')
+  })
+
+  it('submits the completed signup as soon as the email code is confirmed', async () => {
+    forgetSentMail()
+    vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn(), setInterval: vi.fn(), clearInterval: vi.fn() })
+    vi.spyOn(accountMailApi, 'enabledFor').mockReturnValue(true)
+    vi.spyOn(accountMailApi, 'request').mockResolvedValue(undefined)
+    const confirmation = vi.spyOn(accountMailApi, 'confirmCode').mockResolvedValue(undefined)
+    data.set(KEYS.profile, JSON.stringify({ name: '기존 프로필', age: 31 }))
+    await mount()
+    click('회원가입')
+    click('전체 동의')
+    await submit()
+    expect(input('age').props.value).toBe('')
+    type('email', VIEW.email)
+    type('password', 'synthetic-password-12')
+    type('name', '합성 서버')
+    type('age', 24)
+    type('occupation', '합성 직업')
+    await submit()
+    expect(accounts.register).not.toHaveBeenCalled()
+    await click('코드 받기')
+    type('mail-code', 'n6p-8ay')
+    await submit()
+    expect(confirmation).toHaveBeenCalledWith('verify', { email: VIEW.email, code: 'N6P8AY' }, expect.any(AbortSignal))
+    expect(accounts.register).toHaveBeenCalledOnce()
+    expect(accounts.register.mock.calls[0][0].profile.age).toBe(24)
     expect(text(renderer!.root)).toContain('3/3 자세 등록')
   })
 

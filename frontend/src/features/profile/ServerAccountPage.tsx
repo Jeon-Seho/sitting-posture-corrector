@@ -5,6 +5,8 @@ import { LoginMethodsSection } from './LoginMethodsSection'
 import { ConfirmDialog } from '../dialog/ConfirmDialog'
 import { validProfileInput } from '../storage/validation'
 import { sameSnapshot } from '../storage/serverSnapshots'
+import { Card } from '../../components/ui'
+import { ArrowLeft } from '../../components/icons'
 import type { Profile } from '../storage/types'
 import type { Rules } from '../../lib/engine'
 
@@ -14,10 +16,11 @@ const request = (path: string, method: 'GET' | 'PUT' | 'DELETE' = 'GET', body?: 
 const editable = (w: Workspace) => ({ profile: w.profile, rules: w.rules, preferences: w.preferences })
 
 /** Mutations always go to the JWT account; a local copy is never presented as a server change. */
-export function ServerAccountPage({ blocked, onProfile, onSignedOut, onBusy, social, showDiscord, onPasswordChange }: {
+export function ServerAccountPage({ blocked, onProfile, onSignedOut, onBusy, social, showDiscord, onPasswordChange, onSettings }: {
   social?: SocialClient
   showDiscord?: boolean
   onPasswordChange?: () => void
+  onSettings?: () => void
   blocked: boolean; onProfile: (profile: Profile) => void; onSignedOut: (message: string) => void; onBusy: (busy: boolean) => void
 }) {
   const [base, setBase] = useState<Workspace | null>(null)
@@ -59,24 +62,39 @@ export function ServerAccountPage({ blocked, onProfile, onSignedOut, onBusy, soc
     const saved = await request('/workspace', 'PUT', { ...editable(latest), profile: toApiProfile(next) }) as Workspace
     setBase(saved); onProfile(fromApiProfile(saved.profile)); setMessage('서버에 저장했어요.')
   }
-  return <div className="profile-page">
-    <h1 className="page-title">프로필 설정</h1>
-    {blocked && <p role="status">측정을 끝낸 뒤 계정을 변경해 주세요.</p>}
-    {message && <p role="status">{message}</p>}
-    <form className="profile-form" onSubmit={e => { e.preventDefault(); void run(save) }}>
-      <label className="field">이름<input className="input" name="serverName" value={name} onChange={e => setName(e.target.value)} required maxLength={30} /></label>
-      {base?.consents.optional_profile && <>
-        <label className="field">나이 (선택)<input className="input" type="number" min={14} max={120} value={age} onChange={e => setAge(e.target.value)} /></label>
-        <label className="field">직업 (선택)<input className="input" maxLength={80} value={occupation} onChange={e => setOccupation(e.target.value)} /></label>
-      </>}
-      <button className="btn" disabled={disabled}>프로필 서버 저장</button>
-    </form>
-    {social && (showDiscord || onPasswordChange) && <LoginMethodsSection social={social} showDiscord={showDiscord}
-      onPasswordChange={onPasswordChange} disabled={blocked || busy} />}
-    <h2>회원 탈퇴</h2>
-    <p>탈퇴는 되돌릴 수 없으며 서버 정책에 따라 30일 뒤 계정과 기록이 삭제됩니다.</p>
-    {/* No password: Discord accounts have none, and the dialog is what stops a slip (FE proposal 요구 1, 11/16). */}
-    <button className="btn btn-danger" disabled={disabled} onClick={() => setConfirming(true)}>서버 계정 탈퇴</button>
+  const showLoginMethods = !!social && !!(showDiscord || onPasswordChange)
+
+  return <div className="profile-page account-settings">
+    <div className="page-head">
+      <h1 className="page-title">프로필 설정</h1>
+      {onSettings && <button type="button" className="btn btn-quiet" onClick={onSettings}>
+        <ArrowLeft size={16} />설정으로
+      </button>}
+    </div>
+    {blocked && <p className="profile-text" role="status">측정을 끝낸 뒤 계정을 변경해 주세요.</p>}
+    <div className={`account-settings-grid${showLoginMethods ? ' has-security' : ''}`}>
+      <Card title="기본 정보">
+        <form className="profile-form" onSubmit={e => { e.preventDefault(); void run(save) }}>
+          <label className="field">이름<input className="input" name="serverName" value={name} onChange={e => setName(e.target.value)} required maxLength={30} /></label>
+          {base?.consents.optional_profile && <div className="account-profile-fields">
+            <label className="field">나이 (선택)<input className="input" type="number" min={14} max={120} value={age} onChange={e => setAge(e.target.value)} /></label>
+            <label className="field">직업 (선택)<input className="input" maxLength={80} value={occupation} onChange={e => setOccupation(e.target.value)} /></label>
+          </div>}
+          <div className="account-profile-actions">
+            {message && <p className="fine" role="status">{message}</p>}
+            <button className="btn btn-primary" disabled={disabled}>변경 저장</button>
+          </div>
+        </form>
+      </Card>
+      {showLoginMethods && <LoginMethodsSection social={social} showDiscord={showDiscord}
+        onPasswordChange={onPasswordChange} disabled={blocked || busy} />}
+    </div>
+    <Card title="회원 탈퇴" className="account-withdrawal">
+      <div className="account-withdrawal-body">
+        <p className="profile-text">탈퇴하면 30일 뒤 계정과 기록이 삭제됩니다. 탈퇴를 되돌릴 수 없어요.</p>
+        <button type="button" className="btn btn-danger" disabled={disabled} onClick={() => setConfirming(true)}>서버 계정 탈퇴</button>
+      </div>
+    </Card>
     {confirming && <ConfirmDialog
       title="정말 삭제하시겠습니까?"
       confirmLabel="탈퇴"

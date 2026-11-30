@@ -92,6 +92,7 @@ export function LocalServiceApp({
   const [socialLanding] = useState(() => socialRoute(window.location?.hash ?? ''))
   const socialNotice = useRef(socialLanding?.kind === 'result' ? socialResultMessage(socialLanding.status) : null)
   const [verifiedEmail, setVerifiedEmail] = useState('')
+  const pendingSignup = useRef<{ profile: Profile; account: LocalAccount } | null>(null)
   const [socialSignup, setSocialSignup] = useState<SocialSignupDraft | null>(null)
   useEffect(() => {
     // 메일 링크는 쓰지 않는다(계획 0101, 11/30). 옛 메일의 링크로 들어와도 화면은 열지 않고, 토큰만 주소에서 지운다.
@@ -397,12 +398,28 @@ export function LocalServiceApp({
     }
     if (accounts) {
       if (accountMailApi.enabledFor('verify') && verifiedEmail !== email.trim().toLowerCase()) {
-        setMailPurpose('verify'); setMailReturn('account'); openAuth('mail'); return
+        startSignupVerification(next, nextAccount)
+        return
       }
       void registerWithServer(accounts, next, nextAccount)
       return
     }
     keepSignup(next, nextAccount)
+  }
+
+  function startSignupVerification(profile: Profile, account: LocalAccount) {
+    pendingSignup.current = { profile, account }
+    setMailPurpose('verify')
+    setMailReturn('account')
+    openAuth('mail')
+  }
+
+  async function finishSignupVerification() {
+    setVerifiedEmail(email.trim().toLowerCase())
+    const pending = pendingSignup.current
+    pendingSignup.current = null
+    if (pending && accounts) await registerWithServer(accounts, pending.profile, pending.account)
+    else openAuth('account')
   }
 
   /** (D-66) A2 creates the account and signs in; this device keeps the profile and consent choices as before. */
@@ -415,14 +432,17 @@ export function LocalServiceApp({
         email: nextAccount.email,
         password,
         profile: next,
-        consents: consentPayload(consents),
+        consents: consentPayload(nextAccount.consents.agreed),
       })
       keepSignup(fromApiProfile(view.profile), { ...nextAccount, email: view.email })
     } catch (error) {
       console.error('[app/LocalServiceApp.tsx:registerWithServer] Operation failed', error)
-      setError(accountErrorMessage(error, 'register'))
       if (error instanceof Error && 'code' in error && error.code === 'EMAIL_VERIFICATION_REQUIRED') {
-        setVerifiedEmail(''); setMailPurpose('verify'); setMailReturn('account'); openAuth('mail')
+        setVerifiedEmail('')
+        startSignupVerification(next, nextAccount)
+      } else {
+        setAuthView('account')
+        setError(accountErrorMessage(error, 'register'))
       }
     } finally {
       setBusy(false)
@@ -455,6 +475,7 @@ export function LocalServiceApp({
       writeLocal(KEYS.account, nextAccount)
     } catch (caughtError) {
       console.error('[app/LocalServiceApp.tsx:keepSignup] Operation failed', caughtError)
+      setAuthView('account')
       setError('브라우저에 저장하지 못했습니다. 저장 공간과 권한을 확인해 주세요.')
       return
     }
@@ -611,8 +632,10 @@ export function LocalServiceApp({
   )
 
   if (!authed && authView === 'mail') {
-    return <MailAccessPage key={mailPurpose} purpose={mailPurpose} initialEmail={email} onBack={() => openAuth(mailReturn)}
-      onVerified={mailPurpose === 'verify' && mailReturn === 'account' ? () => { setVerifiedEmail(email.trim().toLowerCase()); openAuth('account') } : undefined} />
+    return <MailAccessPage key={mailPurpose} purpose={mailPurpose} initialEmail={email} onBack={() => {
+      pendingSignup.current = null
+      openAuth(mailReturn)
+    }} onVerified={mailPurpose === 'verify' && mailReturn === 'account' ? finishSignupVerification : undefined} />
   }
 
   if (authed && accounts && authView === 'password-change') {
@@ -675,7 +698,10 @@ export function LocalServiceApp({
           <>
             {storageNotice}
             {errorLine}
-            {!socialSignup && <button type="button" className="btn btn-quiet" onClick={() => { setMailPurpose('verify'); setMailReturn('account'); openAuth('mail') }}>{verifiedEmail === email.trim().toLowerCase() ? '이메일 인증 완료 · 다시 인증' : '이메일 인증하기'}</button>}
+            {!socialSignup && <button type="button" className="btn btn-quiet" onClick={() => {
+              pendingSignup.current = null
+              setMailPurpose('verify'); setMailReturn('account'); openAuth('mail')
+            }}>{verifiedEmail === email.trim().toLowerCase() ? '이메일 인증 완료 · 다시 인증' : '이메일 인증하기'}</button>}
             <button type="button" className="btn btn-quiet" onClick={() => openAuth('consent')}>
               이전
             </button>
@@ -737,6 +763,7 @@ export function LocalServiceApp({
               setConsents({})
               setSocialSignup(null)
               setVerifiedEmail('')
+              form.setAge(Number.NaN)
               openAuth('consent')
             }}>
               회원가입
@@ -789,6 +816,7 @@ export function LocalServiceApp({
       storageNotice={storageNotice}
       profilePage={developer ? <p>개발자 계정은 서버·DB 계정이 아닙니다. 일반 계정으로 로그인하면 서버 측정을 사용할 수 있어요.</p> : accounts ?
         <ServerAccountPage blocked={measuring} onProfile={workspace.setProfile}
+          onSettings={() => go('settings')}
           social={accounts.social}
           showDiscord={discordLoginEnabled()}
           onPasswordChange={accountMailApi.enabledFor('reset') && email ? () => openAuth('password-change') : undefined}

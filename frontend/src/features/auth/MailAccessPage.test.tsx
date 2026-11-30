@@ -200,8 +200,6 @@ describe('account email screens (codes only, one screen)', () => {
     type('mail-code', 'n6p-8ay')
     await submit()
     expect(api.confirmCode).toHaveBeenCalledWith('verify', { email: 'synthetic@example.test', code: 'N6P8AY' }, expect.any(AbortSignal))
-    expect(onVerified).not.toHaveBeenCalled()
-    await submit()
     expect(onVerified).toHaveBeenCalledOnce()
   })
 

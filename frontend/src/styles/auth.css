@@ -184,11 +184,6 @@
   outline-offset: 2px;
 }
 
-.social-links {
-  display: grid;
-  gap: 8px;
-}
-
 .password-field {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

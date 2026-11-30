@@ -22,7 +22,7 @@ export function useProfileForm({
 }: Options) {
   const { profile, requireWriter, reloadStorage, setProfile } = workspace
   const [name, setName] = useState(profile?.name ?? '')
-  const [age, setAge] = useState(profile?.age ?? 23)
+  const [age, setAge] = useState(profile?.age ?? Number.NaN)
   const [occupation, setOccupation] = useState(profile?.occupation ?? '')
   const [consent, setConsent] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -30,7 +30,7 @@ export function useProfileForm({
 
   function resetFields(source: Profile | null = profile) {
     setName(source?.name ?? '')
-    setAge(source?.age ?? 23)
+    setAge(source?.age ?? Number.NaN)
     setOccupation(source?.occupation ?? '')
   }
 
@@ -79,7 +79,7 @@ export function useProfileForm({
       onWithdrawn()
       setName('')
       setOccupation('')
-      setAge(23)
+      setAge(Number.NaN)
       setDeleting(false)
       setConsent(false)
       setConfirmDelete(false)
