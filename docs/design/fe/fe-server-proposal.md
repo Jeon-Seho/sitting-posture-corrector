@@ -18,8 +18,8 @@
 | 3 | API 경로에서 버전(`/v2`) 빼기 | DevOps·BE·FE | 운영 서버는 11/18 버전 없는 판으로 바뀜(gateway에 옛 `/api/v2` 임시 별칭, 운영 앱 그대로 동작). 남은 것: 브랜치 develop 병합 → Vercel 배포 → 별칭·Discord 옛 주소 삭제 | 11/19 통신 시험 뒤 병합 순서 합의(FE 할 일 7) |
 | 4 | 실시간 `ack` 메시지 빼기 (BE-19) | 팀장·DevOps·FE | 팀장 계약 변경 작업에 들어감(11/18 검토 요청). 앱은 `ack`를 읽지 않게 함(11/19) | 팀장 서버 작업 |
 | 5 | `features` 메시지에서 묶음 단계(`items[]`·`frames[]`) 빼기 (BE-20) | FE·BE·DevOps | 팀장 계약안(11/18)으로 진행. 앱은 평탄화 형식 구현(`feat/fe-realtime-flat-features`), 서버 신구형 받기 대기 | 서버가 신형을 받은 뒤 앱 배포 |
-| 6 | 판정기가 세션 정책을 놓치면 사용자 설정으로 판정하기 (BE-24) | DevOps·BE | develop의 kafka 코드(#134)는 서버 기본 정책으로 판정한다(로그만 남김) | kafka 모드를 운영에 켜기 전 |
-| 7 | 운영 서버 자정 넘김 켜기 | DevOps | 운영 설정 꺼짐. 앱 처리는 운영에 있다 | 켜도 됨(BE 실제 MySQL 시험 뒤) |
+| 6 | 판정기가 세션 정책을 놓치면 사용자 설정으로 판정하기 (BE-24) | DevOps·BE | **끝(D-105, PR #150, 11/30 병합).** 세션 정책을 서비스 DB에서 읽고, 못 읽으면 기본 정책 + warn·`policyFallbacks`. 재시작 뒤 Redis 상태가 없는 실제 경로는 시험 전 | — |
+| 7 | 운영 서버 자정 넘김 켜기 | DevOps | **끝(11/26 운영 켜짐, PR #150 본문).** local 11/28·kafka 11/29 실제 자정 확인(홍규), kafka는 #150 11/30 병합 | — |
 | 8 | 짧은 끊김 봐주기(`hold_ms`) 규칙 정하기 | BE·ML·FE | 정하지 않음 | 정할 것 |
 | 9 | 쉬기 자동 종료 (BE-13) | BE | 아직 없다 | 정할 것 |
 | 10 | 측정 시간 1분 미만인 세션 거르기 (BE-22) | BE·FE | 구현 전 | 정할 것 |
@@ -118,7 +118,7 @@
 
 ### 요구 6. 판정기가 세션 정책을 놓치면 사용자 설정으로 판정하기 (BE-24) (옛 15)
 
-- **한줄요약:** kafka 모드 판정기가 그 세션의 정책(`session_started`)을 받지 못한 채 관측을 받으면, 서버 기본값이 아니라 그 사용자가 정한 판정 기준으로 판정한다.
+- **한줄요약:** kafka 모드 판정기가 그 세션의 정책(`session_started`)을 받지 못한 채 관측을 받으면, 서버 기본값이 아니라 그 사용자가 정한 판정 기준으로 판정한다. **11/30 반영(D-105, PR #150):** `monitor_session.threshold_policy_id`로 그 세션 정책을 한 번 읽는다(2초 제한).
 - **발단:** D-57 통신 시험 준비(11/16)로 kafka 판정기 코드를 확인했다. 시험 F2(설정에서 확정 5초·재알림 30초로 바꾸고 측정)가 바로 이 경우에 걸린다. [FE 예외 처리 방안](fe-exception-handling-plan.md) 6장 2번으로 적어 두었던 것을 요구로 올린다.
 - **원인:** 처리 서비스의 `JudgeRegistry`(11/16 `feat/ws-kafka-pipeline` `1067dab`에서 확인, 11/18 develop #134에서도 같음):
   - 관측(`observation`)이 `session_started`보다 먼저 오면 「session_started 없이 관측을 받음 — 기본 정책으로 판정」(info 로그만)으로 **서버 기본 정책**(확정 3초·재알림 60초·기준 0.7)의 판정기를 만든다.
@@ -133,7 +133,7 @@
 
 ### 요구 7. 운영 서버 자정 넘김 켜기
 
-- **한줄요약:** 운영 서버에서 `POSEGOOD_MIDNIGHT_ROLLOVER=true`로 켠다.
+- **한줄요약:** 운영 서버에서 `POSEGOOD_MIDNIGHT_ROLLOVER=true`로 켠다. **11/26 켜짐**(PR #150 본문: 실제 MySQL `INSERT … SELECT` 확인, 11/28 local·11/29 kafka 실제 자정에 `session_rollover` 1번·측정 끊김 없음).
 - **발단:** BE가 자정 넘김(`session_rollover`, ADR 0029 B안)을 구현했다(PR #77). 앱 처리도 운영 화면에 있다(PR #88). 설정 기본값만 꺼져 있다.
 - **원인:** J2는 00:10에 그때 끝난 어제 세션만 센다. 꺼져 있으면 자정을 넘긴 측정이 어제 통계에도, 앱의 오늘 화면에도 제대로 안 보인다([ADR 0029](../../decisions/0029-midnight-cut-and-server-time.md) 11/02 FE 확인).
 - **요구사항/변경사항:** 운영 설정만 바꾼다([application.properties](../../../backend/api/src/main/resources/application.properties)). 켜기 전에 BE가 실제 MySQL에서 자정 넘김(`INSERT … SELECT`)을 시험한다.
@@ -450,7 +450,7 @@ Spark J1·J2·J3(cron) ─ MySQL·HDFS
 2. 앱이 프레임마다 `features`를 보낸다. io-api가 좌표에서 기준 자세 대비 특징 변화량을 계산 → 추론 → 판정 엔진(3초 확정·회복·60초 재알림, 시간은 앱이 찍은 구간 시각으로) → MySQL.
 3. 구간마다 `observation`·(`decision`·`alert`)·`ack`·`progress`를 같은 연결로 보낸다.
 4. `end` → `decision(session_ended)` → `closed(ended)`. 연결이 끊기면 마지막으로 받은 구간 끝에서 서버가 끝내 저장한다. 재연결은 없다([ADR 0024](../../decisions/0024-session-ends-on-lost-connection.md)).
-5. 판정 불가·자리 비움이 30분 이어지면 서버가 끝낸다(`unmeasurable_timeout`). 자정 넘김(`session_rollover`)은 구현돼 있지만 운영 설정은 꺼져 있다(요구 7).
+5. 판정 불가·자리 비움이 30분 이어지면 서버가 끝낸다(`unmeasurable_timeout`). 자정 넘김(`session_rollover`)은 11/26부터 운영에서 켜져 있다(요구 7, PR #150 본문).
 
 **kafka 경로 (D-57, 브랜치)**: 앱 쪽 계약은 같다. 판정·저장이 처리 서비스로 옮겨 가고, `closed`는 DB 저장이 끝난 뒤 온다(D-67). 다른 점과 남은 일은 [FE 예외 처리 방안](fe-exception-handling-plan.md)과 요구 4·4·5.
 
@@ -461,7 +461,7 @@ Spark J1·J2·J3(cron) ─ MySQL·HDFS
 | `POSEGOOD_CORS_ALLOWED_ORIGINS`, `POSEGOOD_REALTIME_ALLOWED_ORIGINS` | `https://app.posegood.site`(끝 `/` 없이) |
 | `POSEGOOD_COOKIE_SECURE` | `true` |
 | `POSEGOOD_JWT_SECRET` | 32바이트 이상 비밀값 파일(없으면 재시작마다 모두 로그아웃) |
-| `POSEGOOD_MIDNIGHT_ROLLOVER` | 기본 `false`(요구 7) |
+| `POSEGOOD_MIDNIGHT_ROLLOVER` | 코드 기본 `false`, 운영 `true`(11/26, 요구 7) |
 | `POSEGOOD_UNMEASURABLE_TIMEOUT` | 기본 30분 |
 
 서버 상세는 [BE API 명세](../api-spec.md)·[백엔드 상태](../../backend-status.md)·저장소 `infra/README.md`.

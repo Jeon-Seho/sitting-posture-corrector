@@ -200,10 +200,11 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, o
       {sent && <div className="field mail-open">
         <span className="mail-code-head">
           <label htmlFor={`${id}-code`}>메일의 6자리 코드</label>
-          <span className="mail-timer" role="timer">{clockText(codeLeft)}</span>
+          {/* 찾기 코드는 5분이라 남은 시간을 보인다. 가입 코드(15분)는 충분히 길어 보이지 않고, 지나면 막기만 한다. */}
+          {purpose === 'reset' && <span className="mail-timer" role="timer">{clockText(codeLeft)}</span>}
         </span>
         <ValidatedInput id={`${id}-code`} className={purpose === 'reset' ? 'input input-code' : 'input'} name="mail-code" validationLabel="6자리 코드" required
-          maxLength={purpose === 'reset' ? 8 : 6} inputMode={purpose === 'reset' ? 'text' : 'numeric'} autoCapitalize="characters"
+          maxLength={purpose === 'reset' ? 12 : 6} inputMode={purpose === 'reset' ? 'text' : 'numeric'} autoCapitalize="characters"
           autoComplete="one-time-code" spellCheck={false} placeholder={purpose === 'reset' ? '예: K7M-4QX' : '예: 123456'}
           value={code} disabled={!!busy || codeDead} onChange={e => { setCode(e.target.value); setError('') }} />
         {codeDead && <p className="fine" role="status">{deadText}</p>}

@@ -49,7 +49,8 @@ describe('account email screens (codes only, one screen)', () => {
     expect(status()).toContain('스팸함')
     expect(timer()).toBe('5:00')
     expect(sendButton().children.join('')).toBe('재전송 60초')
-    type('mail-code', 'k7m-4qx')
+    expect(input('mail-code').props.maxLength).toBeGreaterThanOrEqual('K7M - 4QX'.length)
+    type('mail-code', 'k7m - 4qx')
     await submit()
     expect(api.validate).toHaveBeenCalledWith({ email: 'a@example.com', code: 'K7M4QX' }, expect.any(AbortSignal))
     // 확인된 이메일·코드 줄은 한 줄로 접히고, 같은 화면(같은 제목)에 새 비밀번호 칸이 열린다.
@@ -192,7 +193,7 @@ describe('account email screens (codes only, one screen)', () => {
     expect(input('email').props.readOnly).toBe(true)
     await send()
     expect(api.request).toHaveBeenCalledWith('verify', 'synthetic@example.test', expect.any(AbortSignal))
-    expect(timer()).toBe('15:00')
+    expect(renderer.root.findAllByProps({ role: 'timer' })).toHaveLength(0)
     type('mail-code', '12345a')
     await submit()
     expect(api.verify).not.toHaveBeenCalled()
