@@ -25,7 +25,7 @@
 
 features 본문은 [HTTP와 공통인 평탄화 추론 요청](../inference-request.schema.json)이다.
 J1은 추론에 쓰인 `posture.features` 원문을 `features.jsonl`에 보관한다. 여기에 현재 프레임과 기준 자세 좌표가 함께 들어 있다.
-별도 좌표 발행·적재 경로의 전환 범위는 [계획 0100](../../docs/plans/active/0100-kafka-frame-rf-integration.md)을 따른다.
+별도 좌표 발행·적재 경로의 전환 범위는 [계획 0103](../../docs/plans/active/0103-kafka-frame-rf-integration.md)을 따른다.
 
 공통 봉투: `schema_version`, `message_id`(UUID), `session_id`(UUID), `user_id`, `produced_at`(UTC), `kind`, `body`.
 

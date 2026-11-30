@@ -1,11 +1,11 @@
-# 0100 Kafka 실시간 측정에 프레임 RF 연결
+# 0103 Kafka 실시간 측정에 프레임 RF 연결
 
 - 상태: in_progress (정책 반영·추론 서버 단일화·합성 종단 간 검증 완료, 신형 FE 공동 확인 대기)
 - 담당: BE 연동·검증, ML 추론 정책, 빅데이터·DevOps 적재·배포 협의
 - 시작일: 2026-11-23
 - 브랜치: `feature/repo-frame-rf-integration`, 평탄화 브랜치 `feature/repo-realtime-message-simplification`의 `6ee13f2b`에서 분기
 - 관련: [RF PR #140](https://github.com/Jeon-Seho/sitting-posture-corrector/pull/140), [실시간 평탄화 계획 0099](0099-realtime-message-simplification.md), [Kafka 전환 계획 0031의 D-34](0031-realtime-kafka-transition.md#작업-단계), [이름·버전 ADR 0049](../../decisions/0049-no-version-in-names.md)
-  [RF 설계 기록 0101](0101-frame-rf-service-inference.md) · [RF 결정 ADR 0054](../../decisions/0054-frame-rf-service-inference.md)
+  [RF 설계 기록 0104](0104-frame-rf-service-inference.md) · [RF 결정 ADR 0054](../../decisions/0054-frame-rf-service-inference.md)
 
 ## 문제와 완료 기준
 

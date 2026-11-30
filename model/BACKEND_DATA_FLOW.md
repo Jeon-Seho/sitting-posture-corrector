@@ -2,7 +2,7 @@
 
 이 문서는 프런트의 키포인트가 추론·판정을 거쳐 화면으로 돌아오는 흐름을 정리한다. 아래 숫자와 UUID는 **합성 예시**다.
 
-RF 통합 브랜치에서 `local`의 `POST /infer`와 Kafka `posture.features`는 현재 프레임 한 장과 기준 자세 좌표를 공통으로 받는다. 기본 모델은 `local`의 규칙 점수와 Kafka의 [100배 증강 프레임 RF](pretrained/frame-rf-100x/README.md)다. [통합 계획 0100](../docs/plans/active/0100-kafka-frame-rf-integration.md) · [RF 설계 기록 0101](../docs/plans/active/0101-frame-rf-service-inference.md)
+RF 통합 브랜치에서 `local`의 `POST /infer`와 Kafka `posture.features`는 현재 프레임 한 장과 기준 자세 좌표를 공통으로 받는다. 기본 모델은 `local`의 규칙 점수와 Kafka의 [100배 증강 프레임 RF](pretrained/frame-rf-100x/README.md)다. [통합 계획 0103](../docs/plans/active/0103-kafka-frame-rf-integration.md) · [RF 설계 기록 0104](../docs/plans/active/0104-frame-rf-service-inference.md)
 
 ## 1. RF 통합 브랜치의 local 서비스 경로
 
@@ -16,7 +16,7 @@ RF 통합 브랜치에서 `local`의 `POST /infer`와 Kafka `posture.features`�
   → 프런트
 ```
 
-시간 판정은 API 판정 엔진이 담당한다. Kafka 경로(BE → `posture.features` → 추론 → `posture.inference` → 판정 → BE)는 설정으로 켠다. Kafka features 본문은 `/infer`와 같은 키포인트 요청이고, Kafka 추론 소비자(`model/inference/realtime.py`)가 같은 특징 계산·프레임 RF로 점수를 낸다(계획 0100). 시간 판정은 Kafka 경로의 Java 처리 서비스가 맡는다. [Kafka features 계약](../contracts/realtime/kafka-features.schema.json), [Kafka 전환 계획](../docs/plans/active/0031-realtime-kafka-transition.md)
+시간 판정은 API 판정 엔진이 담당한다. Kafka 경로(BE → `posture.features` → 추론 → `posture.inference` → 판정 → BE)는 설정으로 켠다. Kafka features 본문은 `/infer`와 같은 키포인트 요청이고, Kafka 추론 소비자(`model/inference/realtime.py`)가 같은 특징 계산·프레임 RF로 점수를 낸다(계획 0103). 시간 판정은 Kafka 경로의 Java 처리 서비스가 맡는다. [Kafka features 계약](../contracts/realtime/kafka-features.schema.json), [Kafka 전환 계획](../docs/plans/active/0031-realtime-kafka-transition.md)
 
 ### 1-1. 프런트 → API 서버: 키포인트
 

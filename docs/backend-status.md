@@ -6,8 +6,6 @@
 
 ## 1. 요약
 
-- [계획 0100](plans/active/0100-kafka-frame-rf-integration.md) 통합 브랜치에서는 local의 목업 HTTP와 Kafka RF가 같은 단일 프레임·기준 자세 입력을 사용한다. 특징 계산은 Python이 담당한다. FE가 보낸 계산 가능한 프레임을 RF로 채점한다. 두 경로는 하나의 추론 이미지로 실행한다.
-
 - 서버는 local(기본값)·Kafka 경로를 모두 구현했다. local은 `/realtime` → API의 좌표 전달 → FastAPI `/infer` → `engine/SessionEngine` → MySQL이고,
   Kafka는 `KafkaPipeline` → 추론·판정·저장 서비스 → `KafkaResults`로 이어진다([계획 0031](plans/active/0031-realtime-kafka-transition.md)).
 - [계획 0099](plans/active/0099-realtime-message-simplification.md)의 평탄화 WS·구형 호환, ack·특징 평균·서버 목업 필터 제거와
@@ -75,7 +73,7 @@
 | 최대 측정 시간 없앰(기본 24시간 = 계약 상한), 재전송 기억 최근 120개 구간 | DB/BE | 구현됨 (develop PR #65) — 2026-10-26 결정. 측정이 길어도 세션 메모리가 늘지 않음 | `engine/SessionEngine.java` `RETRY_WINDOW`, `SessionEngineTest`, `api-spec.md` 11.3 |
 | 측정불가(판정 불가·자리 비움) 30분이면 그 지점에서 종료·저장, `closed(unmeasurable_timeout)` | DB/BE | 구현됨, **기본 켜짐 30분**(10/28, 5분에서 바꿈 — `POSEGOOD_UNMEASURABLE_TIMEOUT`, 0이면 끔). 앱은 10/27부터 이 사유를 처리 | `session/SessionService.java`, `SessionServiceTest`, `api-spec.md` 11.3 |
 | HTTP 특징 입력 S2 `POST /sessions/{id}/features`, 기록 저장 R2 `POST /records` | DB/BE | **삭제함** (develop PR #77, 2026-10-28) — 앱이 쓰지 않음. MySQL 통합 시험·`service_smoke.py`는 `/realtime`으로 옮김. compose·배포·부하·데이터 플랫폼 도구는 담당에게 알림(계획 0062). 판정 상태를 잃은 세션 행을 닫던 R2가 없어져 그 행은 열린 채 남음 | [계획 0062](plans/active/0062-remove-unused-apis.md), 2.6 BE-1 |
-| `/realtime` 단일 프레임 특징·구간 집계 | DB/BE | 구형 배열도 마지막 한 장만 사용하며 유효하면 구간 전체 길이를 반영한다. Python에서 특징을 계산하며 RF 품질 검사는 계획 0100에서 별도로 협의한다 | `contract/InferenceRequest.java`, `engine/Timeline.java`, [ADR 0053](decisions/0053-realtime-flat-input-and-server-filter-removal.md), 4장 |
+| `/realtime` 단일 프레임 특징·구간 집계 | DB/BE | 구형 배열도 마지막 한 장만 사용하며 유효하면 구간 전체 길이를 반영한다. Python에서 특징을 계산하며 RF 품질 검사는 계획 0103에서 별도로 협의한다 | `contract/InferenceRequest.java`, `engine/Timeline.java`, [ADR 0053](decisions/0053-realtime-flat-input-and-server-filter-removal.md), 4장 |
 | 시작 시 스키마 확인 (V2.6, 12테이블(`SPRING_SESSION` 2개는 확인 안 함), `refresh_token`·`baseline_posture.client_registration_uuid` 필수, V2.4에서 지운 `feature_archive.row_count`가 남으면 거부) | DB/BE | 구현됨 (MySQL 통합 시험 통과 2.7) | `system/SchemaVerifier.java`, `database/README.md` 11장 |
 
 ### 2.5 Kafka 전환 (계획 0031)
@@ -85,9 +83,9 @@
 | 1단계 `ws` Kafka 연결 (`posegood.realtime.pipeline`) | PM | 구현됨. local 기본값, kafka 선택 시 발행·결과 구독 사용. 운영 활성화는 별도 확인 | `RealtimePipelineConfiguration`, `KafkaPipeline`, `KafkaResults` |
 | 2단계 API 결과 쓰기 중단·REST 정리 | DB/BE | Kafka 경로는 처리 서비스가 저장하고 API는 stored 확인 후 종료 전달·S4 조회. local 저장 경로는 유지하며 전환 완료와 구분 | `KafkaResults`, `SessionService.get`, `ClosedSessions` |
 | 4단계 API 안 판정 삭제, ADR 0020 대체 | 전원 | 후속 — local 경로·엔진 유지 | 0031 4단계 |
-| 좌표 적재 | DB/BE·DevOps | `posture.features` 원문 → J1 → `features.jsonl`. 추론에 사용한 현재 프레임과 기준 자세를 함께 보관 | [계획 0100](plans/active/0100-kafka-frame-rf-integration.md), [Kafka 명세](design/kafka-spec.md) |
+| 좌표 적재 | DB/BE·DevOps | `posture.features` 원문 → J1 → `features.jsonl`. 추론에 사용한 현재 프레임과 기준 자세를 함께 보관 | [계획 0103](plans/active/0103-kafka-frame-rf-integration.md), [Kafka 명세](design/kafka-spec.md) |
 | 추론 DLQ | BE·DevOps | 실패 사유·원본 토픽·파티션·오프셋만 발행 | [Kafka 명세](design/kafka-spec.md#5-dlq-posturedlq) |
-| 기록 모델명 | BE | Kafka의 `POSEGOOD_KAFKA_RECORD_MODEL_VERSION`을 기록 조회에 사용. local은 HTTP 추론 설정을 참조 | [계획 0100](plans/active/0100-kafka-frame-rf-integration.md) |
+| 기록 모델명 | BE | Kafka의 `POSEGOOD_KAFKA_RECORD_MODEL_VERSION`을 기록 조회에 사용. local은 HTTP 추론 설정을 참조 | [계획 0103](plans/active/0103-kafka-frame-rf-integration.md) |
 
 ### 2.6 FE 요청·배포 (V3 브랜치 기준)
 

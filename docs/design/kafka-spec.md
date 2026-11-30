@@ -3,7 +3,7 @@
 - 담당: DevOps/BE (토픽·봉투·컨슈머 그룹·DLQ·보존). 본문 형식(입력·관측·사건)은 [계약](../../contracts/README.md)의 기존 버전을 그대로 쓴다.
 - 기준: [실시간 Kafka 계약 스키마](../../contracts/realtime/) `kafka-*.schema.json`, [아키텍처 v5.5 스택별 역할](architecture_v5.5_stack_roles.md),
   [실시간 판정 Kafka 전환 계획 0031](../plans/active/0031-realtime-kafka-transition.md).
-- 갱신: 2026-11-30 (계획 0100의 RF 추론·좌표 적재·DLQ 반영)
+- 갱신: 2026-11-30 (계획 0103의 RF 추론·좌표 적재·DLQ 반영)
 
 > **이름에 버전이 없다(2026-11-18, [ADR 0049](../decisions/0049-no-version-in-names.md)).** 토픽(`posture.features` 등), 컨슈머 그룹(`judge`·`report-store`·`inference-service`),
 > 계약 파일(`kafka-*.schema.json`), 처리 서비스 주소(`POST /api/realtime/features`, `/judge/*`), Redis 키(`posture:judge:*`)에서 `v1`을 뺐다.
@@ -78,7 +78,7 @@
 unmeasurable은 p: null과 관측이 있을 때만 t_ms, rest·away는 p/t_ms 생략이다.
 구형 WS 입력도 마지막 한 장을 같은 `posture.features` 본문으로 발행한다.
 J1은 기존 실시간 체크포인트를 이어 사용하며 `features.jsonl`에 현재 프레임과 기준 자세가 들어 있는 원문을 저장한다.
-계획 0100에서 별도 `posture.keypoints` 발행·수신과 새 `keypoints.jsonl` 작성을 종료한다. 기존 세션 파일은 보존한다.
+계획 0103에서 별도 `posture.keypoints` 발행·수신과 새 `keypoints.jsonl` 작성을 종료한다. 기존 세션 파일은 보존한다.
 
 사건 종류(`decision.event.kind`): `collapse_confirmed`·`reminder`·`recovery_confirmed`·`interrupted`·`session_ended`·`excluded_started`·`excluded_ended`.
 `interrupted`·제외 구간의 `reason`: `rest`·`away`·`unmeasurable`·`missing`(·`missing_sequence`), 세션 종료로 끊기면 `ended`.

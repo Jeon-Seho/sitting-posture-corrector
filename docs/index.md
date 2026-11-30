@@ -16,8 +16,8 @@
 - [같은 이메일 계정 연결과 가입 이메일 인증](plans/active/0096-account-email-link-and-verification.md)(계획 0096, 11/17, DB 반영·운영 적용 전, BE 1단계(비밀번호를 `local_credential`로)·2단계(가입 인증 대기를 DB로, 6자리 코드 유지 — 019 고침)는 PR #144, FE는 바꿀 것 없음): 같은 이메일의 Discord·이메일 계정은 기존 계정 확인과 승인 뒤 연결하고(#127), 가입 이메일 인증(6자리 코드)의 대기를 DB 표로 옮긴다. 운영 V2.7에서 migration 018·019(V2.8)로 `password_hash`를 `local_credential`로 옮기고 `email_verification_token`을 더한다.
 - [Kafka·처리 서비스 이름에서 버전 빼기](plans/active/0097-kafka-processing-remove-versions.md)(계획 0097, 11/18, 코드·문서 끝, 서버 전환 전): 토픽 `posture.*.v1` → `posture.*`, 그룹 `judge-v1` → `judge` 등, 처리 서비스 `/api/realtime/features`·`/judge/*`, Kafka 계약 파일 이름. 운영 kafka 모드를 켜기 전에 서버를 함께 바꾼다([infra](../infra/README.md)).
 
-- [프레임 RF 서비스 추론](plans/active/0101-frame-rf-service-inference.md)(계획 0101): RF 브랜치의 추론 설계와 검증 기록.
-- [Kafka 실시간 측정에 프레임 RF 연결](plans/active/0100-kafka-frame-rf-integration.md)(계획 0100): 공유 단일 프레임 계약, `local` 유지와 추론 앱·이미지 통합.
+- [프레임 RF 서비스 추론](plans/active/0104-frame-rf-service-inference.md)(계획 0104): RF 브랜치의 추론 설계와 검증 기록.
+- [Kafka 실시간 측정에 프레임 RF 연결](plans/active/0103-kafka-frame-rf-integration.md)(계획 0103): 공유 단일 프레임 계약, `local` 유지와 추론 앱·이미지 통합.
 
 웹캠 단일 앱, MySQL 이메일·비밀번호 계정, DB V2.6 저장과 API 안의 판정 엔진([ADR 0020](decisions/0020-single-api-decision-engine.md)), Compose·배포 자동화 설정의 코드가 있다.
 앱은 관절 좌표를 보내고 판정은 서버가 한다(아키텍처 v5.2, [ADR 0021](decisions/0021-app-sends-information-server-judges.md)). 앱(FE V3, 10/21)은 `/realtime`으로 측정한다([연동 명세](design/fe/api-ws-spec.md), ADR 0021 4절). 서버의 `/v1/realtime`은 develop에 합쳐진 뒤 BE가 정리한다.

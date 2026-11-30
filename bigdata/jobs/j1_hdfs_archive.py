@@ -1,4 +1,4 @@
-"""Spark 배치 J1 — 판정 과정·좌표 적재: Kafka 토픽 → HDFS 임시 폴더 → 끝난 세션을 사용자별 폴더로 + feature_archive (D-33, 계획 0100).
+"""Spark 배치 J1 — 판정 과정·좌표 적재: Kafka 토픽 → HDFS 임시 폴더 → 끝난 세션을 사용자별 폴더로 + feature_archive (D-33, 계획 0103).
 
 두 단계로 돈다(매시간 cron, tools/platform/batch.sh j1):
 1. 받기: posture.features·posture.inference·posture.episodes을 Structured Streaming trigger(availableNow)로

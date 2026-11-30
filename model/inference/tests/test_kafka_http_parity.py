@@ -1,6 +1,6 @@
 """T-15 추론 동등성: Kafka 추론(model.inference.realtime)과 HTTP /infer(model/inference)가 같은 좌표에 같은 관측을 낸다.
 
-(계획 0101) 두 경로 모두 model/inference의 특징 계산·프레임 RF를 쓴다. Kafka 관측에는 계약대로 invalid_reason만 없다.
+(계획 0104) 두 경로 모두 model/inference의 특징 계산·프레임 RF를 쓴다. Kafka 관측에는 계약대로 invalid_reason만 없다.
 입력은 저장소의 합성 좌표 예시다(실제 참여자 좌표 아님).
 """
 

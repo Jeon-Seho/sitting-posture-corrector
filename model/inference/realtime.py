@@ -4,7 +4,7 @@
 - 메시지 키는 session_id (같은 세션의 시작·특징·종료 순서 보장).
 - session_started / session_ended 는 바꾸지 않고 그대로 넘긴다(계약 규칙).
 - features 는 평탄화 좌표 구간 1개(프레임 9점 + 기준 9점, contracts/inference-request.schema.json) → 관측 1개.
-  (계획 0101, ADR 0054) HTTP /infer와 같은 코드(model/inference)로 특징 6개를 계산하고 프레임 RF로 점수를 낸다.
+  (계획 0104, ADR 0054) HTTP /infer와 같은 코드(model/inference)로 특징 6개를 계산하고 프레임 RF로 점수를 낸다.
   POSEGOOD_INFERENCE_MODEL=rule이면 같은 좌표로 기준 규칙 점수를 낸다. 점수는 보정된 확률이 아니다.
 - 모델을 불러오지 못하면 소비를 시작하지 않는다(규칙으로 몰래 바꾸지 않음). 메시지는 Kafka에 남는다.
 - 관측 계약(posture-observation)에는 invalid_reason이 없어서 posture.inference에는 넣지 않는다.
