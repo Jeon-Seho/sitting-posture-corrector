@@ -52,6 +52,7 @@ import { SocialLoginButtons } from '../features/auth/SocialLoginButtons'
 import { isDeveloperAccount } from '../features/auth/developerAccount'
 import { setServerAuth } from '../features/platform/serverAuth'
 import { ServerAccountPage } from '../features/profile/ServerAccountPage'
+import type { SettingsSection } from '../pages/SettingsPage'
 import { clearPageError, reportPageError } from '../features/connection/pageError'
 
 type AuthView = 'login' | 'consent' | 'account' | 'posture' | 'mail' | 'social-link' | 'password-change'
@@ -110,6 +111,7 @@ export function LocalServiceApp({
   // Profiles made before sign-up consent existed keep their age and occupation.
   const optionalInfo = account ? account.consents.agreed.C3 === true : true
   const [page, setPage] = useState<Page>('home')
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null)
   const [error, setError] = useState('')
   // A sign-in/sign-up request to the account server is in flight.
   const [busy, setBusy] = useState(false)
@@ -285,14 +287,26 @@ export function LocalServiceApp({
   function go(next: Page) {
     if (next === 'developer' && !developer) return
     if (accountMutation.current) { setError('계정 변경을 확인한 뒤 이동해 주세요.'); return }
+    if (next === 'settings' || next === 'profile') {
+      changeSettingsSection(next === 'profile' ? 'account' : 'appearance')
+      return
+    }
+    setSettingsSection(null)
     setError('')
     if (!CAMERA_PAGES.includes(next) && !measuring) camera.cancelCalibration()
     // 기록·달력 show 「오늘」: ask the server's day first (e.g. the app left open past midnight).
     if (next === 'dashboard' || next === 'calendar') refreshToday()
-    // Another device may have changed the rules. 측정하기 reads them when 「측정 시작」 is pressed
-    // (useSessionPersistence `loadRules`), not on every visit; the settings page shows them.
-    if (next === 'settings' && !measuring) void loadServerRules()
     setPage(next)
+  }
+
+  function changeSettingsSection(next: SettingsSection | null) {
+    if (accountMutation.current) {
+      setError('계정 변경이 끝난 뒤 다시 시도해 주세요.')
+      return
+    }
+    setError('')
+    if (next && !settingsSection && !measuring) void loadServerRules()
+    setSettingsSection(next)
   }
 
   function openCollection() {
@@ -529,6 +543,7 @@ export function LocalServiceApp({
     workspace.setShowDemo(false)
     camera.stop()
     setAuthed(false)
+    setSettingsSection(null)
     setAuthView('login')
     setSession(null)
   }
@@ -545,6 +560,7 @@ export function LocalServiceApp({
     setConsents({})
     setEmail('')
     setAuthView('login')
+    setSettingsSection(null)
     setAuthed(false)
   }
 
@@ -814,9 +830,10 @@ export function LocalServiceApp({
       saveRules={saveRules}
       saveDemoPreference={saveDemoPreference}
       storageNotice={storageNotice}
+      settingsSection={settingsSection}
+      onSettingsSection={changeSettingsSection}
       profilePage={developer ? <p>개발자 계정은 서버·DB 계정이 아닙니다. 일반 계정으로 로그인하면 서버 측정을 사용할 수 있어요.</p> : accounts ?
         <ServerAccountPage blocked={measuring} onProfile={workspace.setProfile}
-          onSettings={() => go('settings')}
           social={accounts.social}
           showDiscord={discordLoginEnabled()}
           onPasswordChange={accountMailApi.enabledFor('reset') && email ? () => openAuth('password-change') : undefined}
@@ -827,7 +844,6 @@ export function LocalServiceApp({
           profileFields={profileFields}
           canWrite={canWrite}
           measuring={measuring}
-          onSettings={() => go('settings')}
         />
       }
       onAlerts={() => setError('화면 알림은 그대로 둬요. 소리만 측정 화면에서 끌 수 있어요.')}

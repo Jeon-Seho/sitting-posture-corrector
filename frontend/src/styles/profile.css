@@ -33,7 +33,6 @@
   max-width: 1120px;
   margin-inline: auto;
 }
-.account-settings .page-head { align-items: center; }
 .account-settings-grid {
   display: grid;
   gap: var(--view-gap);

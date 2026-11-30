@@ -430,6 +430,7 @@ describe('sign-in with the account server (D-66, /auth)', () => {
       expect(workspaceCalls('GET')).toBe(afterSignIn)
 
       click('설정')
+      click('알림')
       await act(async () => {})
       const slider = () => renderer!.root.find((node) => node.type === 'input' && node.props['aria-label'] === '재알림 간격')
       for (const value of [55, 45, 35, 25, 20]) act(() => slider().props.onChange({ target: { value: String(value) } }))

@@ -6,7 +6,6 @@ import { ConfirmDialog } from '../dialog/ConfirmDialog'
 import { validProfileInput } from '../storage/validation'
 import { sameSnapshot } from '../storage/serverSnapshots'
 import { Card } from '../../components/ui'
-import { ArrowLeft } from '../../components/icons'
 import type { Profile } from '../storage/types'
 import type { Rules } from '../../lib/engine'
 
@@ -16,11 +15,10 @@ const request = (path: string, method: 'GET' | 'PUT' | 'DELETE' = 'GET', body?: 
 const editable = (w: Workspace) => ({ profile: w.profile, rules: w.rules, preferences: w.preferences })
 
 /** Mutations always go to the JWT account; a local copy is never presented as a server change. */
-export function ServerAccountPage({ blocked, onProfile, onSignedOut, onBusy, social, showDiscord, onPasswordChange, onSettings }: {
+export function ServerAccountPage({ blocked, onProfile, onSignedOut, onBusy, social, showDiscord, onPasswordChange }: {
   social?: SocialClient
   showDiscord?: boolean
   onPasswordChange?: () => void
-  onSettings?: () => void
   blocked: boolean; onProfile: (profile: Profile) => void; onSignedOut: (message: string) => void; onBusy: (busy: boolean) => void
 }) {
   const [base, setBase] = useState<Workspace | null>(null)
@@ -65,12 +63,6 @@ export function ServerAccountPage({ blocked, onProfile, onSignedOut, onBusy, soc
   const showLoginMethods = !!social && !!(showDiscord || onPasswordChange)
 
   return <div className="profile-page account-settings">
-    <div className="page-head">
-      <h1 className="page-title">프로필 설정</h1>
-      {onSettings && <button type="button" className="btn btn-quiet" onClick={onSettings}>
-        <ArrowLeft size={16} />설정으로
-      </button>}
-    </div>
     {blocked && <p className="profile-text" role="status">측정을 끝낸 뒤 계정을 변경해 주세요.</p>}
     <div className={`account-settings-grid${showLoginMethods ? ' has-security' : ''}`}>
       <Card title="기본 정보">
