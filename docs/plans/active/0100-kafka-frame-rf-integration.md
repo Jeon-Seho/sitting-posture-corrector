@@ -31,7 +31,7 @@
 1. [x] 평탄화 브랜치 원격 게시, 통합 브랜치 로컬 개설. RF PR과 Java·적재·등록 경계를 비교했다.
 2. [x] [RF 브랜치](https://github.com/Jeon-Seho/sitting-posture-corrector/tree/feature/repo-frame-rf-inference)의 추론 워커·스키마·README·테스트 충돌 5개를 정리하고 `2a6195c6`으로 병합했다.
 3. [x] Java·Python과 계약·합성 예시·Kafka 시험용 입구·재생 도구를 평탄화 입력에 맞췄다. 목업 HTTP와 Kafka RF의 공통 입력을 관련 시험에서 확인했다.
-4. [x] 평탄화 PR #143이 반영된 `develop` `baa61afd`를 동기화했다(`2db6376a`). 요청 검증 시험은 평탄화된 좌표를 사용한다.
+4. [x] 평탄화 PR #143이 반영된 `develop` `baa61afd`를 동기화했다(`2db6376a`). 요청 검증 시험은 평탄화된 좌표를 사용한다. 이후 `c15bd848`(#150 Kafka 자정 전환·정책 복구, #152 DB V2.9)을 병합했다.
 5. [x] RF 전처리와 추론 워커 DLQ에 합의한 정책을 반영한다. `keypoints.jsonl` 및 `posture.keypoints` 사용처를 확인하고, 필요한 사용처를 전환한 뒤 별도 발행·적재 경로를 제거한다.
 6. [x] Kafka 소비자 시작·종료와 상태 검사를 공통 FastAPI 앱에 연결한다. 두 Compose와 빌드·시험 참조를 공통 코드와 이미지로 전환하고, 옮긴 경로의 회귀 확인 후 기존 `backend/inference` 디렉터리를 제거한다.
 7. [ ] 격리 Kafka 환경의 합성 종단 간 검증과 문서 반영을 마쳤다. 신형 FE 연동은 FE 담당자와 확인한다.
@@ -57,6 +57,7 @@
 - 공용 이미지(Python 3.12) 빌드 후 격리 환경에서 내부 토큰을 사용한 local HTTP와 Kafka RF를 확인했다. 실제 Kafka에서 정상 RF 관측·측정 불가·시작/종료·DLQ 네 필드 왕복, 로컬 Spark에서 J1 원문 적재·중복 제거를 확인했다. 신형 FE와 별도 추론 PC에서의 검증은 남아 있다.
 - 격리 Docker에서 Kafka RF와 local HTTP 각각 WebSocket 167구간·관측 167건, 8초 확정·68초 재알림·78초 복귀, 종료 후 MySQL 저장·재측정·R1 모델명을 확인했다. J1은 Kafka 원문 169줄(시작·종료 포함)을 `features.jsonl`에 그대로 옮겼고, HDFS 세션 파일 3개와 `feature_archive` 1행을 확인했다. Spark J1 시험 9건과 별도 MySQL `MySqlIntegrationTest` 16건도 통과했다.
 - 추가 점검에서 추론·재생 pytest 35건과 계약·과거 규칙 회귀 11건이 통과했다. 격리 Kafka에서 플랫폼 스크립트의 DLQ 구간을 실행했고, 정수 변환·중첩 한계 오류를 메타데이터 DLQ로 보낸 뒤 다음 정상 RF 관측이 발행되는지 확인했다.
+- `c15bd848` 동기화 후 자정 전환·판정 정책 복구·추론 계약 관련 Java 시험 81건과 Python 시험 61건이 통과했다. 플랫폼 스크립트 문법도 확인했다. MySQL·HDFS 합성 종단 간 확인은 이전 동기화 기준이며, 이번에는 최신 병합과 맞닿는 회귀를 확인했다.
 - 최초 기동 직후 API의 `/health`가 200이어도 Java 결과 구독 그룹에 아직 파티션이 할당되지 않을 수 있다. 커밋된 오프셋이 없는 그룹(`latest`)이 이 구간의 관측을 건너뛰는 현상을 재현했다. 이번 종단 간 시험은 결과 그룹이 준비된 뒤 시작하며 API 준비 상태의 변경은 후속으로 분리한다.
 - 같은 이미지에서 브로커와 Redis 없이 `local`의 `/health`·`/infer`(내부 인증·규칙 모델 식별자 포함)가 동작하는지 확인한다. 별도 추론 PC에서는 Kafka 소비자를 켜고, 가중치 로딩과 브로커 연결 상태 및 `posture.features` → `posture.inference`의 합성 요청·RF 관측 왕복을 확인한다.
 - 합성 입력으로 낮은 visibility·고개 돌림·화면 가장자리·좁은 어깨 간격이어도 계산 가능한 `running` 프레임을 채점하는지 확인한다. 9점 순서·기준 자세 재사용, 측정 불가(관측 시각 유무)·휴식·자리 비움, 종료 후 재측정·기록 조회도 확인한다.

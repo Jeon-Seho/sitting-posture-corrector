@@ -1,6 +1,6 @@
 # 백엔드 개발 상태
 
-> 기준: 2026-11-30 · 작업 브랜치 `feature/repo-frame-rf-integration`, origin/develop `baa61afd` 통합, DB V2.8. 코드 구현·검증 상태와 운영 배포 상태를 구분한다.
+> 기준: 2026-11-30 · 작업 브랜치 `feature/repo-frame-rf-integration`, origin/develop `c15bd848` 통합. RF 연동의 MySQL 검증 기준은 V2.8이며 develop에는 V2.9 스키마와 migration 020이 포함된다. 코드 구현·검증 상태와 운영 배포 상태를 구분한다.
 > 갱신 규칙: backend/AGENTS.md. 할 일은 계획, 결정 이유는 ADR을 본다.
 > 코드 경로: `backend/api/src/main/java/org/posegood/api/` 기준(시험은 `src/test/...`).
 
