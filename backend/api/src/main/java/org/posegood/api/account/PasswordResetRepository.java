@@ -35,11 +35,6 @@ public class PasswordResetRepository {
 	public record Live(long id, long owner, String tokenHash, String codeHash) {
 	}
 
-	/** 코드 없이(링크만) 넣는다. 3단계에서 코드 발급으로 바꾸며 지운다. */
-	public void insert(long owner, String hash, Instant issuedAt, Instant expiresAt) {
-		insert(owner, hash, null, issuedAt, expiresAt);
-	}
-
 	/** 링크 토큰 해시와 코드 해시(없으면 null)를 한 행에 넣는다. */
 	public void insert(long owner, String hash, String codeHash, Instant issuedAt, Instant expiresAt) {
 		jdbc.update(

@@ -1,6 +1,7 @@
 package org.posegood.api.account;
 
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -26,12 +27,14 @@ import org.springframework.web.util.UriComponentsBuilder;
 import jakarta.annotation.PreDestroy;
 
 /**
- * 비밀번호 재설정(일회용 링크). 비밀번호를 메일로 보내거나 임시 비밀번호를 만들지 않는다.
+ * 비밀번호 재설정(일회용 링크 + 손으로 입력하는 6자리 코드). 비밀번호를 메일로 보내거나 임시 비밀번호를 만들지 않는다.
  *
  * <ul>
  * <li>요청: 가입 여부와 관계없이 같은 응답(202)을 바로 준다. 계정 확인·토큰 발급·메일 발송은 응답 뒤 별도 스레드에서 해
  * 응답 시간으로도 가입 여부가 드러나지 않게 한다. 출처별 제한({@link RequestLimiter})과 계정별 재발송 간격을 둔다.</li>
  * <li>토큰: 무작위 32바이트(base64url). DB에는 SHA-256만 두고, 새로 발급하면 이전 토큰은 무효다. 수명 30분(설정값).</li>
+ * <li>코드(V2.9, 계획 0101): 같은 메일에 대문자+숫자 6자({@link #CODE_ALPHABET} 31자 중 고르게)를 함께 보낸다. DB에는
+ * {@code SHA-256(token_hash + ":" + 코드)}만 둔다. 링크와 같은 행이라 수명·새 발급 때 무효·소비가 같다.</li>
  * <li>완료: 토큰을 원자적으로 한 번만 소비하고 새 비밀번호(BCrypt)를 저장한 뒤 그 사용자의 모든 로그인을 끊는다
  * (refresh 토큰 철회 + 실시간 연결 닫기). 자동으로 로그인시키지 않는다.</li>
  * <li>비밀번호 변경·탈퇴·재설정으로 로그인이 끊기면({@link AccountService.LoginsRemoved}) 남은 재설정 토큰도 무효다.</li>
@@ -43,6 +46,11 @@ import jakarta.annotation.PreDestroy;
 @Service
 public class PasswordResetService {
 	private static final Logger log = LoggerFactory.getLogger(PasswordResetService.class);
+	private static final SecureRandom RANDOM = new SecureRandom();
+	/** 코드 글자: 헷갈리는 0·O·1·I·L을 뺀 대문자+숫자 31자. FE·메일과 같은 약속이다. */
+	static final String CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+	/** 저장·비교하는 코드 길이. 메일에는 가운데에 {@code -}를 넣어 보인다. */
+	static final int CODE_LENGTH = 6;
 
 	private final boolean enabled;
 	private final PasswordResetRepository resets;
@@ -155,15 +163,17 @@ public class PasswordResetService {
 				return;
 			}
 			String token = SocialPending.random();
+			String tokenHash = hash(token);
+			String code = newCode();
 			tx.executeWithoutResult(status -> {
 				resets.consumeAll(account.id(), now);
-				resets.insert(account.id(), hash(token), now, now.plus(lifetime));
+				resets.insert(account.id(), tokenHash, codeHash(tokenHash, code), now, now.plus(lifetime));
 			});
 			String link = UriComponentsBuilder.fromUriString(appUrl)
 				.fragment("password-reset?token=" + token)
 				.build()
 				.toUriString();
-			mailer.sendReset(account.email(), link, lifetime.toMinutes());
+			mailer.sendReset(account.email(), link, code, lifetime.toMinutes());
 		} catch (RuntimeException failed) {
 			log.warn("password reset mail was not sent ({})", failed.getClass().getSimpleName());
 		}
@@ -238,6 +248,20 @@ public class PasswordResetService {
 
 	static String hash(String token) {
 		return Json.sha256(token.getBytes(StandardCharsets.UTF_8));
+	}
+
+	/** 31자 글자에서 6자를 고르게 뽑는다({@code nextInt(31)}이라 모듈로 편향이 없다). */
+	static String newCode() {
+		var code = new StringBuilder(CODE_LENGTH);
+		for (int i = 0; i < CODE_LENGTH; i++) {
+			code.append(CODE_ALPHABET.charAt(RANDOM.nextInt(CODE_ALPHABET.length())));
+		}
+		return code.toString();
+	}
+
+	/** 행마다 다른 링크 토큰 해시를 섞어 같은 코드라도 해시가 다르다. 16진수 소문자 64자. */
+	static String codeHash(String tokenHash, String code) {
+		return Json.sha256((tokenHash + ":" + code).getBytes(StandardCharsets.UTF_8));
 	}
 
 	private static ApiError invalid() {

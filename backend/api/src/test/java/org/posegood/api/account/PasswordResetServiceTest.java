@@ -13,6 +13,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.posegood.api.common.ApiError;
+import org.posegood.api.common.Json;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -102,15 +104,52 @@ class PasswordResetServiceTest {
 		when(accounts.findEmail("user@example.test")).thenReturn(account(4, true));
 		service.request("  User@Example.test ", "203.0.113.1");
 		var hash = ArgumentCaptor.forClass(String.class);
+		var codeHash = ArgumentCaptor.forClass(String.class);
 		verify(resets).consumeAll(4L, NOW);
-		verify(resets).insert(eq(4L), hash.capture(), eq(NOW), eq(NOW.plus(Duration.ofMinutes(30))));
+		verify(resets).insert(eq(4L), hash.capture(), codeHash.capture(), eq(NOW),
+			eq(NOW.plus(Duration.ofMinutes(30))));
 		var link = ArgumentCaptor.forClass(String.class);
-		verify(mailer).sendReset(eq("user@example.test"), link.capture(), eq(30L));
+		var code = ArgumentCaptor.forClass(String.class);
+		verify(mailer).sendReset(eq("user@example.test"), link.capture(), code.capture(), eq(30L));
 		assertTrue(link.getValue().startsWith("https://app.example.test/#password-reset?token="));
 		String token = link.getValue().substring(link.getValue().indexOf("token=") + 6);
 		// DB에는 원문이 아니라 해시만 간다.
 		assertEquals(PasswordResetService.hash(token), hash.getValue());
 		assertFalse(hash.getValue().contains(token));
+		// 코드(계획 0101): 31자 글자 6자, DB에는 SHA-256(token_hash + ":" + 코드)만(16진수 소문자 64자).
+		assertTrue(code.getValue().matches("[" + PasswordResetService.CODE_ALPHABET + "]{6}"), code.getValue());
+		assertEquals(PasswordResetService.codeHash(hash.getValue(), code.getValue()), codeHash.getValue());
+		assertEquals(Json.sha256((hash.getValue() + ":" + code.getValue()).getBytes(StandardCharsets.UTF_8)),
+			codeHash.getValue());
+		assertTrue(codeHash.getValue().matches("[0-9a-f]{64}"));
+	}
+
+	/** 코드 글자는 헷갈리는 0·O·1·I·L을 뺀 31자이고, 뽑은 코드는 그 글자만 쓰며 31자가 모두 나온다. */
+	@Test
+	void codesUseOnlyTheUnambiguousAlphabet() {
+		String alphabet = PasswordResetService.CODE_ALPHABET;
+		assertEquals(31, alphabet.length());
+		assertEquals(31, alphabet.chars().distinct().count());
+		for (char excluded : "0O1IL".toCharArray()) {
+			assertEquals(-1, alphabet.indexOf(excluded));
+		}
+		var seen = new java.util.HashSet<Character>();
+		for (int i = 0; i < 2000; i++) {
+			String code = PasswordResetService.newCode();
+			assertEquals(PasswordResetService.CODE_LENGTH, code.length());
+			for (char c : code.toCharArray()) {
+				assertTrue(alphabet.indexOf(c) >= 0, code);
+				seen.add(c);
+			}
+		}
+		assertEquals(31, seen.size());
+	}
+
+	/** 같은 코드라도 행(링크 토큰)이 다르면 해시가 다르다. */
+	@Test
+	void sameCodeHashesDifferentlyPerRow() {
+		assertFalse(PasswordResetService.codeHash("a".repeat(64), "K7M4QX")
+			.equals(PasswordResetService.codeHash("b".repeat(64), "K7M4QX")));
 	}
 
 	@Test
@@ -121,8 +160,8 @@ class PasswordResetServiceTest {
 		service.request("nobody@example.test", "203.0.113.2");
 		service.request("closed@example.test", "203.0.113.3");
 		service.request("recent@example.test", "203.0.113.4");
-		verify(resets, never()).insert(anyLong(), anyString(), any(), any());
-		verify(mailer, never()).sendReset(anyString(), anyString(), anyLong());
+		verify(resets, never()).insert(anyLong(), anyString(), anyString(), any(), any());
+		verify(mailer, never()).sendReset(anyString(), anyString(), anyString(), anyLong());
 	}
 
 	@Test
@@ -130,8 +169,8 @@ class PasswordResetServiceTest {
 		var social = new AccountRepository.Account(7, "social@example.test", null, PROFILE, true, 1, true);
 		when(accounts.findEmail("social@example.test")).thenReturn(social);
 		service.request("social@example.test", "203.0.113.5");
-		verify(resets, never()).insert(anyLong(), anyString(), any(), any());
-		verify(mailer, never()).sendReset(anyString(), anyString(), anyLong());
+		verify(resets, never()).insert(anyLong(), anyString(), anyString(), any(), any());
+		verify(mailer, never()).sendReset(anyString(), anyString(), anyString(), anyLong());
 
 		// V2.7 API가 보낸 링크가 남아 있어도 비밀번호를 새로 만들지 않는다.
 		when(accounts.find(7L)).thenReturn(social);
@@ -157,7 +196,7 @@ class PasswordResetServiceTest {
 	void mailFailureDoesNotChangeTheAnswer() {
 		when(accounts.findEmail("user@example.test")).thenReturn(account(4, true));
 		org.mockito.Mockito.doThrow(new org.springframework.mail.MailSendException("down"))
-			.when(mailer).sendReset(anyString(), anyString(), anyLong());
+			.when(mailer).sendReset(anyString(), anyString(), anyString(), anyLong());
 		service.request("user@example.test", "203.0.113.1");
 	}
 

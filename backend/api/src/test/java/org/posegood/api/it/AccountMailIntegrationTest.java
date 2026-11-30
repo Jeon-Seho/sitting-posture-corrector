@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
@@ -200,7 +201,7 @@ class AccountMailIntegrationTest {
 		assertEquals(200, api.register(email).status());
 		assertEquals(202, api.post("/auth/password-reset/requests", Map.of("email", email)).status());
 		var link = ArgumentCaptor.forClass(String.class);
-		verify(mailer, timeout(5000)).sendReset(eq(email), link.capture(), eq(30L));
+		verify(mailer, timeout(5000)).sendReset(eq(email), link.capture(), anyString(), eq(30L));
 		String token = link.getValue().substring(link.getValue().indexOf("token=") + 6);
 		assertEquals(204, api.post("/auth/password-reset/validate", Map.of("token", token)).status());
 		var reused = api.post("/auth/password-reset/confirm",

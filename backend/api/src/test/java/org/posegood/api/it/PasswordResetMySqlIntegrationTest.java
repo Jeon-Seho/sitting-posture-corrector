@@ -59,6 +59,9 @@ class PasswordResetMySqlIntegrationTest {
 	private static final ObjectMapper MAPPER = new ObjectMapper();
 	private static final Pattern LINK = Pattern.compile(
 		Pattern.quote(APP_URL) + "#password-reset\\?token=([A-Za-z0-9_-]{43})");
+	/** 메일의 코드 줄: 31자 글자(0·O·1·I·L 없음) 3자 + {@code -} + 3자(계획 0101). */
+	private static final Pattern CODE = Pattern.compile(
+		"(?m)^([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{3})-([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{3})$");
 	private static final LinkedBlockingQueue<SimpleMailMessage> OUTBOX = new LinkedBlockingQueue<>();
 	private static DisposableDatabase database;
 	private static SyntheticInference inference;
@@ -128,16 +131,29 @@ class PasswordResetMySqlIntegrationTest {
 			MAPPER.createObjectNode().put("token", token).put("new_password", password));
 	}
 
-	/** 메일은 응답 뒤 작업 스레드가 보낸다: 받는 사람을 확인하고 링크의 토큰을 꺼낸다. */
-	private static String nextToken(String to) throws InterruptedException {
+	/** 메일 한 통의 링크 토큰과 6자리 코드({@code -} 뺀 값). */
+	private record Mailed(String token, String code) {
+	}
+
+	/**
+	 * 메일은 응답 뒤 작업 스레드가 보낸다: 받는 사람을 확인하고 링크의 토큰과 코드를 꺼낸다.
+	 * 토큰은 링크 안에만 한 번 나오고(따로 잘라 붙이지 않음), 코드는 {@code XXX-XXX} 한 줄이다.
+	 */
+	private static Mailed nextMail(String to) throws InterruptedException {
 		var mail = OUTBOX.poll(10, TimeUnit.SECONDS);
 		assertNotNull(mail, "reset mail was not sent");
 		assertEquals(to, mail.getTo()[0]);
 		assertEquals("no-reply@example.test", mail.getFrom());
-		var link = LINK.matcher(mail.getText());
+		String text = mail.getText();
+		var link = LINK.matcher(text);
 		assertTrue(link.find(), "mail has no reset link");
-		assertFalse(mail.getText().contains("synthetic-password"), "mail must not carry a password");
-		return link.group(1);
+		String token = link.group(1);
+		assertEquals(text.indexOf(token), text.lastIndexOf(token), "token must appear only inside the link");
+		var code = CODE.matcher(text);
+		assertTrue(code.find(), "mail has no XXX-XXX code");
+		assertTrue(text.contains("이메일과 아래 코드를 입력해 주세요(30분, 5번까지)."));
+		assertFalse(text.contains("synthetic-password"), "mail must not carry a password");
+		return new Mailed(token, code.group(1) + code.group(2));
 	}
 
 	private long userId(String email) throws SQLException {
@@ -177,15 +193,21 @@ class PasswordResetMySqlIntegrationTest {
 
 		// ① 가입한 주소: 202 뒤 메일 한 통. DB에는 원문이 아니라 SHA-256만, 수명 30분.
 		assertEquals(202, requestReset(first).status());
-		String token = nextToken(first);
+		var mailed = nextMail(first);
+		String token = mailed.token();
 		try (var connection = database.connect();
 			var query = connection.prepareStatement(
-				"SELECT token_hash,issued_at,expires_at,consumed_at FROM password_reset_token"
+				"SELECT token_hash,issued_at,expires_at,consumed_at,code_hash,attempt_count FROM password_reset_token"
 					+ " WHERE user_account_id=?")) {
 			query.setLong(1, firstId);
 			var row = query.executeQuery();
 			assertTrue(row.next());
-			assertEquals(Json.sha256(token.getBytes(StandardCharsets.UTF_8)), row.getString(1));
+			String tokenHash = Json.sha256(token.getBytes(StandardCharsets.UTF_8));
+			assertEquals(tokenHash, row.getString(1));
+			// 코드도 원문이 아니라 SHA-256(token_hash + ":" + 코드)만(계획 0101), 시도는 0.
+			assertEquals(Json.sha256((tokenHash + ":" + mailed.code()).getBytes(StandardCharsets.UTF_8)),
+				row.getString(5));
+			assertEquals(0, row.getInt(6));
 			var issued = row.getObject(2, LocalDateTime.class);
 			var expires = row.getObject(3, LocalDateTime.class);
 			assertEquals(Duration.ofMinutes(30), Duration.between(issued, expires));
@@ -201,7 +223,7 @@ class PasswordResetMySqlIntegrationTest {
 		assertEquals(202, requestReset(unknown).status());
 		assertEquals(202, requestReset(first).status());
 		assertEquals(202, requestReset(second).status());
-		String secondToken = nextToken(second);
+		String secondToken = nextMail(second).token();
 		assertTrue(OUTBOX.isEmpty());
 		assertEquals(1, tokens(firstId)[0]);
 
@@ -296,7 +318,7 @@ class PasswordResetMySqlIntegrationTest {
 		Instant expires = now.plus(Duration.ofMinutes(30));
 
 		String oldHash = Json.sha256(("v28-" + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8));
-		resets.insert(owner, oldHash, now.minusSeconds(60), expires);
+		resets.insert(owner, oldHash, null, now.minusSeconds(60), expires);
 		var linkOnly = resets.findLive(owner, now);
 		assertEquals(oldHash, linkOnly.tokenHash());
 		assertNull(linkOnly.codeHash());
