@@ -1,11 +1,11 @@
 # 데스크톱 앱에서 비밀번호 재설정 링크 이어 받기
 
-- 상태: in_progress (2026-11-29 코드·검토 보완·설치판 점검 모드 시험 끝, 실제 등록·운영 계정 확인 전 — 2026-11-30 FE 검토)
+- 상태: **cancelled (2026-11-30 하지 않음)** — 비밀번호 찾기 메일의 링크를 없애고 6자리 코드만 쓰기로 해서([계획 0101](../active/0101-password-reset-short-code.md) 11/30 결정) 앱으로 넘길 링크가 없다. 코드는 `feature/fe-password-reset-code-only`에서 지웠다. 아래는 11/29까지의 기록이다.
 - 담당: FE
 - 시작일: 2026-11-29
 - 브랜치: `feature/frontend-desktop-app-link` (develop `f4981595`에서)
 - 관련: [ADR 0017](../../decisions/0017-desktop-app-shell-and-redesign.md) 결정 8(앱은 웹 주소를 연다)·**결정 10(이 계획)**,
-  [ADR 0050](../../decisions/0050-account-email-and-discord-link.md)(계정 메일), [계획 0088](0088-discord-login-and-password-reset.md)(재설정 링크),
+  [ADR 0050](../../decisions/0050-account-email-and-discord-link.md)(계정 메일), [계획 0088](../active/0088-discord-login-and-password-reset.md)(재설정 링크),
   [계정 계약](../../../contracts/accounts.md), [FE 제안서](../../design/fe/fe-server-proposal.md) 할 일 9
 
 ## 한눈에 보기 (팀원용, 2026-11-29)
@@ -21,7 +21,7 @@
   - 실제 등록: 설치판을 한 번 실행 → 브라우저 재설정 화면의 버튼 → 「열기」 허락 → 앱에서 새 비밀번호 저장.
   - 로그인 중 안내 문구(운영 계정 필요).
   - [데스크톱 앱 시나리오 확인표](../../design/fe/desktop-app-scenario-check.md) A~J(운영 서버·실제 메일·실제 카메라).
-- **병합 시점(2026-11-29):** 이 PR(#148)에 비밀번호 재설정 6자리 코드 FE([계획 0101](0101-password-reset-short-code.md))를 합쳤다. **DB 020 적용과 BE 운영 배포가 끝난 뒤에 병합한다**(develop 병합 = Vercel 배포).
+- **병합 시점(2026-11-29):** 이 PR(#148)에 비밀번호 재설정 6자리 코드 FE([계획 0101](../active/0101-password-reset-short-code.md))를 합쳤다. **DB 020 적용과 BE 운영 배포가 끝난 뒤에 병합한다**(develop 병합 = Vercel 배포).
 - **배포 주의:** 웹 버튼은 Vercel 배포 즉시 보이지만 앱 쪽은 새 EXE가 있어야 한다. 옛 EXE 사용자는 눌러도 반응이 없으니 새 EXE를 먼저(또는 같이) 배포한다.
 - **문구 개선(FE 제안서 할 일 10, 11/29 같은 브랜치):** 메일 요청 뒤 스팸함 안내, 발송 실패(503 `MAIL_UNAVAILABLE`)·요청 많음(429) 뒤 버튼에 60초 남은 시간,
   서버가 늦음(15초)·500번대를 「네트워크 확인」과 나눔. 개발자 도구 「계정 인증 흐름」에 「발송 실패 응답」을 더함. 문구 목록은 [FE 예외 처리 모음](../../design/fe/fe-exception-log.md).

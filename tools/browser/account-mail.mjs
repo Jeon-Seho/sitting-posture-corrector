@@ -12,7 +12,7 @@ await mkdir(artifacts,{recursive:true})
 const profile=await mkdtemp(artifacts+sep+'profile-')
 const browser=await launchChrome({executable,port:19458,profile,artifactFolder:artifacts})
 const c=browser.cdp
-let registerCount=0,verified=false,linked=false,linkVerified=false,resetDone=false
+let registerCount=0,verified=false,linked=false,linkVerified=false,resetDone=false,resetChecked=false
 const calls=[]
 const view={user_id:'89',email:'synthetic@example.test',profile:{name:'합성 계정',age:30,occupation:'합성 시험'},today:'2026-11-16',access_token:'synthetic-access-token',token_type:'Bearer',expires_in:1800}
 c.on('Fetch.requestPaused',async({requestId,request})=>{
@@ -25,8 +25,9 @@ c.on('Fetch.requestPaused',async({requestId,request})=>{
  else if(path.endsWith('/email-verification/requests'))code=202
  else if(path.endsWith('/email-verification/confirm')){code=body.token==='123456'?204:410;verified=code===204}
  else if(path.endsWith('/password-reset/requests'))code=202
- else if(path.endsWith('/password-reset/validate'))code=body.token==='synthetic-link-code'?204:410
- else if(path.endsWith('/password-reset/confirm')){code=body.new_password==='synthetic-old-password'?400:204;value={code:'PASSWORD_REUSED'};resetDone=code===204}
+ // Codes only since 11/30 (plan 0101): a link token in the body is a contract error.
+ else if(path.endsWith('/password-reset/validate')){code='token' in body?400:body.email===view.email&&body.code==='K7M4QX'?204:410;resetChecked=code===204}
+ else if(path.endsWith('/password-reset/confirm')){assert.equal(resetChecked,true);assert.deepEqual([body.email,body.code],[view.email,'K7M4QX']);code=body.new_password==='synthetic-old-password'?400:204;value={code:'PASSWORD_REUSED'};resetDone=code===204}
  else if(path.endsWith('/register')){assert.equal(verified,true);registerCount++;value=view}
  else if(path.endsWith('/pending-link/verify')){linkVerified=true;code=204}
  else if(path.endsWith('/pending-link/confirm')){assert.equal(linkVerified,true);linked=true;value=view}
@@ -54,20 +55,25 @@ try{
  await fill('email',view.email);await fill('password','synthetic-new-password');await fill('name',view.profile.name);await fill('age','30');await fill('occupation','합성 시험');await submit()
  await wait('회원가입 · 이메일 인증');assert.equal(registerCount,0)
  await browser.screenshot('signup-email-request')
- await submit();await wait('6자리 인증 코드');await fill('mail-token','000000');await submit();await wait('만료')
- await fill('mail-token','123456');await submit();await wait('이메일 인증이 완료');assert.equal(registerCount,0)
+ await click('코드 받기');await wait('메일의 6자리 코드');await fill('mail-code','000000');await submit();await wait('남은 횟수 4번')
+ await fill('mail-code','123456');await submit();await wait('이메일 인증이 완료');assert.equal(registerCount,0)
  await click('회원가입 계속하기');await wait('계정 정보');await submit();await wait('자세 등록');assert.equal(registerCount,1)
  console.log('PASS browser: registration waits for email verification; failed code cannot continue')
- await navigate('#password-reset?token=synthetic-link-code');await wait('기존 비밀번호와 다른')
+ // An old mail link opens nothing and only loses its token (plan 0101, 11/30).
+ await navigate('#password-reset?token=synthetic-link-code');await wait('비밀번호 찾기')
  assert.equal(await c.evaluate('location.hash'),'')
+ assert.equal(await c.evaluate('!!document.querySelector("input[name=mail-code], input[name=new-password]")'),false)
+ await click('비밀번호 찾기');await wait('코드 받기');await fill('email',view.email);await click('코드 받기');await wait('메일의 6자리 코드')
+ await browser.screenshot('password-find-code')
+ await fill('mail-code','k7m-4qx');await submit();await wait('확인됨');await wait('기존 비밀번호와 다른')
  await fill('new-password','synthetic-new-password');await fill('password-again','mismatched-password');await submit();await wait('서로 달라요');assert.equal(resetDone,false)
  await fill('new-password','synthetic-old-password');await fill('password-again','synthetic-old-password');await submit();await wait('기존 비밀번호와 다른 새 비밀번호를 입력해')
  await fill('new-password','synthetic-new-password');await fill('password-again','synthetic-new-password');await submit();await wait('비밀번호를 재설정했어요');assert.equal(resetDone,true)
- console.log('PASS browser: link validation, URL removal, password mismatch and reuse rejection, reset completion')
+ console.log('PASS browser: old link ignored, email + 6-character code on one screen, password mismatch and reuse rejection, reset completion')
  await navigate('#social-link');await wait('이미 가입된 계정이 있어요');await browser.screenshot('discord-account-collision');await submit();await wait('기존 계정으로 본인 확인');await fill('link-password','synthetic-password');await submit();await wait('Discord 계정을 연결할까요?');assert.equal(linked,false)
  await browser.screenshot('discord-link-confirmation');await submit();await wait('합성 계정');assert.equal(linked,true)
  console.log('PASS browser: Discord collision requires password and explicit approval before sign-in')
- await navigate('');await click('비밀번호 찾기');await wait('비밀번호 찾기 메일 받기')
+ await navigate('');await click('비밀번호 찾기');await wait('코드 받기');await fill('email',view.email);await click('코드 받기');await wait('메일의 6자리 코드')
  for(const [width,theme] of [[390,'light'],[690,'dark'],[1360,'light']]){
   await c.call('Emulation.setDeviceMetricsOverride',{width,height:860,deviceScaleFactor:1,mobile:false})
   await c.invoke(`function(theme){document.documentElement.dataset.theme=theme}`,theme)
@@ -75,7 +81,7 @@ try{
   assert.equal(await c.evaluate('document.documentElement.scrollWidth<=innerWidth'),true)
   await browser.screenshot('password-find-'+width+'-'+theme)
  }
- assert.equal(await c.evaluate(`Object.values(localStorage).some(v=>v.includes('synthetic-new-password')||v.includes('synthetic-link-code'))`),false)
+ assert.equal(await c.evaluate(`Object.values(localStorage).some(v=>v.includes('synthetic-new-password')||v.includes('K7M4QX'))`),false)
  assert.equal(browser.errors.length,0,browser.errors.join('\n'))
  console.log('PASS browser: light/dark, 390/690/1360 widths, no secret persistence or unexpected console errors')
 }finally{

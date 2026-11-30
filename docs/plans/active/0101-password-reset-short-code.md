@@ -1,168 +1,136 @@
-# 비밀번호 재설정 메일에 6자리 코드 (대문자+숫자)
+# 비밀번호 찾기를 메일의 6자리 코드로만 (대문자+숫자)
 
-- 상태: planned (2026-11-29 방향 확정, 구현 전)
-- 담당: DB → BE → FE 순서(아래 「누가 무엇을」). 계획 작성 FE
+- 상태: in progress (2026-11-29 방향 확정, **2026-11-30 링크 폐기로 변경**. DB 끝(#152), BE 끝(#154·#155 병합), FE 구현 끝 — 운영 배포 전)
+- 담당: DB(유진, sunshine-yj) → BE(유진, Kimyoujin 브랜치) → FE(우진 lellon0403·동욱 klaod-tech). 11/30 변경 결정 동욱
 - 시작일: 2026-11-29
-- 관련: [ADR 0050](../../decisions/0050-account-email-and-discord-link.md)(계정 메일), [ADR 0017](../../decisions/0017-desktop-app-shell-and-redesign.md) 결정 10,
-  [계획 0100](0100-desktop-app-mail-link.md)(데스크톱 앱 재설정 링크, PR #148), [계정 계약](../../../contracts/accounts.md), [계획 0096](0096-account-email-link-and-verification.md)(가입 6자리 코드)
+- 관련: [ADR 0050](../../decisions/0050-account-email-and-discord-link.md)(계정 메일), [ADR 0017](../../decisions/0017-desktop-app-shell-and-redesign.md) 결정 10(11/30 폐기),
+  [계획 0100](../completed/0100-desktop-app-mail-link.md)(데스크톱 앱 재설정 링크, 11/30 하지 않음), [계정 계약](../../../contracts/accounts.md), [계획 0096](0096-account-email-link-and-verification.md)(가입 6자리 코드)
 
 ## 한눈에 보기 (모든 파트 먼저 읽기)
 
-**지금:** 비밀번호 찾기 메일에 링크와 「인증 코드」가 있는데, 이 코드는 링크의 토큰(43자)을 그대로 붙인 것이다. 사람이 입력할 수 없어 복사·붙여넣기만 된다.
-데스크톱 앱 사용자는 이 때문에 브라우저로 넘어가야 했다.
+**11/29 계획:** 메일에 링크를 그대로 두고, 사람이 입력할 6자리 코드를 함께 보낸다.
 
-**바꾼 뒤:** 메일에 **링크는 그대로** 두고, 그 아래 「인증 코드」를 **대문자+숫자 6자리**(예: `K7M-4QX`)로 바꾼다.
-사용자는 비밀번호 찾기 화면에 **이메일 + 6자리**를 넣으면 된다(앱·웹 어디서든).
+**11/30 변경(지금 기준):** **링크를 없애고 6자리 코드만** 보낸다. 웹·데스크톱 앱 모두 비밀번호 찾기 화면에 **이메일 + 6자리**를 넣는다.
+입력 형식이 하나라 화면·서버·메일이 단순해지고, 데스크톱 앱 사용자를 브라우저로 넘기는 일(계획 0100)도 필요 없다.
 
 ```
 메일
-  ├─ 링크  https://app.posegood.site/#password-reset?token=<43자>   ← 지금과 같음(웹에서 한 번 누르기)
-  └─ 코드  K7M-4QX                                                 ← 새로 바뀜(앱·웹에서 직접 입력)
+  └─ 코드  K7M-4QX   (5분, 틀린 코드 5번까지)
 
-화면(비밀번호 찾기)
-  이메일 입력 → 「메일 받기」 → [이메일 + 6자리 코드] → 「확인」 → 새 비밀번호 두 번 → 「저장」
+화면(비밀번호 찾기, 한 화면에서 아래로 열림)
+  이메일 [          ] [코드 받기]
+                 ↓
+  메일의 6자리 코드 [          ] [재전송 38초]   4:52
+                 ↓ 코드가 맞으면 위 두 줄이 「✓ 이메일 확인됨」 한 줄로 접힘
+  새 비밀번호 / 새 비밀번호 확인
+  [ 새 비밀번호 저장 ]
 ```
 
-**세 파트가 같이 봐야 하는 약속(이것만 맞으면 따로 해도 꼬이지 않는다):**
+**세 파트가 같이 봐야 하는 약속:**
 
 | 약속 | 값 |
 |---|---|
+| 메일 내용 | **6자리 코드만**(링크 없음). 메일에는 `XXX-XXX`로 보임 |
 | 코드 글자 | `23456789ABCDEFGHJKMNPQRSTUVWXYZ` 31자(헷갈리는 `0 O 1 I L` 뺌) |
-| 코드 길이 | 6자. 메일에는 `XXX-XXX`로 보이고, 저장·비교는 6자 |
 | 입력 정리 | 대문자로 바꾸고 공백·`-`를 뺀 뒤 비교(서버가 한다. 화면도 같은 정리를 해서 보낸다) |
-| 틀린 횟수 | 메일 하나(행 하나)에 **5번**. 5번째 틀리면 그 코드와 링크 모두 무효 → 새 메일 |
-| 유효 시간 | 링크와 같음: 30분(`posegood.auth.password-reset.lifetime`), 새 메일을 받으면 이전 것 무효 |
-| API 본문 | 링크: `{token}` (지금과 같음) / 코드: `{email, code}`. 둘 다 있거나 둘 다 없으면 400 `INVALID_CONTRACT` |
-| 틀렸을 때 응답 | 지금과 같은 **410 `RESET_TOKEN_INVALID`**. 없는 이메일·틀린 코드·만료·5번 초과를 구분하지 않는다(가입 여부 노출 방지) |
-| DB | `password_reset_token`에 `code_hash`, `attempt_count` 두 칸 추가(migration 020, V2.9) |
-| 가입 인증 | 바꾸지 않는다(숫자 6자리 그대로) |
+| 시도 횟수 | 메일 하나(행 하나)에 **틀린 코드 5번**. 맞은 확인은 세지 않는다. 5번째 틀리면 그 메일의 코드 무효 → 새 메일 |
+| 유효 시간 | **5분**(`posegood.auth.password-reset.lifetime`). 새 메일을 받으면 이전 코드 무효 |
+| 다시 요청 | 계정마다 60초(지금과 같음). 화면은 버튼에 남은 초를 보인다 |
+| API 본문 | **`{email, code}`** / `{email, code, new_password}`만. `{token}`은 받지 않음(400 `INVALID_CONTRACT`) |
+| 틀렸을 때 응답 | **410 `RESET_TOKEN_INVALID`** 하나. 없는 이메일·틀린 코드·만료·5번 초과·사용됨을 구분하지 않는다(가입 여부 노출 방지). 5번째 실패는 화면이 직접 센다 |
+| 429 | 응답에 `Retry-After`(초). 화면은 그만큼 「코드 받기」를 막고 남은 초를 보인다 |
+| DB | `password_reset_token`의 `code_hash`, `attempt_count`(migration 020, V2.9, **develop 병합됨 #152**). `attempt_count` = 틀린 횟수 |
+| 가입 인증 | 원래 코드만 썼다(숫자 6자리, 15분). 화면은 같은 부품으로 바뀜 |
 
 ## 문제와 완료 기준
 
-- 비밀번호 찾기 메일에 링크와 **6자리 대문자+숫자 코드**가 함께 온다. 긴 토큰 문자열은 메일 본문에 따로 보이지 않는다(링크 안에만).
+- 비밀번호 찾기 메일에 **6자리 대문자+숫자 코드만** 온다. 링크·긴 토큰은 메일에 없다.
 - 화면에서 **이메일 + 6자리**로 새 비밀번호를 저장할 수 있다. 소문자·공백·`-`를 섞어 입력해도 된다.
-- 같은 메일의 코드를 5번 틀리면 링크·코드 모두 410이고, 새 메일을 받아야 한다.
-- 링크로 들어오는 흐름(웹, 데스크톱 앱 `posegood://`)은 지금과 똑같이 동작한다.
-- 이 변경 전에 보낸 메일(30분 안)의 긴 코드도 붙여 넣으면 동작한다(배포 전후 30분 동안).
+- 같은 메일의 코드를 5번 틀리면 410이고, 새 메일을 받아야 한다. 맞은 확인(validate 1번 + confirm 1번)은 횟수를 쓰지 않는다.
+- 코드는 5분 뒤 만료된다.
+- 옛 메일의 링크(`#password-reset?token=`)로 들어와도 아무 화면도 열지 않고 주소에서 토큰만 지운다. 데스크톱 앱은 `posegood://`를 등록하지 않는다.
 
 ## 범위와 제외
 
 | 파트 | 바꾸는 곳 |
 |---|---|
-| DB | `database/migrations/020_add_password_reset_code.sql`(새), `database/schema/schema_V2_9.sql`(새), ERD, `database/README.md` |
-| BE | `PasswordResetService`, `PasswordResetRepository`, `PasswordResetController`·`AccountContracts`, `PasswordResetMailer`, 시험 |
-| FE | `features/auth/mailApi.ts`, `MailAccessPage.tsx`, `AccountFlowPreview.tsx`(개발자 도구), 시험 |
-| 문서 | `contracts/accounts.md`, ADR 0050(결정 추가), FE 예외 처리 모음, 인계 문서 |
+| DB | migration 020·`schema_V2_9.sql`·ERD (끝, #152). 11/30 변경으로 칼럼은 그대로, README 메모 한 줄만 |
+| BE | `PasswordResetService`, `PasswordResetRepository`, `PasswordResetController`·`AccountContracts`, `PasswordResetMailer`, 요청 제한 응답, 시험 |
+| FE | `features/auth/mailApi.ts`, `MailAccessPage.tsx`, `AccountFlowPreview.tsx`, `app/LocalServiceApp.tsx`, `styles/login.css`, Electron 링크 처리 삭제, 시험 |
+| 문서 | `contracts/accounts.md`, ADR 0050 결정 5, ADR 0017 결정 10, 계획 0100, FE 예외 처리 모음·기능 명세·제안서·시나리오 확인표, 인계 문서 |
 
-**제외:** 가입 인증 코드(숫자 6자리 유지), 링크 형식·주소, 데스크톱 앱 `posegood://` 처리(계획 0100 그대로), 출처별 요청 제한 수치.
+**제외:** 가입 인증 코드의 글자·길이·유효 시간(숫자 6자리, 15분 그대로), 출처별 요청 제한 수치(15분에 5번).
 
 ## 누가 무엇을 (순서대로, 앞 단계가 끝나야 다음 단계를 배포)
 
-순서가 중요하다: **DB(020 적용) → BE 배포 → FE 배포.** BE는 020 칼럼이 없으면 시작하지 못하고, FE는 BE가 `{email, code}`를 받기 전에 배포하면 코드 입력이 400이 된다.
-개발은 동시에 해도 된다(위 약속 표만 지키면 된다).
+순서: **DB(020 적용) → BE 배포 → FE 배포.** FE는 BE가 `{email, code}`를 받기 전에 배포하면 코드 입력이 400이 된다.
 
-### 1. DB 담당
+### 1. DB — 유진 (끝, #152·#155 병합)
 
-1. 브랜치: `feature/db-password-reset-code` (develop에서).
-2. `database/migrations/020_add_password_reset_code.sql` — 019처럼 머리말(무엇을·왜·되돌리기)을 쓰고:
+1. migration 020·`schema_V2_9.sql`·ERD·README: develop에 병합됨(11/30, PR #152).
+2. 11/30 변경으로 할 일 하나: `database/README.md`의 「칼럼 설명은 실패 횟수지만 API는 시도를 센다」 메모(BE 브랜치 `1fe2392b`)를 지운다. 이제 API도 틀린 횟수만 센다.
+3. `token_hash`는 남긴다. 코드 해시가 `SHA-256(token_hash + ":" + 코드)`라 행마다 다른 키 역할을 한다. 링크가 없어져 이 값을 메일에 내보내지 않을 뿐이다. 칼럼을 없앨지는 BE와 정한다(없애면 migration 021).
+4. 운영 적용은 BE 배포와 같은 점검 시간에.
 
-   ```sql
-   SET NAMES utf8mb4;
-   ALTER TABLE password_reset_token
-     ADD COLUMN code_hash CHAR(64) NULL
-       COMMENT '「token_hash:6자리 코드」의 SHA-256(16진수 소문자 64자). 코드 원문은 메일에만 있다. NULL: V2.8 API가 만든 행(링크만)'
-       AFTER token_hash,
-     ADD COLUMN attempt_count TINYINT UNSIGNED NOT NULL DEFAULT 0
-       COMMENT '코드 확인 실패 횟수. API가 한도(5회)에 닿으면 그 행을 무효(consumed_at)로 만든다'
-       AFTER code_hash,
-     ADD CONSTRAINT ck_password_reset_token_code_hash CHECK (code_hash IS NULL OR CHAR_LENGTH(code_hash) = 64);
-   ```
+### 2. BE — 유진 (끝, #154·#155 병합)
 
-   - 되돌리기(머리말에): API를 V2.8 코드로 되돌린 뒤 `ALTER TABLE password_reset_token DROP CHECK ck_password_reset_token_code_hash, DROP COLUMN attempt_count, DROP COLUMN code_hash;`
-   - 기존 행은 `code_hash = NULL`로 남고 링크로만 쓸 수 있다(최대 30분, 다음 날 정리됨). 데이터 이전은 없다.
-   - 인덱스는 추가하지 않는다(이메일 → 계정 → 그 계정의 최신 행을 찾는다. 행이 적고 매일 정리됨).
-3. `database/schema/schema_V2_9.sql`: V2.8 복사 후 위 두 칸·CHECK를 표에 반영, 머리말 버전 V2.9.
-4. ERD(개념·논리) T-53에 두 칸 추가, `database/README.md`의 현재 버전·변경 이력.
-5. 검증: 빈 MySQL에 `schema_V2_8.sql` → `020` 적용 결과가 `schema_V2_9.sql`과 같은지(칼럼·CHECK 비교). README에 「V2.8 → V2.9 적용 후 확인」을 018·019처럼 적는다.
-   `schema_V2_8.sql`을 읽는 곳을 V2.9로 바꾸는 것은 BE가 한다(아래 BE 7).
-6. 운영 적용은 **BE 배포와 같은 점검 시간에**(020만 먼저 적용해도 V2.8 API는 새 칸을 쓰지 않아 문제없음 — 먼저 적용 가능).
+11/29 계획대로 만든 부분(코드 발급·저장, `{email, code}` 확인, V2.9 확인)은 그대로 두고 아래를 바꾼다.
 
-### 2. BE 담당
-
-1. 브랜치: `feature/backend-password-reset-code` (develop에서). DB의 020 파일이 develop에 들어온 뒤 통합 시험을 돌린다.
-2. 코드 만들기(`PasswordResetService.issue`): 토큰과 함께 코드 6자를 `SecureRandom`으로 31자 글자에서 뽑는다.
-   - 저장: `code_hash = sha256(token_hash + ":" + code)` — 행마다 다른 `token_hash`를 섞어 같은 코드라도 해시가 다르게.
-   - 링크 토큰·`lastIssued`·`consumeAll`·재발송 60초는 지금과 같다.
-3. 메일(`PasswordResetMailer.sendReset`): 마지막 두 줄을 바꾼다.
+1. **메일에서 링크를 지운다**(`PasswordResetMailer.sendReset`). 본문은 코드와 유효 시간만:
 
    ```
-   링크를 열 수 없다면 비밀번호 찾기 화면에 이메일과 아래 코드를 입력해 주세요(30분, 5번까지).
+   PoseGood 비밀번호 찾기 화면에 아래 코드를 입력해 주세요(5분, 5번까지).
    K7M-4QX
    ```
 
-   - 링크에서 토큰을 잘라 붙이던 줄(`link.substring(...)`)은 지운다. 메서드 인자에 `code`를 더한다.
-4. API(`/auth/password-reset/validate`, `/confirm`): 본문을 둘 중 하나로 받는다.
-   - `{token}` / `{token, new_password}` — 지금과 같은 처리.
-   - `{email, code}` / `{email, code, new_password}` — 새 처리:
-     1. `code` 정리: 대문자, 공백·`-` 제거. 31자 글자 6자가 아니면 410(시도로 세지 않음).
-     2. `email` 정리(`AccountService.normalize`) → 계정 → 그 계정의 **아직 쓰지 않았고 만료 전인 가장 최근 행**. 없으면 410.
-     3. 시도 세기(가입 인증의 `EmailVerificationRepository.attempt`와 같은 방식, 한 문장으로 원자적으로):
-        `UPDATE password_reset_token SET attempt_count=attempt_count+1 WHERE password_reset_token_id=? AND attempt_count<5 AND consumed_at IS NULL AND expires_at>?`
-        → 0행이면 410.
-     4. `MessageDigest.isEqual`로 `code_hash` 비교. 틀리면 410, 이때 `attempt_count`가 5가 됐으면 `consumed_at`을 채워 링크까지 무효로 한다.
-     5. 맞으면: validate는 204(소비하지 않음 — 지금 링크와 같음), confirm은 지금의 링크 완료와 같은 경로(`consume` → 비밀번호 저장 → `consumeAll` → 로그인 끊기).
-     - 맞은 시도도 1회로 센다(validate 1 + confirm 1 = 2). 5회 안에 충분하다.
-   - 둘 다 있거나 둘 다 없거나 `code`만 있고 `email`이 없으면 400 `INVALID_CONTRACT`(`ApiError.badRequest`).
-   - 본문 레코드(`AccountContracts`): `MailToken`·`PasswordResetConfirm`의 `token`에서 `@NotBlank`를 빼고(`@Size(max = 128)`만),
-     `email`(`@Email @Size(max = 254)`, 없어도 됨)·`code`(`@Size(max = 16)`, 없어도 됨)를 더한다. 둘 중 하나만 있는지는 서비스에서 확인한다.
-   - 응답 코드·`RESET_TOKEN_INVALID`·`PASSWORD_REUSED`·`INVALID_PASSWORD`는 지금과 같다. 410 이유는 구분하지 않는다.
-   - 비밀번호 재사용(400)일 때 링크와 같이 소비를 되돌려 다시 시도할 수 있게 한다(지금 동작 유지). 시도 횟수는 되돌리지 않는다.
-5. 시험(`AccountMailIntegrationTest` 등, 메일은 지금처럼 가짜):
-   - 코드로 validate·confirm 성공 / 소문자·공백·`-` 섞어도 성공
-   - 틀린 코드 5번 → 6번째는 맞는 코드도 410, 같은 메일의 링크도 410
-   - 없는 이메일·다른 계정 이메일 + 맞는 코드 → 410
-   - 새 메일 요청 뒤 이전 코드 410
-   - 본문 `{token, email, code}`·`{}`·`{code}` → 400
-   - V2.8 행(`code_hash` NULL)은 링크로 되고 코드로는 410
-   - 메일 본문에 43자 토큰이 링크 밖에 따로 나오지 않음
-6. `contracts/accounts.md`의 재설정 세 줄(50·51·70행 근처)을 위 본문·규칙으로 고친다.
-7. `schema_V2_8.sql`을 읽는 곳을 `schema_V2_9.sql`로 바꾼다(2026-11-29 기준 `git grep -l schema_V2_8`):
-   `backend/api/.../system/SchemaVerifier.java`(필수 칼럼에 `password_reset_token.code_hash`·`attempt_count` 추가, 문구 V2.9),
-   `backend/api/src/test/.../it/DisposableDatabase.java`, `backend/processing/.../ServiceSchemaVerifier.java`(+ 시험),
-   `infra/mysql/initdb/10-posegood-schema.sh`, `tools/test_mysql.py`, `frontend/src/features/auth/consents.test.ts`, `backend/README.md`.
-   이 API는 V2.8 DB에서 시작하지 않으므로 운영은 **020 적용 → 배포** 순서를 지킨다.
-8. 운영: 설정값 추가 없음.
+   - `UriComponentsBuilder`로 링크를 만드는 부분과 `POSEGOOD_APP_URL` 의존은 재설정에서 뺀다(다른 곳에서 쓰는지 확인).
+2. **`{token}` 본문을 받지 않는다.** `/password-reset/validate`, `/confirm`은 `{email, code}`(+ `new_password`)만. `token`이 있으면 400 `INVALID_CONTRACT`.
+3. **틀렸을 때만 센다.** 지금은 비교 전에 `attempt`로 먼저 센다(`PasswordResetRepository.attempt`, 「맞든 틀리든 한 번」). 코드가 맞으면 세지 않도록 바꾼다.
+   - 동시에 같은 행으로 여러 요청이 와도 틀린 횟수가 5를 넘지 않게(한 문장 `UPDATE … WHERE attempt_count < 5`로 틀린 경우에만 올림).
+   - 5번째 틀리면 `consumed_at`을 채워 그 메일을 무효로 한다(지금과 같음).
+4. **유효 시간 5분**: `posegood.auth.password-reset.lifetime` 30m → 5m.
+5. **429에 `Retry-After`(초)**: 출처 한도(15분에 5번)에 걸리면 남은 시간을 헤더로 준다. 가입 인증 요청도 같은 `RequestLimiter`라 함께.
+6. 410 이유는 지금처럼 나누지 않는다. 5번째 실패는 화면이 센다.
+7. 시험:
+   - 코드로 validate·confirm 성공, 맞은 확인 뒤 `attempt_count`가 0 그대로
+   - 틀린 코드 5번 → 6번째는 맞는 코드도 410
+   - `{token}`·`{token, email, code}`·`{}`·`{code}` → 400
+   - 5분 지난 코드 410, 새 메일 요청 뒤 이전 코드 410
+   - 메일 본문에 링크·43자 토큰이 없음
+   - 429 응답에 `Retry-After`
+8. 문서: `contracts/accounts.md`(재설정 세 줄, 429 헤더), ADR 0050 결정 5(링크 유지 → 링크 폐기, 틀린 시도만, 5분), `docs/backend-status.md`.
 
-### 3. FE 담당 (2026-11-29 PR #148에 합침)
+배포 때 이미 보낸 링크 메일은 바로 쓸 수 없게 된다. 유효 시간이 짧아 따로 대비하지 않는다.
 
-1. 브랜치: `feature/frontend-desktop-app-link`(PR #148). 처음에는 `feature/frontend-password-reset-code`로 따로 만들었다가 한 PR로 합쳤다(아래 결정 기록).
-2. `mailApi.ts`: `validate`·`reset`이 `{token}` 또는 `{email, code}`를 받게 한다(본문 그대로 보냄). 410 문구를
-   「코드가 맞지 않거나 만료됐어요. 5번 틀리면 새 메일을 받아야 해요.」로(링크는 지금 문구 유지).
-3. `MailAccessPage.tsx` 재설정 「코드」 단계:
-   - 칸 이름 「메일의 6자리 코드」, `maxLength`는 128 그대로(옛 메일의 긴 코드 붙여넣기 대비), `autoCapitalize="characters"`, `inputMode="text"`, 입력하면서 대문자로 보이게.
-   - 이메일이 비어 있으면(「이미 받은 링크·인증 코드 입력」으로 바로 온 경우) 같은 단계에 이메일 칸을 함께 보인다. 요청 단계에서 왔으면 그 이메일을 쓴다.
-   - 보낼 때: 정리한 값이 6자면 `{email, code}`, 16자 이상 base64url이면 옛 메일의 긴 코드로 보고 `{token}`(배포 전후 30분 대비). 그 밖은 서버에 보내지 않고 「메일의 6자리 코드를 입력해 주세요.」
-   - 링크로 들어온 흐름(`#password-reset?token=`)·데스크톱 앱 버튼은 바꾸지 않는다.
-4. 요청 뒤 안내: 「…메일의 링크를 열거나, 이 화면에 메일의 6자리 코드를 입력해 주세요. 메일이 보이지 않으면 스팸함도 확인해 주세요.」
-5. 개발자 도구 `AccountFlowPreview`: 합성 코드 `K7M4QX`, 「5번 틀림」 확인.
-6. 시험: 코드 정리(소문자·`-`·공백), 이메일 칸 보이기, 긴 코드 → `{token}`, 410 문구.
-7. 문서: FE 예외 처리 모음 A-2 문구, [이메일 인증 인계](../../design/email-account-handoff.md) 3절, ADR 0017 결정 10에 「앱 사용자는 코드로도」 한 줄.
+### 3. FE — 끝 (`feature/fe-password-reset-code-only`)
+
+PR #148(우진)의 메일 화면 위에서 11/30 변경을 반영했다. #148 병합 뒤 따로 PR로 올린다.
+
+- **링크 잔재 삭제:** `mailRoute`와 `#password-reset?token=`·`#verify-email?token=` 처리, 옛 긴 코드를 `{token}`으로 보내던 부분, 「PoseGood 앱에서 열기」(`features/desktop/appLink.ts`), 로그인 중 링크 안내, Electron `posegood://` 등록·처리(`electron/deep-link.cjs`, `main.cjs`, `scripts/deep-link.test.cjs`).
+  옛 링크로 들어오면 화면은 열지 않고 `isOldMailLink`로 주소에서 토큰만 지운다. 설치판 점검(`smoke-packaged-ui.mjs`)도 「옛 링크 → 로그인 화면, 토큰 지워짐」으로 바꿨다.
+- **한 화면에서 아래로 열기**(`MailAccessPage`): 이메일 칸 옆 「코드 받기」 → 코드 칸과 남은 시간 → (찾기) 이메일·코드 줄을 「✓ 확인됨」으로 접고 새 비밀번호. 제목은 바뀌지 않아 폼을 다시 그리지 않는다.
+  열릴 때는 `motion.css`의 `view-in`(260ms). 움직임 줄이기면 바로 나타난다. 가입 이메일 인증도 같은 부품(코드 확인에서 끝).
+- **시간과 횟수:** 「코드 받기」는 보낸 뒤 「재전송 N초」, 60초 뒤 「재전송」. 찾기는 코드 칸 옆에 남은 시간(5:00부터). 가입 코드(15분)는 시간을 보이지 않고 지나면 막기만 한다(11/30 동욱: 15분은 길어 표시가 필요 없음, 가입 유효 시간은 팀 협의 중이라 그대로). 틀린 410마다 「남은 횟수 N번」, 5번이면 코드 칸을 막고 「이 코드는 더 쓸 수 없어요. 재전송을 눌러 새 코드를 받아 주세요.」
+  화면을 나갔다 와도 이어지게 이 창 안에서만 기억한다(저장소에 쓰지 않음).
+- **오류:** 400을 이메일 형식·비밀번호 규칙·재사용·그 밖(「처음부터 다시」)으로 나눔. 429는 `Retry-After`만큼, 503(메일 발송 실패·메일 꺼짐)은 60초 동안 「코드 받기」를 막고 코드 칸을 열지 않음. 6자리 모양이 아니면 서버에 보내지 않음.
+- 개발자 도구 `AccountFlowPreview`: 합성 코드 `K7M-4QX`·`123456`, 「만료 응답」·「발송 실패 응답」·「요청 많음 응답(90초)」.
 
 ## 작업 단계
 
 - [x] 방향 결정(2026-11-29): 링크 유지 + 대문자·숫자 6자리 코드, 헷갈리는 글자 제외, 5번 제한
+- [x] **방향 변경(2026-11-30): 링크 폐기, 틀린 시도만 5번, 5분, 한 화면 구성**
 - [x] 현재 구현 확인(`PasswordResetService`·`Repository`·`Mailer`, 가입 인증의 시도 세기)
-- [x] DB: 020·V2.9·ERD (PR #152)
-- [x] BE: 코드 발급·메일·API·시험·계약 (PR #154). 11/30 후속 — 링크 삭제·틀린 코드만 세기·5분·429 `Retry-After`(`feature/backend-password-reset-code-only`)
-- [x] FE: 화면·시험·문서 — **PR #148에 합침**(`feature/frontend-desktop-app-link`). **BE 운영 배포 전에는 PR #148을 병합하지 않는다**(develop 병합 = Vercel 배포, 코드 입력이 400이 됨)
-- [x] ADR 0050에 결정 추가(BE PR에서, 11/30 링크 삭제로 결정 5 고침)
-- [ ] 운영: 020 적용 → BE 배포 → FE(Vercel) 배포 → 실제 메일로 확인
+- [x] DB: 020·V2.9·ERD (#152 병합), README 메모(#155)
+- [x] BE: 11/29 부분(코드 발급·`{email, code}`) — #154 병합
+- [x] BE: 11/30 변경(링크 삭제, `{token}` 거절, 틀린 것만, 5분, `Retry-After`) — #155 병합
+- [x] ADR 0050 결정 5 고침(#155)
+- [x] FE: 11/30 변경 — `feature/fe-password-reset-code-only`
+- [ ] 운영: 020 적용 → BE 배포 → FE(Vercel)·새 EXE 배포 → 실제 메일로 확인
 - [ ] 결과 기록 뒤 `completed/`로
 
 ## 결정과 진행 기록
 
-- **2026-11-29 링크는 유지하고 사람이 입력하는 코드만 짧게.** 웹은 링크 한 번이 가장 쉽고, 앱 사용자는 코드를 직접 입력하면 브라우저를 거치지 않는다.
-  계획 0100의 `posegood://` 넘기기는 그대로 둔다(링크를 누른 앱 사용자용).
+- **2026-11-29 링크는 유지하고 사람이 입력하는 코드만 짧게.** 웹은 링크 한 번이 가장 쉽고, 앱 사용자는 코드를 직접 입력하면 브라우저를 거치지 않는다. (11/30에 바꿈)
 - **숫자 대신 대문자+숫자.** 재설정은 남의 이메일로 시도할 수 있어(가입 코드는 요청한 브라우저에 묶임) 경우의 수가 중요하다.
   틀린 횟수 5번·재발송 60초에서 한 계정을 하루 내내 노리면 최대 1,440통 × 5번 = 7,200번이다.
   숫자 6자리(100만)는 약 0.7%, 31자 6자리(약 8.9억)는 약 0.0008%. 8자리는 입력만 불편해져 6자리로 정했다.
@@ -170,7 +138,16 @@
 - **이메일 + 코드**(쿠키에 묶지 않음): 휴대폰으로 메일을 보고 PC 앱에 입력해도 되게. 묶지 않는 대신 5번 제한과 410 이유 미구분으로 막는다.
 - **410 이유를 나누지 않음**: 「없는 이메일」과 「틀린 코드」가 같아야 가입 여부가 드러나지 않는다.
 - 가입 인증 코드(숫자 6자리, 요청한 브라우저 쿠키에 묶임)는 그대로 둔다. 맞출지는 나중에 팀이 정한다.
-- **2026-11-30 BE 후속(FE 동욱 요청서 「비밀번호 찾기: 메일 링크 삭제 · 틀린 코드만 세기 · 5분 · Retry-After」).**
+- **2026-11-29 FE를 PR #148에 합침(우진).** 같은 화면을 두 번 리뷰·배포하지 않으려고 한 PR로 묶었다. 대가: PR #148 병합(= Vercel 배포)은 020 적용과 BE 운영 배포 뒤.
+- **2026-11-30 링크 폐기(동욱).** 입력 형식이 「이메일 + 6자리」 하나여야 화면·메일·서버가 맞는다. 링크가 남으면 웹은 링크, 앱은 코드로 갈라지고, 앱으로 넘기는 `posegood://`(계획 0100)·로그인 중 링크 안내 같은 예외가 계속 생긴다. 계획 0100은 하지 않는다.
+- **2026-11-30 맞은 확인은 세지 않음(동욱).** 사용자는 「5번 틀리면」으로 이해한다. 맞은 확인까지 세면 실제로 틀릴 수 있는 횟수가 3번이 되어 안내와 어긋난다.
+- **2026-11-30 유효 시간 5분(동욱).** 코드를 바로 입력하는 흐름이라 5분이면 충분하다. 노출 시간이 짧을수록 안전하다.
+- **2026-11-30 5번째 실패는 화면이 센다.** 서버가 「5번 초과」를 따로 알려 주면 그 이메일이 가입돼 있음이 드러난다. 서버는 410 하나만 주고, 화면이 이 창에서 받은 410을 센다. 서버도 5번째에 그 메일을 무효로 하므로 결과가 같다.
+- **2026-11-30 다시 요청 간격은 60초 그대로.** 화면만 30초로 줄이면 서버가 60초 안의 요청을 202로 받고 메일은 보내지 않아, 「보냈어요」와 실제가 어긋난다. 바꾸려면 BE 설정(`resend-interval`)과 함께 바꾼다.
+- **2026-11-30 오류마다 다르게(동욱).** 429는 서버가 정한 시간만큼 막고 남은 초를 보인다(지금은 15분 한도에도 60초만 세서 다시 눌러도 429였다). 400은 원인별 문구(전에는 410과 같은 「코드가 맞지 않거나」로 보였다). 503은 「보냈어요」로 넘어간 것처럼 보이지 않게 막는다.
+- **2026-11-30 한 화면에서 아래로 열기(동욱).** 해외 대형 서비스(Google·Microsoft·Slack·Notion)는 단계마다 화면을 넘기지만, 그 이유는 계정마다 다음 화면이 갈라지기 때문(회사 로그인·여러 확인 수단)이다. 우리는 확인 수단이 이메일 코드 하나라 갈림길이 없다.
+  한 화면에 두면 5분·60초 표시를 함께 볼 수 있고, 다음 할 일이 바로 아래에 나타난다. 확인이 끝난 줄은 접어 높이를 아끼고 「끝났다」를 보인다(앱 최소 창 1180×760에서 스크롤 없음). 덮는 카드는 쓰지 않는다.
+- **2026-11-30 BE 후속(유진, #155. FE 동욱 요청서 「비밀번호 찾기: 메일 링크 삭제 · 틀린 코드만 세기 · 5분 · Retry-After」).**
   - 메일은 코드만 담는다(링크·토큰 없음). `token_hash`는 칼럼이 NOT NULL·UNIQUE이고 코드 해시의 행별 키라 계속 만들되 원문은 보내지 않는다. 재설정은 `posegood.auth.app-url`이 필요 없다(설정 자체는 Discord가 씀).
   - 링크 확인·완료 경로를 지우고 본문은 `{email, code}`만 받는다. `{token}`은 모르는 키라 400 `INVALID_CONTRACT`. 오류 코드 `RESET_TOKEN_INVALID`는 FE·계약이 쓰므로 이름을 두고 메시지만 「code」로.
   - 틀린 코드만 센다: 비교를 먼저 하고, 틀렸을 때만 `miss()` 한 문장(`SET consumed_at=IF(attempt_count+1>=5, …), attempt_count=attempt_count+1 … WHERE attempt_count<5 …`)으로 세고 5번째에 소비. MySQL은 SET을 왼쪽부터 계산해 `consumed_at`을 먼저 써야 한다. 행마다 틀릴 수 있는 횟수는 여전히 5번이라 추측 한도는 같다. DB 칼럼 설명이 이미 「실패 횟수」라 migration 없음.
@@ -180,19 +157,24 @@
 
 ## 검증 결과와 남은 한계
 
-계획 단계라 실행한 검증은 없다. 각 파트의 검증은 위 「누가 무엇을」의 시험 목록이 완료 기준이다.
+**2026-11-30 FE(`feature/fe-password-reset-code-only`, Windows):**
+- `npx vitest run` 133개 파일 1063개 통과, `tsc -b`·`npm run lint`·`vite build` 통과, `node --test` 스크립트 시험 8개 통과, `smoke-packaged-ui.mjs` 문법 확인.
+- 새 시험: 한 화면 흐름(이메일 → 코드 → 접힘 → 새 비밀번호), 이메일 형식 먼저 확인·Enter로 받기, 6자리 모양이 아니면 보내지 않음, 남은 횟수와 5번째 잠금, 60초 뒤 재전송, 5분 만료, 화면을 다시 열어도 남은 시간 이어짐, 429 `Retry-After`·503 막기, 저장 직전 만료, 가입 인증 15분, 400 종류 구분, 옛 링크는 열지 않고 토큰만 지움(로그인 전·로그인 중).
+- 브라우저(`tools/browser/account-mail.mjs`를 새 흐름으로 고침, 메일 기능을 켠 Vite + Chrome, 합성 응답): 가입 인증(틀린 코드 「남은 횟수 4번」 뒤 통과), 옛 링크는 로그인 화면만·토큰 지움, 이메일 + `k7m-4qx`로 확인 → 접힘 → 비밀번호 불일치·재사용 거절 → 완료, Discord 연결, 390·690·1360px 라이트·다크에서 넘침 없음 — 4개 모두 PASS. 1360px 라이트·690px 다크 캡처에서 이메일 칸 옆 「재전송 60초」, 코드 줄 오른쪽 5:00을 눈으로 확인했다.
+- 시험 중 찾은 것: 렌더 중에 모듈의 Map을 바로 읽으면 남은 시간이 갱신되지 않았다. 화면 값은 상태로 두고 Map은 다시 열 때 이어 받는 데만 쓴다.
 
-남은 질문(구현 전에 정하면 좋음, 정하지 않으면 위 기본값으로 진행):
-- 코드 확인에 출처(IP)별 제한을 더 둘지 — 기본값: 두지 않음(행마다 5번 + 재발송 60초로 충분).
-- 유효 시간을 30분에서 15분으로 줄일지 — 기본값: 링크와 같은 30분.
 - **2026-11-29 FE 구현(BE 배포 전).** `mailApi`에 `ResetProof`(`{token}` | `{email, code}`)·`resetProof()`·`normalizeResetCode()`를 두고 validate·confirm이 본문을 그대로 보낸다.
   화면은 「메일의 6자리 코드」 칸(최대 128자, 보이는 글자만 대문자), 이메일을 모르면 이메일 칸을 함께 보인다. 6자리도 옛 긴 코드(16~128자 base64url)도 아니면 서버에 보내지 않아 5번을 아낀다.
   틀린 코드의 410은 「코드가 맞지 않거나 만료됐어요. 5번 틀리면 새 메일을 받아야 해요.」, 링크는 이전 문구. 개발자 도구 합성 코드 `K7M-4QX`, 5번 틀리면 맞는 코드도 거절.
   확인: vitest 전체 1061개 중 1060 통과(실패 1개 `recordTimezone`은 이 변경 전에도 실패 — 이 PC에서 날짜가 「오전」 대신 「AM」으로 나옴), `tsc -b`·`vite build`·eslint 통과, 개발 서버에서 소문자 입력이 대문자로 보이고 이메일 없이 확인하면 안내가 뜨는 것을 봤다.
   남은 것: 실제 서버와 맞춰 보기는 BE 배포 뒤.
-- **2026-11-29 FE를 PR #148에 합침(FE 결정).** 따로 두면 #148(앱 링크·문구)은 먼저 나갈 수 있었지만, 같은 화면(`MailAccessPage`)을 두 번 리뷰·배포하지 않으려고 한 PR로 묶었다.
-  대가: **PR #148 병합(= Vercel 배포)은 020 적용과 BE 운영 배포 뒤**로 미뤄진다. 그 전에 병합하면 코드 입력이 400이 된다(링크·앱 넘기기는 정상).
-- **2026-11-30 BE 후속 검증**(`feature/backend-password-reset-code-only`): `python tools/dev.py check-backend` 통과(Java 시험 280개, 실패 0·MySQL 통합 32개 건너뜀, 바꾼 파일 Checkstyle 경고 없음).
+- **2026-11-30 BE 후속 검증(#155, 유진)**(`feature/backend-password-reset-code-only`): `python tools/dev.py check-backend` 통과(Java 시험 280개, 실패 0·MySQL 통합 32개 건너뜀, 바꾼 파일 Checkstyle 경고 없음).
   로컬 MySQL 8로 `backend/gradlew -p backend build -Pmysql-integration` 통과(api 204개·processing 76개, 건너뜀·실패 0). 그중 `PasswordResetMySqlIntegrationTest` 9개: 메일에 링크·43자 토큰 없음, 수명 5분, `miss()` 4번째까지 소비 안 함·5번째 소비, 동시 틀림 12번에 5번만 셈, 4번 틀린 뒤 맞는 확인·완료 성공, `{token}` 400, 출처 한도 429 `Retry-After`.
   `AccountMailIntegrationTest` 7개: 맞은 확인·재사용 400 뒤 `attempt_count` 0, `{token}` 본문 400, HTTP 429에 `Retry-After` 1~900.
   남은 것: 운영 배포 뒤 실제 메일 본문 확인, FE와 맞춰 보기(Vercel 웹에서 `Retry-After` 읽기 포함).
+
+남은 것:
+- 실제 서버와 맞춰 보기: #155(BE)가 develop에 병합됐다(11/30). 운영 BE 배포 뒤 Vercel 웹·EXE에서 코드 받기 → 확인 → 저장과 429 `Retry-After` 읽기를 확인한다.
+- 실제 SMTP 메일은 운영 배포 뒤.
+- 설치판 점검(`npm run test:developer-page`, `smoke-packaged-ui.mjs`)은 EXE가 필요해 돌리지 않았다.
+- 가입 인증 유효 시간(15분)을 바꿀지는 팀과 이야기 중이다. 그때까지 그대로 두고 화면에 시간을 보이지 않는다.
