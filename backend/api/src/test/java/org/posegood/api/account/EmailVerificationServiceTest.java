@@ -177,11 +177,16 @@ class EmailVerificationServiceTest {
 		return code.getValue();
 	}
 
+	/** 형식은 맞지만 받은 코드와 다른 코드(틀린 시도로 세어진다). */
+	private static String wrong(String code) {
+		return "222222".equals(code) ? "333333" : "222222";
+	}
+
 	@Test
-	void normalizedEmailAndSixDigitCodeAreBoundToTheBrowserAndConsumedOnce() {
+	void normalizedEmailAndSixCharacterCodeAreBoundToTheBrowserAndConsumedOnce() {
 		String id = service.request(" New@Example.test ", "client");
 		String code = code();
-		assertEquals(true, code.matches("[0-9]{6}"));
+		assertEquals(true, code.matches("[" + PasswordResetService.CODE_ALPHABET + "]{6}"));
 		assertThrows(ApiError.class, () -> service.confirm("another-browser", code));
 		service.confirm(id, code);
 		assertThrows(ApiError.class, () -> service.register(id, "other@example.test", () -> "bad"));
@@ -213,10 +218,30 @@ class EmailVerificationServiceTest {
 		String id = service.request("new@example.test", "client");
 		String code = code();
 		for (int i = 0; i < 5; i++) {
-			assertThrows(ApiError.class, () -> service.confirm(id, "wrong"));
+			assertThrows(ApiError.class, () -> service.confirm(id, wrong(code)));
 		}
 		assertEquals(5, rows.rows.get(0).attempts);
 		assertThrows(ApiError.class, () -> service.confirm(id, code));
+	}
+
+	@Test
+	void malformedInputIsRejectedWithoutUsingAnAttempt() {
+		String id = service.request("new@example.test", "client");
+		String code = code();
+		for (String malformed : new String[] {"wrong", "12345", "1234567", "OOOOOO", "ABC_DE", ""}) {
+			var invalid = assertThrows(ApiError.class, () -> service.confirm(id, malformed));
+			assertEquals(410, invalid.status());
+		}
+		assertEquals(0, rows.rows.get(0).attempts);
+		service.confirm(id, code);
+	}
+
+	@Test
+	void codeIsAcceptedInLowerCaseWithSpacesOrDash() {
+		String id = service.request("new@example.test", "client");
+		String code = code();
+		service.confirm(id, " " + code.substring(0, 3).toLowerCase(java.util.Locale.ROOT) + "-" + code.substring(3) + " ");
+		assertEquals("created", service.register(id, "new@example.test", () -> "created"));
 	}
 
 	@Test

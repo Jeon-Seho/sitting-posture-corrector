@@ -37,24 +37,19 @@ export function emailLooksValid(value: string) {
   return email.length <= 254 && /^[^@\s]+@[^@\s]+$/.test(email)
 }
 
-/** 재설정 메일 코드 글자(계획 0101). 헷갈리는 0 O 1 I L은 서버가 만들지 않는다. */
-export const RESET_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
-const RESET_CODE = new RegExp(`^[${RESET_CODE_ALPHABET}]{6}$`)
-const VERIFY_CODE = /^[0-9]{6}$/
+/** 메일 코드 글자(계획 0101). 가입 인증과 비밀번호 찾기가 같다. 헷갈리는 0 O 1 I L은 서버가 만들지 않는다. */
+export const MAIL_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
+const MAIL_CODE = new RegExp(`^[${MAIL_CODE_ALPHABET}]{6}$`)
 
 /** 서버와 같은 정리: 대문자로 바꾸고 공백·`-`를 뺀다. */
-export function normalizeResetCode(value: string) {
+export function normalizeMailCode(value: string) {
   return value.toUpperCase().replace(/[\s-]/g, '')
 }
 
-/** The code to send, or null when it cannot be a code (not sent, so it does not use up a try). */
-export function mailCode(purpose: MailPurpose, input: string): string | null {
-  if (purpose === 'verify') {
-    const code = input.trim()
-    return VERIFY_CODE.test(code) ? code : null
-  }
-  const code = normalizeResetCode(input)
-  return RESET_CODE.test(code) ? code : null
+/** The code to send, or null when it cannot be a code (not sent, so it does not use up a try). Same shape for both purposes. */
+export function mailCode(input: string): string | null {
+  const code = normalizeMailCode(input)
+  return MAIL_CODE.test(code) ? code : null
 }
 
 /** 서버 본문과 같은 모양: 이메일과 메일의 6자리 코드. */
