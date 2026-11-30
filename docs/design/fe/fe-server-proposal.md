@@ -238,8 +238,8 @@ FE(klaod-tech)가 직접 하는 일이다. 할 일 2(발표용 예시 기록·�
 | 5 | 정식 공개 때 검색 노출 막기 지우기 | 정식 공개 |
 | 7 | API 주소 `/v2` 삭제 배포 대응 | BE 브랜치 develop 병합 뒤 |
 | 8 | 브라우저 저장 키에서 버전 빼기 | 코드 끝, 할 일 7과 같이 배포(서버와 무관) |
-| 9 | 데스크톱 앱에서 재설정 링크 이어 받기 ([계획 0100](../../plans/active/0100-desktop-app-mail-link.md)) | 코드 끝(브랜치 `feature/frontend-desktop-app-link`), 설치판 점검 모드 시험 끝, 실제 등록·「열기」 확인 전 |
-| 10 | 메일 화면 문구 개선(스팸함 안내, 발송 실패 뒤 60초 대기 표시) | 코드 끝(같은 브랜치, 11/29). 문구는 [FE 예외 처리 모음](fe-exception-log.md) A-2·B-2. 실제 메일 발송 실패는 확인 전 |
+| 9 | ~~데스크톱 앱에서 재설정 링크 이어 받기~~ ([계획 0100](../../plans/completed/0100-desktop-app-mail-link.md)) | **11/30 하지 않음.** 메일 링크를 없애고 6자리 코드만 쓰기로 함([계획 0101](../../plans/active/0101-password-reset-short-code.md)). `posegood://` 코드는 `feature/fe-password-reset-code-only`에서 지움 |
+| 10 | 메일 화면 개선(스팸함 안내, 발송 실패·429 대기, 11/30 한 화면 구성·코드만·5분·틀린 횟수) | 코드 끝(11/29 #148, 11/30 `feature/fe-password-reset-code-only`). 문구는 [FE 예외 처리 모음](fe-exception-log.md) A-2·B-2·D. BE 11/30 변경 배포 전, 실제 메일 발송 실패는 확인 전 |
 
 #### 할 일 1. 탈퇴한 계정 문의 안내
 
@@ -339,7 +339,7 @@ FE(klaod-tech)가 직접 하는 일이다. 할 일 2(발표용 예시 기록·�
 
 - **지금 안 하는 이유:** 드물고, 생겨도 다시 로그인하면 끝난다(11/29 FE 결정). 사용자 신고가 생기면 아래 고치는 법으로 한다.
 - **한줄요약:** 로그인 유지 쿠키가 바뀐 직후 약 30초 안에 앱이 **강제로** 꺼지면, 다시 켰을 때 로그아웃돼 있다.
-- **발단:** 11/29 로컬 서버(Docker compose)로 데스크톱 앱 사용자 흐름을 시험하다 발견([계획 0100](../../plans/active/0100-desktop-app-mail-link.md) 검증 기록).
+- **발단:** 11/29 로컬 서버(Docker compose)로 데스크톱 앱 사용자 흐름을 시험하다 발견([계획 0100](../../plans/completed/0100-desktop-app-mail-link.md) 검증 기록).
   - 같은 프로필에서 가입 2초 뒤 강제 종료 → 다시 켜면 `POST /auth/refresh` 401, 로그인 화면.
   - 가입 40초 뒤 강제 종료 → 자동 로그인 유지(200).
   - 창을 닫는 정상 종료 → 매번 자동 로그인 유지.
@@ -379,7 +379,7 @@ Spark J1·J2·J3(cron) ─ MySQL·HDFS
 | 앱 | 화면 출처 | 비고 |
 |---|---|---|
 | 웹 | `https://app.posegood.site`(Vercel, 포크 develop) | 다른 탭에 가도 측정이 이어진다(프레임 타이머 Worker, `features/camera/frameTimer.ts`). 작은 카메라 창은 없다([ADR 0017](../../decisions/0017-desktop-app-shell-and-redesign.md)) |
-| 데스크톱(Electron, `frontend/electron/`) | 설치용은 웹 주소를 연다(F14, [ADR 0017](../../decisions/0017-desktop-app-shell-and-redesign.md) 결정 8). 개발 실행은 로컬 개발 서버 | 작은 카메라 창, 앱 밖 알림 팝업, 시작 프로그램, 측정 중 닫기 확인, `posegood://` 재설정 링크 받기([계획 0100](../../plans/active/0100-desktop-app-mail-link.md)) |
+| 데스크톱(Electron, `frontend/electron/`) | 설치용은 웹 주소를 연다(F14, [ADR 0017](../../decisions/0017-desktop-app-shell-and-redesign.md) 결정 8). 개발 실행은 로컬 개발 서버 | 작은 카메라 창, 앱 밖 알림 팝업, 시작 프로그램, 측정 중 닫기 확인(`posegood://` 재설정 링크 받기는 11/30 지움, [계획 0100](../../plans/completed/0100-desktop-app-mail-link.md)) |
 
 **앱이 하는 일과 안 하는 일**
 
