@@ -267,6 +267,131 @@ class PasswordResetServiceTest {
 		verify(resets, never()).findLive(anyLong(), any());
 	}
 
+	private static final String CODE = "K7M4QX";
+
+	/** 링크 토큰 {@code token}과 코드 {@code code}(null이면 V2.8 링크 전용 행)로 만든 살아 있는 행. */
+	private static PasswordResetRepository.Live live(long id, long owner, String token, String code) {
+		String tokenHash = PasswordResetService.hash(token);
+		return new PasswordResetRepository.Live(id, owner, tokenHash,
+			code == null ? null : PasswordResetService.codeHash(tokenHash, code));
+	}
+
+	private static AccountContracts.PasswordResetProof byCode(String email, String code) {
+		return new AccountContracts.PasswordResetProof(null, email, code);
+	}
+
+	private void assertInvalid(org.junit.jupiter.api.function.Executable call) {
+		var error = assertThrows(ApiError.class, call);
+		assertEquals(410, error.status());
+		assertEquals("RESET_TOKEN_INVALID", error.code());
+	}
+
+	/** 입력 정리(계획 0101): 대문자, 공백·{@code -} 제거 뒤 31자 글자 6자만 코드로 본다. */
+	@Test
+	void codeInputIsNormalized() {
+		for (var input : new String[] {"K7M4QX", "k7m-4qx", " K7M 4QX ", "k7m\t4qx", "K-7-M-4-Q-X"}) {
+			assertEquals(CODE, PasswordResetService.normalizeCode(input), input);
+		}
+		for (var input : new String[] {"", "K7M4Q", "K7M4QX2", "K7M4QO", "K7M4Q0", "K7M4QI", "K7M4Q1", "K7M4QL",
+			"K7M_4QX", "------"}) {
+			assertEquals(null, PasswordResetService.normalizeCode(input), input);
+		}
+	}
+
+	/** 형식이 틀린 코드는 410이고 계정을 찾지도, 시도로 세지도 않는다. */
+	@Test
+	void malformedCodeIsInvalidWithoutCounting() {
+		for (var input : new String[] {"K7M4Q", "K7M4QO", "123456789"}) {
+			assertInvalid(() -> service.validate(byCode("user@example.test", input)));
+		}
+		verify(accounts, never()).findEmail(anyString());
+		verify(resets, never()).attempt(anyLong(), any(), anyInt());
+	}
+
+	/** 없는·닫힌·비밀번호 없는 계정은 410이고 어떤 행도 세지 않는다(가입 여부를 드러내지 않음). */
+	@Test
+	void unknownClosedOrPasswordlessAccountIsInvalidWithoutCounting() {
+		when(accounts.findEmail("closed@example.test")).thenReturn(account(5, false));
+		when(accounts.findEmail("social@example.test"))
+			.thenReturn(new AccountRepository.Account(7, "social@example.test", null, PROFILE, true, 1, true));
+		for (var email : new String[] {"nobody@example.test", "closed@example.test", "social@example.test"}) {
+			assertInvalid(() -> service.validate(byCode(email, CODE)));
+		}
+		verify(resets, never()).findLive(anyLong(), any());
+		verify(resets, never()).attempt(anyLong(), any(), anyInt());
+	}
+
+	/** 살아 있는 행이 없거나 V2.8 API가 만든 링크 전용 행이면 410이고 세지 않는다. */
+	@Test
+	void missingOrLinkOnlyRowIsInvalidWithoutCounting() {
+		when(accounts.findEmail("user@example.test")).thenReturn(account(4, true));
+		assertInvalid(() -> service.validate(byCode("user@example.test", CODE)));
+		when(resets.findLive(4L, NOW)).thenReturn(live(11, 4, "tok", null));
+		assertInvalid(() -> service.validate(byCode("user@example.test", CODE)));
+		verify(resets, never()).attempt(anyLong(), any(), anyInt());
+	}
+
+	/** 시도를 다 썼으면(UPDATE 0행) 맞는 코드라도 비교하지 않고 410. */
+	@Test
+	void spentAttemptsAreInvalidEvenForTheRightCode() {
+		when(accounts.findEmail("user@example.test")).thenReturn(account(4, true));
+		when(resets.findLive(4L, NOW)).thenReturn(live(11, 4, "tok", CODE));
+		when(resets.attempt(11L, NOW, 5)).thenReturn(0);
+		assertInvalid(() -> service.validate(byCode("user@example.test", CODE)));
+		verify(resets, never()).exhaust(anyLong(), any(), anyInt());
+	}
+
+	/** 틀린 코드: 센 뒤 410, 5번에 닿았으면 행을 소비하도록 exhaust를 부른다. 다른 행의 코드도 틀린 코드다. */
+	@Test
+	void wrongCodeIsCountedAndExhaustsAtTheLimit() {
+		when(accounts.findEmail("user@example.test")).thenReturn(account(4, true));
+		when(resets.findLive(4L, NOW)).thenReturn(live(11, 4, "tok", CODE));
+		when(resets.attempt(11L, NOW, 5)).thenReturn(1);
+		assertInvalid(() -> service.validate(byCode("user@example.test", "AAAAAA")));
+		verify(resets).exhaust(11L, NOW, 5);
+		verify(resets, never()).consume(anyLong(), any());
+		verify(accountService, never()).applyResetPassword(anyLong(), anyString());
+	}
+
+	/** 맞는 코드 validate: 이메일·코드를 정리해 한 번 세고, 소비하지 않는다(링크 확인과 같음). */
+	@Test
+	void rightCodeValidatesWithoutConsuming() {
+		when(accounts.findEmail("user@example.test")).thenReturn(account(4, true));
+		when(resets.findLive(4L, NOW)).thenReturn(live(11, 4, "tok", CODE));
+		when(resets.attempt(11L, NOW, 5)).thenReturn(1);
+		service.validate(byCode(" User@Example.test ", "k7m-4qx"));
+		verify(resets).attempt(11L, NOW, 5);
+		verify(resets, never()).exhaust(anyLong(), any(), anyInt());
+		verify(resets, never()).consume(anyLong(), any());
+	}
+
+	/** 맞는 코드 confirm: 링크 완료와 같은 경로(한 번 소비 → 새 비밀번호 → 남은 행 무효 → 로그인 끊기). */
+	@Test
+	void rightCodeConfirmsLikeTheLink() {
+		when(accounts.findEmail("user@example.test")).thenReturn(account(4, true));
+		when(accounts.find(4L)).thenReturn(account(4, true));
+		when(resets.findLive(4L, NOW)).thenReturn(live(11, 4, "tok", CODE));
+		when(resets.attempt(11L, NOW, 5)).thenReturn(1);
+		when(resets.consume(11L, NOW)).thenReturn(1);
+		service.confirm(new AccountContracts.PasswordResetConfirm(null, "user@example.test", "K7M 4QX",
+			"a-new-password-123"));
+		verify(resets).consume(11L, NOW);
+		verify(accountService).applyResetPassword(4L, "a-new-password-123");
+		verify(resets).consumeAll(4L, NOW);
+		verify(events).publishEvent(new AccountService.LoginsRemoved(4L));
+		verify(resets, never()).exhaust(anyLong(), any(), anyInt());
+	}
+
+	/** 새 비밀번호 규칙을 먼저 본다: 400이고 시도를 쓰지 않는다. */
+	@Test
+	void badNewPasswordFailsBeforeCountingAnAttempt() {
+		var error = assertThrows(ApiError.class, () -> service.confirm(
+			new AccountContracts.PasswordResetConfirm(null, "user@example.test", CODE, "short")));
+		assertEquals("INVALID_PASSWORD", error.code());
+		verify(accounts, never()).findEmail(anyString());
+		verify(resets, never()).attempt(anyLong(), any(), anyInt());
+	}
+
 	/** 기능이 꺼져 있으면 본문을 보기 전에 404다(지금과 같음). */
 	@Test
 	void disabledResetAnswers404BeforeCheckingTheBody() {

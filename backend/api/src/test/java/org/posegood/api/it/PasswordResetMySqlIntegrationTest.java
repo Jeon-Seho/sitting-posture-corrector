@@ -1,5 +1,6 @@
 package org.posegood.api.it;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -365,5 +366,161 @@ class PasswordResetMySqlIntegrationTest {
 		assertEquals(0, resets.consume(live.id(), now));
 		// 살아 있는 최신 행은 이제 링크 전용 행이다.
 		assertEquals(linkOnly.id(), resets.findLive(owner, now).id());
+	}
+
+	private ApiClient.Response validateCode(String email, String code) throws Exception {
+		return client().post("/auth/password-reset/validate",
+			MAPPER.createObjectNode().put("email", email).put("code", code));
+	}
+
+	private ApiClient.Response confirmCode(String email, String code, String password) throws Exception {
+		return client().post("/auth/password-reset/confirm",
+			MAPPER.createObjectNode().put("email", email).put("code", code).put("new_password", password));
+	}
+
+	private ApiClient.Response validateLink(String token) throws Exception {
+		return client().post("/auth/password-reset/validate", MAPPER.createObjectNode().put("token", token));
+	}
+
+	/**
+	 * 메일 발급과 같게(이전 행 소비 → 링크+코드 한 행) DB에 넣고 링크 토큰을 돌려준다. 요청 경로는 출처 한도 때문에
+	 * {@link #mailedLinkResetsOnceAndEndsLogins}에서만 부르므로, 코드 시험은 이렇게 행을 만든다.
+	 */
+	private String issue(long owner, String code) {
+		String token = "tok-" + UUID.randomUUID();
+		String tokenHash = Json.sha256(token.getBytes(StandardCharsets.UTF_8));
+		Instant now = Instant.now();
+		resets.consumeAll(owner, now);
+		resets.insert(owner, tokenHash,
+			code == null ? null : Json.sha256((tokenHash + ":" + code).getBytes(StandardCharsets.UTF_8)),
+			now, now.plus(Duration.ofMinutes(30)));
+		return token;
+	}
+
+	/** 링크 토큰으로 찾은 행의 {attempt_count, 소비됨(1/0)}. */
+	private int[] state(String token) throws SQLException {
+		try (var connection = database.connect();
+			var query = connection.prepareStatement(
+				"SELECT attempt_count,consumed_at IS NOT NULL FROM password_reset_token WHERE token_hash=?")) {
+			query.setString(1, Json.sha256(token.getBytes(StandardCharsets.UTF_8)));
+			var row = query.executeQuery();
+			assertTrue(row.next());
+			return new int[] {row.getInt(1), row.getInt(2)};
+		}
+	}
+
+	/** 3-8 #1·#2: 섞인 입력으로 코드 validate → confirm, 시도 2번, 새 비밀번호로 로그인, 같은 메일의 링크는 이제 410. */
+	@Test
+	void codeResetsWithMixedInputUsingTwoAttempts() throws Exception {
+		String email = email();
+		assertEquals(200, client().register(email).status());
+		var stale = client();
+		assertEquals(200, stale.login(email, "synthetic-password-1").status());
+		String token = issue(userId(email), "K7M4QX");
+
+		assertEquals(204, validateCode(email, "k7m-4qx").status());
+		assertArrayEquals(new int[] {1, 0}, state(token));
+		var done = confirmCode(email, " K7M 4QX ", "synthetic-password-2");
+		assertEquals(204, done.status());
+		assertNull(done.body());
+		assertArrayEquals(new int[] {2, 1}, state(token));
+		assertEquals(401, stale.refresh().status());
+		assertEquals(401, client().login(email, "synthetic-password-1").status());
+		assertEquals(200, client().login(email, "synthetic-password-2").status());
+		assertEquals(410, validateLink(token).status());
+		assertEquals(410, validateCode(email, "K7M4QX").status());
+	}
+
+	/** 3-8 #3·#4: 틀린 코드 5번 → 5번째에 행 소비, 그 뒤 맞는 코드도 같은 메일의 링크도 410. 형식이 틀린 코드는 세지 않는다. */
+	@Test
+	void fiveWrongCodesInvalidateTheCodeAndTheLink() throws Exception {
+		String email = email();
+		assertEquals(200, client().register(email).status());
+		String token = issue(userId(email), "K7M4QX");
+
+		assertEquals(410, validateCode(email, "K7M4Q").status());
+		assertEquals(410, validateCode(email, "K7M4QO").status());
+		assertArrayEquals(new int[] {0, 0}, state(token));
+		for (int i = 1; i <= 4; i++) {
+			var wrong = validateCode(email, "AAAAAA");
+			assertEquals(410, wrong.status());
+			assertEquals("RESET_TOKEN_INVALID", wrong.body().get("code").asString());
+			assertArrayEquals(new int[] {i, 0}, state(token));
+		}
+		assertEquals(410, confirmCode(email, "AAAAAA", "synthetic-password-2").status());
+		assertArrayEquals(new int[] {5, 1}, state(token));
+		assertEquals(410, validateCode(email, "K7M4QX").status());
+		assertEquals(410, validateLink(token).status());
+		assertEquals(410, confirm(token, "synthetic-password-2").status());
+		assertEquals(200, client().login(email, "synthetic-password-1").status());
+	}
+
+	/** 3-5 표: 틀린 4번 + 맞는 validate 1번이면 시도 5번을 다 써서 confirm은 410(새 메일 필요). 행은 소비되지 않아 링크는 된다. */
+	@Test
+	void fourWrongThenRightValidateLeavesNoAttemptForConfirm() throws Exception {
+		String email = email();
+		assertEquals(200, client().register(email).status());
+		String token = issue(userId(email), "K7M4QX");
+		for (int i = 0; i < 4; i++) {
+			assertEquals(410, validateCode(email, "AAAAAA").status());
+		}
+		assertEquals(204, validateCode(email, "K7M4QX").status());
+		assertEquals(410, confirmCode(email, "K7M4QX", "synthetic-password-2").status());
+		assertArrayEquals(new int[] {5, 0}, state(token));
+		assertEquals(204, validateLink(token).status());
+	}
+
+	/** 3-8 #5a·#5b: 없는 이메일은 어떤 행도 세지 않는다. B 이메일 + A의 코드는 410이고 B의 행만 1 늘어난다. */
+	@Test
+	void codeIsCheckedOnlyAgainstThatEmailsLatestRow() throws Exception {
+		String first = email();
+		String second = email();
+		assertEquals(200, client().register(first).status());
+		assertEquals(200, client().register(second).status());
+		String firstToken = issue(userId(first), "K7M4QX");
+		String secondToken = issue(userId(second), "PQR234");
+
+		assertEquals(410, validateCode(email(), "K7M4QX").status());
+		assertArrayEquals(new int[] {0, 0}, state(firstToken));
+		assertArrayEquals(new int[] {0, 0}, state(secondToken));
+		assertEquals(410, validateCode(second, "K7M4QX").status());
+		assertArrayEquals(new int[] {0, 0}, state(firstToken));
+		assertArrayEquals(new int[] {1, 0}, state(secondToken));
+		assertEquals(204, validateCode(first, "K7M4QX").status());
+	}
+
+	/** 3-8 #6·#8: 새 메일 뒤 이전 코드는 410. 링크 전용 행(code_hash NULL, V2.8 API)은 링크로만 되고 코드로는 세지 않고 410. */
+	@Test
+	void newMailAndLinkOnlyRows() throws Exception {
+		String email = email();
+		assertEquals(200, client().register(email).status());
+		long owner = userId(email);
+		issue(owner, "K7M4QX");
+		String newer = issue(owner, "PQR234");
+		assertEquals(410, validateCode(email, "K7M4QX").status());
+		assertEquals(204, validateCode(email, "PQR234").status());
+		assertArrayEquals(new int[] {2, 0}, state(newer));
+
+		String linkOnly = issue(owner, null);
+		assertEquals(410, validateCode(email, "PQR234").status());
+		assertArrayEquals(new int[] {0, 0}, state(linkOnly));
+		assertEquals(204, validateLink(linkOnly).status());
+	}
+
+	/** 3-8 #10: 코드 confirm에서 기존 비밀번호와 같으면 400, 소비는 롤백되어 다시 하면 204. 시도 수는 되돌리지 않는다. */
+	@Test
+	void reusedPasswordByCodeCanBeRetried() throws Exception {
+		String email = email();
+		assertEquals(200, client().register(email).status());
+		String token = issue(userId(email), "K7M4QX");
+		var reused = confirmCode(email, "K7M4QX", "synthetic-password-1");
+		assertEquals(400, reused.status());
+		assertEquals("PASSWORD_REUSED", reused.body().get("code").asString());
+		assertArrayEquals(new int[] {1, 0}, state(token));
+		assertEquals(400, confirmCode(email, "K7M4QX", "short").status());
+		assertArrayEquals(new int[] {1, 0}, state(token));
+		assertEquals(204, confirmCode(email, "K7M4QX", "synthetic-password-2").status());
+		assertArrayEquals(new int[] {2, 1}, state(token));
+		assertEquals(200, client().login(email, "synthetic-password-2").status());
 	}
 }
