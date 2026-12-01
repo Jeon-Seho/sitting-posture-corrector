@@ -36,6 +36,7 @@ import org.posegood.api.common.Json;
 import org.posegood.api.contract.FrameInterval;
 import org.posegood.api.contract.Policy;
 import org.posegood.api.contract.SessionRequests;
+import org.posegood.api.session.BaselineIds;
 import org.posegood.api.session.LiveSession;
 import org.posegood.api.session.SessionRepository;
 import org.posegood.api.session.SessionService;
@@ -66,7 +67,8 @@ class KafkaPipelineTest {
 	private static final Json JSON = new Json(MAPPER);
 	private static final long OWNER = 7;
 	private static final UUID SESSION = UUID.fromString("3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90");
-	private static final UUID BASELINE_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+	/** 기준 UUID는 세션 UUID에서 계산한다(계획 0107). */
+	private static final UUID BASELINE_ID = BaselineIds.of(SESSION);
 	private static final Instant STARTED = Instant.parse("2026-11-10T01:00:00Z");
 	private static final Policy POLICY = new Policy(3000, 3000, 60000, 0.7);
 	private static final SessionRequests.Point CENTER = new SessionRequests.Point(0.5, 0.4);
@@ -84,7 +86,7 @@ class KafkaPipelineTest {
 	void setup() {
 		sessions = mock(SessionService.class);
 		var session = mock(LiveSession.class);
-		var row = new SessionRepository.Stored(1, SESSION, OWNER, POLICY, BASELINE_ID, true, STARTED, null,
+		var row = new SessionRepository.Stored(1, SESSION, OWNER, POLICY, true, STARTED, null,
 			BigDecimal.ZERO, 0, 0);
 		when(session.row()).thenReturn(row);
 		when(session.locked(any())).thenAnswer(call -> ((Supplier<?>)call.getArgument(0)).get());
@@ -151,6 +153,7 @@ class KafkaPipelineTest {
 		assertEquals("7", message(0).get("user_id").asString());
 		assertEquals("2026-11-10T01:00:01Z", message(0).get("produced_at").asString());
 		assertEquals(3000, message(0).get("body").get("policy").get("hold_ms").asLong());
+		assertEquals(BASELINE_ID.toString(), message(0).get("body").get("baseline_id").asString());
 		assertEquals(BASELINE_ID.toString(), message(1).get("body").get("baseline_id").asString());
 		var request = message(1).get("body");
 		assertEquals(JSON.tree(BASELINE.points().stream().map(point -> List.of(point.x(), point.y())).toList()),
@@ -254,7 +257,7 @@ class KafkaPipelineTest {
 		UUID next = UUID.fromString("5d0b8f3a-1c2e-4a6b-9d7f-0e1a2b3c4d5e");
 		Instant midnight = Instant.parse("2026-11-10T15:00:00Z");
 		var nextSession = mock(LiveSession.class);
-		var nextRow = new SessionRepository.Stored(2, next, OWNER, POLICY, BASELINE_ID, true, midnight, null,
+		var nextRow = new SessionRepository.Stored(2, next, OWNER, POLICY, true, midnight, null,
 			BigDecimal.ZERO, 0, 0);
 		when(nextSession.row()).thenReturn(nextRow);
 		when(nextSession.locked(any())).thenAnswer(call -> ((Supplier<?>)call.getArgument(0)).get());

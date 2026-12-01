@@ -124,9 +124,11 @@ class MySqlIntegrationTest {
 			.put("threshold", 0.7);
 	}
 
-	private static ObjectNode create(UUID baseline) {
-		var body = MAPPER.createObjectNode().put("baseline_id", baseline.toString());
+	/** S1 본문: 정책 + 이 측정 직전에 찍은 기준 좌표(계획 0107 — 서버는 메모리에만 두고 DB에 저장하지 않는다). */
+	private static ObjectNode create(ObjectNode baseline) {
+		var body = MAPPER.createObjectNode();
 		body.set("policy", policy());
+		body.set("baseline", baseline.deepCopy());
 		return body;
 	}
 
@@ -159,17 +161,29 @@ class MySqlIntegrationTest {
 		return body;
 	}
 
-	private static UUID baseline(ApiClient api) throws Exception {
-		var response = api.post("/baselines", registration(0.5));
-		assertEquals(200, response.status());
-		return UUID.fromString(response.body().get("baseline_id").asString());
+	/** 측정 직전에 찍은 기준 좌표(S1 {@code baseline}, B1 {@code landmarks}와 같은 모양). B1은 부르지 않는다(계획 0107). */
+	private static ObjectNode baseline(double noseX) {
+		return (ObjectNode)registration(noseX).get("landmarks");
 	}
 
-	/** 합성 기준 좌표 UPRIGHT로 등록한 기준 자세. 실시간 측정의 {@link #frame} 치우침은 이 기준과 비교한다. */
-	private static UUID upright(ApiClient api) throws Exception {
-		var response = api.post("/baselines", registration(UPRIGHT));
-		assertEquals(200, response.status());
-		return UUID.fromString(response.body().get("baseline_id").asString());
+	/** 합성 기준 좌표 UPRIGHT. 실시간 측정의 {@link #frame} 치우침은 이 기준과 비교한다. */
+	private static ObjectNode upright() {
+		return (ObjectNode)registration(UPRIGHT).get("landmarks");
+	}
+
+	/** S1은 기준 좌표를 DB에 저장하지 않는다: 그 사용자의 세션 행 기준 칸은 모두 NULL, 기준 자세 행은 0(DB V3.0). */
+	private void assertNoBaselineStored(ApiClient api) throws Exception {
+		try (var connection = database.connect(); var statement = connection.createStatement()) {
+			var rows = statement.executeQuery("SELECT COUNT(*),SUM(baseline_posture_id IS NOT NULL)"
+				+ " FROM monitor_session WHERE user_account_id=" + api.userId);
+			assertTrue(rows.next());
+			assertTrue(rows.getInt(1) > 0);
+			assertEquals(0, rows.getInt(2));
+			var baselines = statement.executeQuery(
+				"SELECT COUNT(*) FROM baseline_posture WHERE user_account_id=" + api.userId);
+			assertTrue(baselines.next());
+			assertEquals(0, baselines.getInt(1));
+		}
 	}
 
 	/**
@@ -177,7 +191,7 @@ class MySqlIntegrationTest {
 	 *
 	 * 특징 입력(S2)은 2026-10-28 삭제했다(계획 0062). 끝난 세션의 조회 응답(S4)을 돌려준다.
 	 */
-	private JsonNode measure(ApiClient api, UUID id, UUID baseline) throws Exception {
+	private JsonNode measure(ApiClient api, UUID id, ObjectNode baseline) throws Exception {
 		assertEquals(200, api.put("/sessions/" + id, create(baseline)).status());
 		var socket = Socket.open(port);
 		socket.send(helloMessage(api, "measure", id));
@@ -298,7 +312,7 @@ class MySqlIntegrationTest {
 			.put("threshold", 0.7);
 		assertEquals(200, api.put("/workspace", update).status());
 		UUID quiet = UUID.randomUUID();
-		UUID quietBaseline = upright(api);
+		var quietBaseline = upright();
 		assertEquals(200, api.put("/sessions/" + quiet, create(quietBaseline)).status());
 		var stale = client();
 		assertEquals(200, stale.login(email, "synthetic-password-1").status());
@@ -463,8 +477,7 @@ class MySqlIntegrationTest {
 		String email = email();
 		api.register(email);
 		UUID id = UUID.randomUUID();
-		UUID baseline = upright(api);
-		var view = measure(api, id, baseline);
+		var view = measure(api, id, upright());
 
 		assertTrue(view.get("ended").asBoolean());
 		var summary = view.get("summary");
@@ -556,7 +569,10 @@ class MySqlIntegrationTest {
 		assertEquals(6, rebuilt.get("valid").asDouble());
 		assertEquals(3, rebuilt.get("good").asDouble());
 		assertTrue(rebuilt.get("server").get("confirmed").asBoolean());
-		assertEquals(baseline.toString(), rebuilt.get("server").get("baselineId").asString());
+		// 기준 UUID는 저장하지 않고 세션 UUID에서 계산한다(계획 0107).
+		assertEquals(org.posegood.api.session.BaselineIds.of(id).toString(),
+			rebuilt.get("server").get("baselineId").asString());
+		assertNoBaselineStored(api);
 		var rebuiltView = rebuilt.get("server").get("view");
 		assertEquals(view.get("summary"), rebuiltView.get("summary"));
 		assertEquals(view.get("events").size(), rebuiltView.get("events").size());
@@ -587,7 +603,7 @@ class MySqlIntegrationTest {
 		var api = client();
 		api.register(email());
 		UUID id = UUID.randomUUID();
-		assertEquals(200, api.put("/sessions/" + id, create(upright(api))).status());
+		assertEquals(200, api.put("/sessions/" + id, create(upright())).status());
 		String path = "/sessions/" + id;
 
 		// 저장 전: 메모리의 빈 상태(D-57 ⑧ 전 kafka 응답 재현 — 이 시험은 local이라 받아 둔 결과가 없다).
@@ -640,11 +656,13 @@ class MySqlIntegrationTest {
 	void baselinesOwnershipLossAndInferenceFailure() throws Exception {
 		var api = client();
 		api.register(email());
-		UUID first = baseline(api);
+		var first = baseline(0.5);
 		UUID firstSessionId = UUID.randomUUID();
 		UUID secondSessionId = UUID.randomUUID();
 		assertEquals(200, api.put("/sessions/" + firstSessionId, create(first)).status());
 		assertEquals(200, api.put("/sessions/" + firstSessionId, create(first)).status());
+		// 같은 세션 재전송은 처음 받은 좌표와 같아야 한다(계획 0107).
+		assertEquals(409, api.put("/sessions/" + firstSessionId, create(baseline(0.51))).status());
 		var otherPolicy = create(first);
 		((ObjectNode)otherPolicy.get("policy")).put("hold_ms", 4000);
 		assertEquals(409, api.put("/sessions/" + firstSessionId, otherPolicy).status());
@@ -661,31 +679,13 @@ class MySqlIntegrationTest {
 		closing.send(endMessage(0));
 		closing.next("decision", "session_ended");
 		assertEquals("ended", closing.next("closed").get("reason").asString());
-		UUID second = baseline(api);
-		assertEquals(200, api.put("/sessions/" + secondSessionId, create(second)).status());
-		assertEquals(409, api.put("/sessions/" + UUID.randomUUID(), create(first)).status());
-		// 과거 기준은 불변이며 세션 FK가 각각 원래 기준을 가리킨다.
-		try (var connection = database.connect(); var statement = connection.createStatement()) {
-			var rows = statement.executeQuery("SELECT b.baseline_posture_id,b.nose_x,b.right_shoulder_y "
-				+ "FROM baseline_posture b WHERE user_account_id=" + api.userId + " ORDER BY baseline_posture_id");
-			for (var expected : List.of(first, second)) {
-				assertTrue(rows.next());
-				assertEquals(expected,
-					org.posegood.api.session.BaselineRepository.publicId(Long.parseLong(api.userId), rows.getLong(1)));
-				assertEquals(new BigDecimal("0.50000"), rows.getBigDecimal(2));
-				assertEquals(new BigDecimal("0.62346"), rows.getBigDecimal(3));
-			}
-			assertFalse(rows.next());
-		}
-		try (var connection = database.connect(); var statement = connection.createStatement()) {
-			var rows = statement
-				.executeQuery("SELECT baseline_posture_id FROM monitor_session WHERE client_session_uuid='"
-					+ firstSessionId + "'");
-			assertTrue(rows.next());
-			assertEquals(first,
-				org.posegood.api.session.BaselineRepository.publicId(Long.parseLong(api.userId), rows.getLong(1)));
-		}
-		assertEquals(second.toString(), api.get("/baselines/current").body().get("baseline_id").asString());
+		// 다음 측정은 새로 찍은 기준으로 시작한다. 기준은 세션마다 따로이고 DB에는 남지 않는다(계획 0107).
+		assertEquals(200, api.put("/sessions/" + secondSessionId, create(baseline(0.52))).status());
+		var busy = api.put("/sessions/" + UUID.randomUUID(), create(first));
+		assertEquals(409, busy.status());
+		assertEquals("MEASUREMENT_IN_PROGRESS", busy.body().get("code").asString());
+		assertNoBaselineStored(api);
+		assertEquals(404, api.get("/baselines/current").status());
 		var missingSetup = MAPPER.createObjectNode();
 		missingSetup.set("policy", policy());
 		assertEquals(400, api.put("/sessions/" + UUID.randomUUID(), missingSetup).status());
@@ -775,7 +775,10 @@ class MySqlIntegrationTest {
 		var api = client();
 		api.register(email());
 		assertEquals(404, api.get("/baselines/current").status());
-		assertEquals(409, api.put("/sessions/" + UUID.randomUUID(), create(UUID.randomUUID())).status());
+		// 옛 S1 본문({policy, baseline_id})은 기준 좌표가 없어 400이다(계획 0107 — 새 FE와 같은 때 배포).
+		var oldShape = MAPPER.createObjectNode().put("baseline_id", UUID.randomUUID().toString());
+		oldShape.set("policy", policy());
+		assertEquals(400, api.put("/sessions/" + UUID.randomUUID(), oldShape).status());
 		var registration = registration(0.5);
 		var before = java.time.Instant.now().minusSeconds(1);
 		var saved = api.post("/baselines", registration);
@@ -795,10 +798,9 @@ class MySqlIntegrationTest {
 		assertNotEquals(saved.body().get("baseline_id").asString(), second.body().get("baseline_id").asString());
 		registration.remove("registration_id");
 		assertEquals(400, api.post("/baselines", registration).status());
-		UUID baseline = UUID.fromString(second.body().get("baseline_id").asString());
 		UUID id = UUID.randomUUID();
 		String path = "/sessions/" + id;
-		assertEquals(200, api.put(path, create(baseline)).status());
+		assertEquals(200, api.put(path, create(baseline(0.5))).status());
 		// 구간 없이 끝낸 측정도 WS end로 닫힌다(S3 세션 종료 REST는 2026-11-12 삭제). API는 daily_stat에 쓰지 않는다.
 		var socket = Socket.open(port);
 		socket.send(helloMessage(api, "measure", id));
@@ -823,7 +825,7 @@ class MySqlIntegrationTest {
 		var api = client();
 		String email = email();
 		api.register(email);
-		measure(api, UUID.randomUUID(), upright(api));
+		measure(api, UUID.randomUUID(), upright());
 		// 비밀번호 없이 본문 없이 받는다(BE-25). 실수는 앱의 확인 창이 막는다.
 		assertEquals(204, api.delete("/auth/account", null).status());
 
@@ -972,11 +974,8 @@ class MySqlIntegrationTest {
 		var api = client();
 		api.register(email());
 
-		// 자세 등록은 B1뿐이다(WebSocket 등록은 2026-10-27 삭제). 합성 기준 좌표 UPRIGHT를 앱이 낸 평균으로 보낸다.
-		var registration = registration(UPRIGHT);
-		var saved = api.post("/baselines", registration);
-		assertEquals(200, saved.status());
-		UUID baseline = UUID.fromString(saved.body().get("baseline_id").asString());
+		// 기준 좌표는 S1에 싣는다(계획 0107, WebSocket 등록은 2026-10-27 삭제). 합성 기준 좌표 UPRIGHT를 앱이 낸 평균으로 보낸다.
+		var baseline = upright();
 
 		// WebSocket 등록을 요청하면 계약 위반으로 닫는다.
 		var calibration = Socket.open(port);
@@ -1044,14 +1043,15 @@ class MySqlIntegrationTest {
 		assertEquals("session_lost", again.next("closed").get("reason").asString());
 
 		try (var connection = database.connect(); var statement = connection.createStatement()) {
+			// 기준 좌표는 측정 동안 메모리에만 있고 DB에는 남지 않는다(계획 0107).
 			var row = statement.executeQuery(
-				"SELECT COUNT(*),MAX(b.nose_x),MAX(b.right_shoulder_x) FROM baseline_posture b JOIN"
-					+ " monitor_session m ON m.user_account_id=b.user_account_id WHERE"
-					+ " m.client_session_uuid='" + id + "'");
+				"SELECT COUNT(*) FROM baseline_posture WHERE user_account_id=" + api.userId);
 			assertTrue(row.next());
-			assertEquals(1, row.getInt(1));
-			assertEquals(0, new BigDecimal("0.51234").compareTo(row.getBigDecimal(2)));
-			assertEquals(0, new BigDecimal("0.36012").compareTo(row.getBigDecimal(3)));
+			assertEquals(0, row.getInt(1));
+			var reference = statement.executeQuery(
+				"SELECT baseline_posture_id IS NULL FROM monitor_session WHERE client_session_uuid='" + id + "'");
+			assertTrue(reference.next());
+			assertTrue(reference.getBoolean(1));
 
 			var session = statement.executeQuery(
 				"SELECT monitor_session_id,started_at,ended_at,good_sec FROM monitor_session"
@@ -1086,8 +1086,7 @@ class MySqlIntegrationTest {
 		var api = client();
 		api.register(email());
 		UUID id = UUID.randomUUID();
-		UUID baseline = baseline(api);
-		assertEquals(200, api.put("/sessions/" + id, create(baseline)).status());
+		assertEquals(200, api.put("/sessions/" + id, create(baseline(0.5))).status());
 		var socket = Socket.open(port);
 		socket.send(helloMessage(api, "measure", id));
 		socket.next("ready");

@@ -637,7 +637,7 @@ d30_expected() {
 import json,sys
 v=json.load(sys.stdin); ev=v.get('events') or []; al=v.get('alerts') or []
 e=ev[0] if len(ev)==1 else {}
-ok=(v.get('ended_ms')==85000 and float(v.get('good_sec') or -1)==15.0 and v.get('baseline_posture_id')
+ok=(v.get('ended_ms')==85000 and float(v.get('good_sec') or -1)==15.0 and 'baseline_posture_id' not in v
     and e.get('event_seq')==1 and e.get('started_ms')==5000 and e.get('confirmed_ms')==8000
     and e.get('ended_ms')==78000 and e.get('end_kind')=='RECOVERED' and e.get('recovered_ms')==78000
     and [(a['event_seq'],a['attempted_ms'],bool(a['displayed'])) for a in al]==[(1,8000,True),(1,68000,True)])
@@ -655,7 +655,7 @@ else
   D_SID="$(python3 -c 'import uuid;print(uuid.uuid4())')"
   CR="$(curl -s -m 10 -X POST "$API/report/test/sessions/$D_SID")"
   echo "시험 세션 생성: $CR" >>"$OUT/run.log"
-  if echo "$CR" | grep -q '"baseline_posture_id"'; then pass "시험 계정·기준 자세·세션 행 생성 (DB-6, $D_SID)"
+  if echo "$CR" | grep -q '"user_account_id"'; then pass "시험 계정·세션 행 생성 (DB-6, 기준 칸 NULL — 계획 0107, $D_SID)"
   else fail "시험 계정·세션 행 생성" "$(echo "$CR" | head -c 300)"; fi
 
   python3 $TOOLS/replay_realtime.py --api "$API/api/realtime/features" --user-id "IT-D30-$TS" --session-id "$D_SID" \
@@ -1012,12 +1012,12 @@ else
     if python3 - "$B0" <<'PYK'
 import json,sys
 c,d=json.loads(sys.argv[1])
-ok=(c['user_account']==1 and c['monitor_session']==1 and c['daily_stat']==1 and c['baseline_posture']==1
+ok=(c['user_account']==1 and c['monitor_session']==1 and c['daily_stat']==1 and c['baseline_posture']==0
     and c['feature_archive']==1 and c['request_status']=='REQUESTED' and c['hdfs_user_folder']
     and d['user_account']==1 and d['request_status']=='REQUESTED')
 sys.exit(0 if ok else 1)
 PYK
-    then pass "J3 준비: C 탈퇴 31일(세션·일별 통계·기준 자세·적재 기록·HDFS 폴더), D 탈퇴 29일"
+    then pass "J3 준비: C 탈퇴 31일(세션·일별 통계·적재 기록·HDFS 폴더, 기준 자세 행 없음 — 계획 0107), D 탈퇴 29일"
     else fail "J3 준비" "${B0:-확인 실패} — $OUT/j3-kit.log"; fi
     DRY="$($TOOLS/batch.sh j3 --user "$UC,$UD" --dry-run 2>>"$OUT/run.log" | grep -m1 '^{')"
     if python3 -c "import json,sys;t=[x['user_account_id'] for x in json.loads(sys.argv[1])['targets']];sys.exit(0 if t==[int(sys.argv[2])] else 1)" "$DRY" "$UC" 2>/dev/null; then

@@ -35,16 +35,20 @@ public class SessionRepository {
 		return rows.isEmpty() ? null : rows.get(0);
 	}
 
-	public void insert(long owner, UUID id, long policy, long baseline, boolean alerts, LocalDateTime at) {
-		jdbc.update("INSERT INTO monitor_session(client_session_uuid,user_account_id,baseline_posture_id,"
-			+ "threshold_policy_id,alert_enabled,started_at) VALUES(?,?,?,?,?,?)",
-			id.toString(), owner, baseline, policy, alerts, at);
+	/**
+	 * 세션 행을 넣는다. 기준 자세 칸({@code baseline_posture_id})은 넣지 않아 NULL이다(DB V3.0, 계획 0107 — 기준 좌표는
+	 * {@link LiveSession} 메모리에만 있다).
+	 */
+	public void insert(long owner, UUID id, long policy, boolean alerts, LocalDateTime at) {
+		jdbc.update("INSERT INTO monitor_session(client_session_uuid,user_account_id,"
+			+ "threshold_policy_id,alert_enabled,started_at) VALUES(?,?,?,?,?)",
+			id.toString(), owner, policy, alerts, at);
 	}
 
-	/** Midnight rollover: a new row with the previous session's user, baseline, policy and alert setting. */
+	/** Midnight rollover: a new row with the previous session's user, policy and alert setting (baseline: memory). */
 	public void insertFollowing(Stored previous, UUID id, LocalDateTime at) {
-		jdbc.update("INSERT INTO monitor_session(client_session_uuid,user_account_id,baseline_posture_id,"
-			+ "threshold_policy_id,alert_enabled,started_at) SELECT ?,user_account_id,baseline_posture_id,"
+		jdbc.update("INSERT INTO monitor_session(client_session_uuid,user_account_id,"
+			+ "threshold_policy_id,alert_enabled,started_at) SELECT ?,user_account_id,"
 			+ "threshold_policy_id,alert_enabled,? FROM monitor_session WHERE monitor_session_id=?",
 			id.toString(), at, previous.key());
 	}
@@ -111,14 +115,17 @@ public class SessionRepository {
 			row.getBigDecimal("hold_seconds"),
 			row.getBigDecimal("recover_seconds"), row.getInt("realert_seconds")).policy();
 		return new Stored(row.getLong("monitor_session_id"), UUID.fromString(row.getString("client_session_uuid")),
-			owner, policy,
-			BaselineRepository.publicId(owner, row.getLong("baseline_posture_id")), row.getBoolean("alert_enabled"),
+			owner, policy, row.getBoolean("alert_enabled"),
 			KstTime.read(row, "started_at"), KstTime.read(row, "ended_at"), row.getBigDecimal("good_sec"),
 			row.getLong("collapse_count"), row.getLong("alert_count"));
 	}
 
-	public record Stored(long key, UUID id, long owner, Policy policy, UUID baselineId, boolean alertEnabled,
+	public record Stored(long key, UUID id, long owner, Policy policy, boolean alertEnabled,
 		Instant startedAt, Instant endedAt, BigDecimal goodSec, long collapseCount, long alertCount) {
+		/** 기준 UUID는 저장하지 않고 세션 UUID에서 계산한다({@link BaselineIds}). */
+		public UUID baselineId() {
+			return BaselineIds.of(id);
+		}
 	}
 	public record Closing(long totalMs, long normalMs, List<ExcludedSpan> excluded) {
 	}

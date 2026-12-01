@@ -15,7 +15,7 @@
   ],
   "properties": {
     "baseline_id": {
-      "description": "Random UUID for the camera calibration, never a participant identifier.",
+      "description": "Baseline UUID derived from the session UUID (nameUUIDFromBytes of \"posegood:baseline:\" + session UUID, plan 0107). Never a participant identifier and not used for scoring.",
       "type": "string",
       "format": "uuid",
       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
