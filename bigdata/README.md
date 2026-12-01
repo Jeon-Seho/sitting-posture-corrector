@@ -45,6 +45,8 @@ tools/platform/batch.sh j1 --dry-run                         # 받기는 하고,
 tools/platform/batch.sh j1 --session <uuid> --settle-sec 0   # 시험용 — 그 세션만, 기다리지 않음
 ```
 
+(D-111) `.env` `POSEGOOD_TEST_ACCOUNT_IDS`(계정 번호, 쉼표)의 세션은 고르지 않는다 — 통합 테스트 고정 시험 계정. `--session`으로 직접 지정하면 제외하지 않는다. spark 컨테이너 환경(`env_file`)으로 읽으므로 바꾸면 spark를 다시 만든다.
+
 1. **받기**: `posture.features`·`posture.inference`·`posture.episodes`을 Structured Streaming `availableNow`로 지난번 위치부터 지금까지 읽어 `/data/staging/realtime/topic=…/date=…`(Parquet — 봉투 몇 칸 + 원문 JSON)에 붙인다. 읽은 위치는 `/data/checkpoints/j1-realtime`. 처음 실행은 토픽에 남은 가장 앞부터 읽는다(지워진 위치는 건너뜀). Kafka 소스 패키지(`spark-sql-kafka-0-10_2.13`, spark 이미지와 같은 판 — `batch.sh`가 이미지 태그에서 읽음)도 처음 한 번 받는다.
    (D-93) **처음부터 다시 받으려고 체크포인트를 지우면** 그 임시 폴더의 `_spark_metadata`(쓴 배치 번호)가 남아 새 쿼리의 앞 배치들이 「이미 쓴 배치」로 건너뛰어진다(오류 없이 0건 — 11/13 서버). J1은 받기 전에 체크포인트가 없는데 메타데이터가 있으면 메타데이터를 지우고 로그를 남긴다(이미 받아 둔 Parquet은 그대로, 다시 받은 것과의 중복은 정리 단계가 뺀다). 손으로 정리할 때도 체크포인트와 그 임시 폴더의 `_spark_metadata`를 함께 지운다.
 2. **정리**: DB에서 끝난 지 10분(`--settle-sec`) 지났고 `feature_archive`가 없는 세션(계정 ACTIVE, 7일 안)을 골라 임시 폴더의 메시지를 모은다. 중복은 하나만(구간·관측 `sequence`, 사건 `event_id`, 그 밖은 `message_id` — 가장 앞 offset). 세션 폴더 `/data/users/{user_account_id}/{시작일 KST}/{client_session_uuid}/`에 **파일 3개**(`features.jsonl`·`inference.jsonl`·`episodes.jsonl`, 토픽 원문 한 줄에 하나)를 쓰고 `feature_archive` 1행(`file_uri`, 첫·마지막 구간 시각 = 세션 시작 + `start_ms`/`end_ms`, 적재 시각)을 넣는다. 파일을 먼저 쓰고(덮어쓰기) 행을 넣어, 중간에 멈추면 다음 실행이 다시 쓴다.

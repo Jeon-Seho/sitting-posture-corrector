@@ -153,6 +153,17 @@ if [ -f "$ENV_FILE" ]; then
     remote) if [ -n "$MODEL_IP" ]; then pass "추론 위치 remote (모델 서버 $MODEL_IP, D-31)"; else fail "추론 위치 remote" ".env GPU_PC_IP(모델 서버 IP) 없음"; fi ;;
     *) fail "추론 위치" "INFERENCE_LOCATION=$INFER_LOC — local 또는 remote" ;;
   esac
+  # (D-111) 고정 시험 계정(이메일 인증이 켜진 서버)의 시험 세션은 J1이 적재하지 않는다 — 계정 번호가 .env와 spark 컨테이너에 같게
+  TIDS="$(envval POSEGOOD_TEST_ACCOUNT_IDS)"
+  SPARK_TIDS="$(docker exec spark printenv POSEGOOD_TEST_ACCOUNT_IDS 2>/dev/null || true)"
+  if [ -n "$TIDS" ] && ! echo "$TIDS" | grep -qE '^[0-9]+(,[0-9]+)*$'; then
+    fail ".env POSEGOOD_TEST_ACCOUNT_IDS 형식" "계정 번호를 쉼표로(공백 없이)"
+  elif [ -n "$ACCOPT" ] && [ -z "$TIDS" ]; then
+    fail ".env POSEGOOD_TEST_ACCOUNT_IDS" "고정 시험 계정을 쓰는데(이메일 인증 켜짐) 계정 번호가 없음 — 시험 세션이 매시간 J1로 HDFS에 쌓인다(D-111, env.example 6장)"
+  elif [ -n "$TIDS" ] && docker inspect spark >/dev/null 2>&1 && [ "$SPARK_TIDS" != "$TIDS" ]; then
+    fail "spark POSEGOOD_TEST_ACCOUNT_IDS" ".env와 spark 컨테이너 값이 다름 — $DC up -d --no-deps --no-build --force-recreate spark (매시 20분·00:10·04:00 배치 시각은 피해서)"
+  elif [ -n "$TIDS" ]; then pass "J1 시험 계정 제외 (POSEGOOD_TEST_ACCOUNT_IDS, .env = spark, D-111)"
+  else pass "J1 시험 계정 제외 — 해당 없음 (이메일 인증 꺼짐, 매회 합성 계정)"; fi
   # IP·바인딩 주소 형식(IPv4)과 포트 범위
   BADV=""
   for k in SERVER_LAN_IP GPU_PC_IP API_SERVER_BIND INFERENCE_BIND IO_API_BIND; do
