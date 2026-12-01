@@ -29,7 +29,7 @@ PR #163부터 앱은 「측정하기」마다 기준 자세를 새로 찍어 B1(
 
 - [x] 관련 코드·계약 확인, 결정 정리(아래)
 - [x] DB: migration 021, `schema_V3_0.sql`, `integrity_check.py`, README, ERD 원본(`.drawio`)
-- [ ] ERD PNG 2장 다시 내보내기(draw.io)
+- [x] ERD PNG 2장 다시 내보내기(draw.io, DB 커밋 `02d637dc`에 포함)
 - [x] API: S1 좌표, 메모리 보관, 기준 UUID 계산, 자정 넘김, Kafka, R1, 시작 검사, 시험, Compose·통합 시험을 V3.0 스키마로
 - [x] 처리 서비스: `JdbcEpisodeStore`·`ServiceSchemaVerifier`·`JdbcReportTestFixtures`, `tools/platform/integration_test.sh`
 - [x] 계약·명세(`contracts/accounts.md`·`README.md`, `docs/design/api-spec.md`, `docs/design/fe/api-ws-spec.md`의 S1, `inference-request.schema.json` 설명), `docs/backend-status.md`
@@ -54,7 +54,7 @@ DB(2026-12-01, Windows MySQL 8.0.31, 임시 DB 이름으로 만든 뒤 지움):
 - DB CI와 같은 비교: `schema_V3_0.sql` + 시드 = `schema_V2_7.sql` + 시드 + 018~021 = `schema_V2_9.sql` + 시드 + 021, 구조·설명·마스터 데이터 449줄 모두 같음. 표·칼럼·UK·FK·CHECK 18·129·12·16·62.
 - 무결성 검사 211개 모두 통과(새 DB, 018~021 DB, 같은 DB 다시 실행). FK-27 거부 시험 3개를 빼고 V3.0 시험 9개(기준 칸 없이 세션 시작·NULL, FK-27·자동 인덱스 없음, 세션이 쓴 기준 자세 삭제 가능·세션 행 유지, NULL 허용)를 더했다.
 - 데이터가 든 V2.9 DB에 021: 기존 세션 행·값 그대로, V2.9용 API와 같은 INSERT 성공. NULL 행이 없을 때 머리말의 되돌리기를 적용하면 V2.9 새 DB와 455줄 모두 같음.
-- 실행하지 않음: 원격 DB CI(PR에서 확인), ERD PNG 내보내기.
+- 실행하지 않음: 원격 DB CI(PR에서 확인). ERD PNG 2장은 V3.0으로 다시 내보내 DB 커밋에 넣었다.
 
 API(2026-12-01, 같은 로컬 MySQL):
 
