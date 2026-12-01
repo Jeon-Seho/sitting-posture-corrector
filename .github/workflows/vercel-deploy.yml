@@ -2,10 +2,9 @@
 #
 # 언제(2026-12-01 결정):
 #   - main push(화면 쪽 경로가 바뀐 경우) → 운영 배포
-#   - 예약 실행 매주 월 03:50 KST(서버 교체 03:30·03:35 뒤) → 운영 배포(main 최신과 다시 맞춤)
 #   - 손 실행(Actions → Run workflow) → 미리보기 / 운영 선택
-#   서버는 주 1회만 바뀌므로 main 병합 직후에는 웹이 서버보다 앞설 수 있다. 웹과 서버를 같은 때 올려야 하는 배포는
-#   배포 PR 확인표에 적고, 병합 직후 서버에서 infra/deploy/server_deploy.sh를 손으로 실행한다.
+#   서버 교체는 사람이 하므로(새벽 3시에는 이미지를 받아 두기만 함) main 병합 직후에는 웹이 서버보다 앞설 수 있다.
+#   웹과 서버를 같은 때 올려야 하는 배포는 배포 PR 확인표에 적고, 병합 직후 서버에서 server_deploy.sh deploy를 실행한다.
 #
 # Vercel Hobby(개인 계정)는 GitHub 저장소를 Git 연동으로 배포하지 못해 FE 담당이 포크로 배포해 왔다.
 # 여기서는 Git 연동 없이 CLI로 같은 프로젝트(Root Directory frontend, 도메인·환경변수 그대로)에 올린다:
@@ -25,8 +24,6 @@ on:
       - 'frontend/**'
       - 'model/**'
       - '.github/workflows/vercel-deploy.yml'
-  schedule:
-    - cron: '50 18 * * 0'   # 매주 일요일 18:50 UTC = 월요일 03:50 KST
   workflow_dispatch:
     inputs:
       target:
