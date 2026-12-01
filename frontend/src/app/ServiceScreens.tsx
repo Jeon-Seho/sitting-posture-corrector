@@ -4,7 +4,7 @@ import type { CameraController } from '../hooks/useCamera'
 import type { CollectionController } from '../hooks/useCollection'
 import { SetupPage } from '../pages/SetupPage'
 import { DeveloperToolsPage } from '../pages/DeveloperToolsPage'
-import { SettingsPage } from '../pages/SettingsPage'
+import { SettingsPage, type SettingsSection } from '../pages/SettingsPage'
 import { kstDay } from '../lib/kst'
 import { exampleRecords } from '../data/exampleRecords'
 import { CollectionPage } from '../pages/CollectionPage'
@@ -42,6 +42,8 @@ type Props = {
   saveRules: (rules: Rules) => void
   saveDemoPreference: (enabled: boolean) => void
   storageNotice: ReactNode
+  settingsSection: SettingsSection | null
+  onSettingsSection: (section: SettingsSection | null) => void
   profilePage: ReactNode
   alertsOn?: boolean
   onAlerts?: (enabled: boolean) => void
@@ -76,6 +78,8 @@ export function ServiceScreens({
   saveRules,
   saveDemoPreference,
   storageNotice,
+  settingsSection,
+  onSettingsSection,
   profilePage,
   alertsOn = true,
   onAlerts = () => {},
@@ -84,7 +88,7 @@ export function ServiceScreens({
   pageErrors: showPageErrors = false,
 }: Props) {
   const { profile, records, rules, showDemo } = workspace
-  const view = resolvePage((page === 'developer' || page === 'collection') && !developer ? 'settings' : page, measuring)
+  const view = resolvePage((page === 'developer' || page === 'collection') && !developer ? 'home' : page, measuring)
   // 발표용 예시 기록: the same 기록·달력 screens, fed with fixed example records (never stored).
   const serverDay = useServerToday()
   const example = useMemo(() => {
@@ -105,8 +109,8 @@ export function ServiceScreens({
   // The result's 「다시 측정」: 측정하기 starts by itself once ready; any other way out forgets it.
   const [measureAgain, setMeasureAgain] = useState(false)
   useEffect(() => {
-    if (view !== 'setup') setMeasureAgain(false)
-  }, [view])
+    if (view !== 'setup' || settingsSection) setMeasureAgain(false)
+  }, [view, settingsSection])
   useOfflineArt(showPageErrors)
   const wasOnline = useRef(online)
   useEffect(() => {
@@ -143,7 +147,7 @@ export function ServiceScreens({
       />
       <AppSidebar
         developer={developer}
-        page={view}
+        page={settingsSection ? (settingsSection === 'account' ? 'profile' : 'settings') : view}
         measuring={measuring}
         go={openTab}
         onLogout={logout}
@@ -164,7 +168,7 @@ export function ServiceScreens({
             onRetry={errorKind === 'offline' ? retryPageErrors : pageError?.retry}
           />
         )}
-        {error && !errorKind && (
+        {error && !errorKind && !settingsSection && (
           <p role="status" className={`service-notice ${noticeTone(error)}`}>
             {noticeTone(error) === 'is-warn' ? (
               <WarningCircle size={20} weight="fill" className="icon" />
@@ -214,7 +218,11 @@ export function ServiceScreens({
             measuring={measuring}
             registerAgain={view === 'posture'}
             startWhenReady={measureAgain && view === 'setup'}
-            onBack={view === 'posture' ? () => go('settings') : undefined}
+            onBack={view === 'posture' ? () => {
+              camera.cancelCalibration()
+              go('setup')
+              onSettingsSection('camera')
+            } : undefined}
             onOpenSession={() => go('session')}
           />
         )}
@@ -244,31 +252,26 @@ export function ServiceScreens({
             />
           </section>
         )}
-        {shown === 'settings' && (
-          <fieldset className="account-fieldset" disabled={settingsDisabled}>
-            <SettingsPage
-              serviceMode
-              rules={rules}
-              onRules={saveRules}
-              alertsOn={alertsOn}
-              onAlerts={onAlerts}
-              hasHistory={showDemo}
-              onHasHistory={saveDemoPreference}
-              account={{
-                name: profile?.name ?? '',
-                detail: '이 기기에만 저장',
-                onProfile: () => go('profile'),
-                onLogout: logout,
-              }}
-              onRegisterAgain={() => go('posture')}
-              camera={camera}
-              onCollect={openCollection}
-            />
-          </fieldset>
-        )}
         {developer && shown === 'developer' && <DeveloperToolsPage camera={camera} hasHistory={showDemo} onHasHistory={saveDemoPreference} onCollect={openCollection} onCamera={() => go('setup')} onSettings={() => go('settings')} onRecords={() => go('dashboard')} onCalendar={() => go('calendar')} />}
-        {shown === 'profile' && profilePage}
       </main>
+      {settingsSection && <SettingsPage
+        section={settingsSection}
+        onSection={onSettingsSection}
+        onClose={() => onSettingsSection(null)}
+        serviceMode
+        rules={rules}
+        onRules={saveRules}
+        alertsOn={alertsOn}
+        onAlerts={onAlerts}
+        account={{ name: profile?.name ?? '', onLogout: logout }}
+        profile={profilePage}
+        onRegisterAgain={measuring ? undefined : () => go('posture')}
+        camera={camera}
+        disabled={settingsDisabled}
+        error={error}
+        rulesUnavailable={showPageErrors && !measuring && (!online || !!failed.rules)}
+        onRetryRules={online ? failed.rules?.retry : undefined}
+      />}
       <CameraWindow
         camera={camera}
         floating={!CAMERA_PAGES.includes(view)}

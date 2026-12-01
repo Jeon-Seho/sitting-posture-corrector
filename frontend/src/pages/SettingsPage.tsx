@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { AppearanceSettings } from '../features/appearance/AppearanceSettings'
-import { Segmented } from '../components/Segmented'
-import { ArrowCounterClockwise, SignOut, UserCircle, Bell, Timer, VideoCamera, SlidersHorizontal, ClockCounterClockwise, Power } from '../components/icons'
+import { Segmented, ThumbLayer, useSlidingThumb } from '../components/Segmented'
+import { ArrowCounterClockwise, SignOut, UserCircle, Bell, Timer, VideoCamera, SlidersHorizontal, ClockCounterClockwise, Power, GearSix, X } from '../components/icons'
 import { KST } from '../lib/kst'
 import { postureScore } from '../lib/postureScore'
 import { DEFAULT_RULES } from '../data/posture'
@@ -10,6 +10,15 @@ import { useDesktopLaunch } from '../features/desktop/useDesktopLaunch'
 import { cameraName } from '../features/camera/mainCamera'
 import { CameraPicker, camerasHidden } from '../features/camera/CameraPicker'
 import type { CameraController } from '../hooks/useCamera'
+import { activateModal, trapTab } from '../features/dialog/modalFocus'
+
+const sections = [
+  { id: 'appearance', label: '화면', title: '화면 설정', icon: GearSix },
+  { id: 'alerts', label: '알림', title: '알림 설정', icon: Bell },
+  { id: 'camera', label: '카메라', title: '카메라 설정', icon: VideoCamera },
+  { id: 'account', label: '계정', title: '계정 설정', icon: UserCircle },
+] as const
+export type SettingsSection = (typeof sections)[number]['id']
 
 type CameraChoice = Pick<
   CameraController,
@@ -194,231 +203,267 @@ function Row({ name, desc, children }: { name: string; desc: string; children: R
 }
 
 export function SettingsPage({
+  section,
+  onSection,
+  onClose,
   rules,
   onRules,
   alertsOn,
   onAlerts,
   serviceMode = false,
   account,
+  profile,
   onRegisterAgain,
   camera,
+  error,
+  rulesUnavailable = false,
+  onRetryRules,
+  disabled = false,
 }: {
+  section: SettingsSection
+  onSection: (section: SettingsSection) => void
+  onClose: () => void
   camera?: CameraChoice
   serviceMode?: boolean
   rules: Rules
   onRules: (r: Rules) => void
   alertsOn: boolean
   onAlerts: (v: boolean) => void
-  hasHistory: boolean
-  onHasHistory: (v: boolean) => void
-  account?: { name: string; detail: string; onProfile: () => void; onLogout: () => void }
+  account: { name: string; onLogout: () => void }
+  profile: ReactNode
   onRegisterAgain?: () => void
-  onCollect?: () => void
+  error?: string
+  rulesUnavailable?: boolean
+  onRetryRules?: () => void
+  disabled?: boolean
 }) {
   const set = (patch: Partial<Rules>) => onRules({ ...rules, ...patch })
   const desktop = useDesktopLaunch()
   const score = postureScore(rules.threshold)!
+  const titleId = useId()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  const modal = useRef<ReturnType<typeof activateModal> | null>(null)
+  const sectionHighlight = useSlidingThumb<HTMLElement>('button[aria-current="true"]')
+  const sectionTitle = sections.find(item => item.id === section)?.title
+  useLayoutEffect(() => {
+    if (dialog.current) modal.current = activateModal(dialog.current, heading.current)
+    return () => modal.current?.close()
+  }, [])
+  useEffect(() => () => modal.current?.restoreFocus(), [])
+  useLayoutEffect(() => {
+    if (content.current) content.current.scrollTop = 0
+  }, [section])
 
   return (
-    <>
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">설정</h1>
-          <p className="page-desc">화면 설정은 바로, 측정 설정은 다음 측정부터 적용돼요.</p>
+    <dialog ref={dialog} className="settings-dialog" aria-labelledby={titleId}
+      onKeyDown={event => { if (!event.defaultPrevented) trapTab(event) }}
+      onCancel={event => { if (event.target === event.currentTarget) { event.preventDefault(); onClose() } }}>
+      <div className="settings-dialog-layout">
+        <header className="settings-dialog-header">
+          <h1 id={titleId} ref={heading} tabIndex={-1}>
+            <span className="settings-wide-title">{sectionTitle}</span>
+            <span className="settings-compact-title">설정</span>
+          </h1>
+          <button type="button" className="btn btn-quiet settings-close" aria-label="설정 닫기" onClick={onClose}>
+            <X size={20} />
+          </button>
+        </header>
+        <div className="settings-rail">
+          <div className="settings-rail-heading" aria-hidden="true">설정</div>
+          <nav ref={sectionHighlight.ref} className={`settings-section-nav${sectionHighlight.thumb ? ' has-thumb' : ''}`} aria-label="설정 구역">
+            <ThumbLayer thumb={sectionHighlight.thumb} className="nav-thumb settings-section-thumb" />
+            {sections.map(({ id, label, icon: Icon }) =>
+              <button key={id} type="button" aria-current={id === section ? 'true' : undefined} onClick={() => onSection(id)}>
+                <Icon size={21} />{label}
+              </button>)}
+          </nav>
         </div>
-      </div>
-
-      <div className="view">
-        <div className="view-main">
-          <AppearanceSettings />
-          <Card title="알림">
-            <Row
-              name="자세 알림"
-              desc=""
-            >
-              {serviceMode ? (
-                <span className="badge good">
-                  <i className="pip" />
-                  켜짐
-                </span>
-              ) : (
-                <Switch checked={alertsOn} onChange={onAlerts} label="교정 알림 사용" />
-              )}
-            </Row>
-            {desktop.desktop && (
-            <Row
-              name="다른 창을 볼 때 팝업"
-              desc={
-                desktop.desktop
-                  ? '앱이 가려져 있거나 최소화돼 있어도 화면 오른쪽 아래 작은 창으로 알려드려요.'
-                  : '데스크톱 앱에서 사용할 수 있어요.'
-              }
-            >
-              <Switch
-                checked={desktop.info?.alertPopup !== false && !!desktop.info}
-                onChange={(v) => void desktop.setAlertPopup(v)}
-                label="다른 창을 볼 때 팝업으로 알림"
-                disabled={!desktop.info}
-              />
-            </Row>
-            )}
-            <Row name="얼마나 민감하게" desc="">
-              <Choice
-                label="알림 민감도"
-                options={SENSITIVITY}
-                value={score}
-                unit="점"
-                onChange={(v) => set({ threshold: thresholdFor(v) })}
-              />
-            </Row>
-            <Row name="알리기까지 기다리는 시간" desc="">
-              <Choice
-                label="알림 대기 시간"
-                options={HOLD}
-                value={rules.holdSeconds}
-                unit="초"
-                // The simple setting moves both waits; 세밀하게 조정 sets them apart (11/16 test).
-                onChange={(v) => set({ holdSeconds: v, recoverSeconds: v })}
-              />
-            </Row>
-            <Row name="다시 알리는 간격" desc="">
-              <Choice
-                label="재알림 간격"
-                options={REALERT}
-                value={rules.realertSeconds}
-                unit="초"
-                onChange={(v) => set({ realertSeconds: v })}
-              />
-            </Row>
-          </Card>
-
-          <details className="more">
-            <summary>세밀하게 조정</summary>
-            <div className="more-body">
-              <Slider
-                name="붕괴 확정 지속 시간"
-                desc="이 시간만큼 이어져야 자세 이탈로 확정합니다."
-                value={rules.holdSeconds}
-                min={1}
-                max={10}
-                step={0.5}
-                unit="초"
-                onChange={(v) => set({ holdSeconds: v })}
-              />
-              <Slider
-                name="재알림 간격"
-                desc="같은 이탈이 이어질 때 다시 알리기까지의 최소 간격입니다."
-                value={rules.realertSeconds}
-                min={15}
-                max={180}
-                step={5}
-                unit="초"
-                onChange={(v) => set({ realertSeconds: v })}
-              />
-              <Slider
-                name="정상 복귀 유지 시간"
-                desc="이 시간만큼 바른 자세가 이어져야 복귀로 인정합니다."
-                value={rules.recoverSeconds}
-                min={1}
-                max={10}
-                step={0.5}
-                unit="초"
-                onChange={(v) => set({ recoverSeconds: v })}
-              />
-              <Slider
-                name="자세 점수 알림 기준"
-                desc="자세 점수가 이 값 이하로 이어지면 알립니다. 검증 전 값입니다."
-                value={score}
-                min={5}
-                max={50}
-                step={1}
-                unit="점"
-                onChange={(v) => set({ threshold: thresholdFor(v) })}
-              />
-              <button className="btn btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => onRules(DEFAULT_RULES)}>
-                <ArrowCounterClockwise size={16} weight="bold" className="icon" />
-                기본값으로 되돌리기
-              </button>
-            </div>
-          </details>
-          <Card title="측정">
-            <Row name="기준 자세" desc={baselineDescription(camera)}>
-              <button className="chip" disabled={!onRegisterAgain} onClick={onRegisterAgain}>
-                <ArrowCounterClockwise size={14} weight="bold" className="icon" />
-                {camera?.baseline ? '기준 자세 다시 등록' : '기준 자세 등록'}
-              </button>
-            </Row>
-            {camera && <MainCamera camera={camera} />}
-          </Card>
-
-          {desktop.desktop && (
-          <Card title="컴퓨터를 켤 때">
-            <Row
-              name="자동으로 PoseGood 열기"
-              desc={
-                !desktop.desktop
-                  ? '데스크톱 앱에서 설정할 수 있어요.'
-                  : desktop.info?.launchAtLoginSupported
-                    ? '컴퓨터를 켜면 시작 프로그램으로 열려요.'
-                    : '설치용 앱으로 만든 뒤에 사용할 수 있어요. 지금은 개발 실행 중이에요.'
-              }
-            >
-              <Switch
-                checked={!!desktop.info?.launchAtLogin}
-                onChange={(v) => void desktop.setLaunchAtLogin(v)}
-                label="자동으로 PoseGood 열기"
-                disabled={!desktop.info?.launchAtLoginSupported}
-              />
-            </Row>
-            <Row
-              name="열릴 때 카메라 바로 켜기"
-              desc="자동으로 열렸을 때 카메라를 연결해요. 기준 자세는 한 번 확인해 주세요."
-            >
-              <Switch
-                checked={!!desktop.info?.autoCamera}
-                onChange={(v) => void desktop.setAutoCamera(v)}
-                label="열릴 때 카메라 바로 켜기"
-                disabled={!desktop.info}
-              />
-            </Row>
-            {desktop.message && (
-              <p role="status" className="fine">
-                {desktop.message}
-              </p>
-            )}
-          </Card>
-          )}
-
-        </div>
-
-        <div className="view-side">
-          {account && (
-            <Card title="계정">
-              <div className="account-row">
-                <span className="avatar" aria-hidden="true">
-                  {account.name.trim().slice(0, 1) || '나'}
-                </span>
-                <div>
-                  <div className="setting-name">{account.name || '내 계정'}</div>
-                  <div className="setting-desc">{account.detail}</div>
+        <div ref={content} className="settings-dialog-content">
+          <h2 className="settings-panel-heading">{sectionTitle}</h2>
+          {error && <p role="status" className="settings-status">{error}</p>}
+          <fieldset className="account-fieldset settings-section" disabled={disabled}>
+            {section === 'appearance' && <AppearanceSettings />}
+            {section === 'alerts' && <>
+              <Card title="알림 방식">
+                <Row
+                  name="자세 알림"
+                  desc=""
+                >
+                  {serviceMode ? (
+                    <span className="badge good">
+                      <i className="pip" />
+                      켜짐
+                    </span>
+                  ) : (
+                    <Switch checked={alertsOn} onChange={onAlerts} label="교정 알림 사용" />
+                  )}
+                </Row>
+                {desktop.desktop && (
+                  <Row
+                    name="다른 창을 볼 때 팝업"
+                    desc={
+                      desktop.desktop
+                        ? '앱이 가려져 있거나 최소화돼 있어도 화면 오른쪽 아래 작은 창으로 알려드려요.'
+                        : '데스크톱 앱에서 사용할 수 있어요.'
+                    }
+                  >
+                    <Switch
+                      checked={desktop.info?.alertPopup !== false && !!desktop.info}
+                      onChange={(v) => void desktop.setAlertPopup(v)}
+                      label="다른 창을 볼 때 팝업으로 알림"
+                      disabled={!desktop.info}
+                    />
+                  </Row>
+                )}
+              </Card>
+              {rulesUnavailable ? <Card title="자세 알림 기준">
+                <p className="profile-text" role="status">서버의 알림 기준을 불러오지 못했어요.</p>
+                {onRetryRules && <button type="button" className="btn btn-quiet settings-rules-retry" onClick={onRetryRules}>다시 시도</button>}
+              </Card> : <Card title="자세 알림 기준" note="다음 측정부터 적용돼요.">
+                <div className="settings-alert-choices">
+                  <div className="settings-choice-card">
+                    <strong>알림 민감도</strong>
+                    <Choice
+                      label="알림 민감도"
+                      options={SENSITIVITY}
+                      value={score}
+                      unit="점"
+                      onChange={(v) => set({ threshold: thresholdFor(v) })}
+                    />
+                  </div>
+                  <div className="settings-choice-card">
+                    <strong>알림 대기 시간</strong>
+                    <Choice
+                      label="알림 대기 시간"
+                      options={HOLD}
+                      value={rules.holdSeconds}
+                      unit="초"
+                      // The simple setting moves both waits; 세밀하게 조정 sets them apart (11/16 test).
+                      onChange={(v) => set({ holdSeconds: v, recoverSeconds: v })}
+                    />
+                  </div>
+                  <div className="settings-choice-card">
+                    <strong>재알림 간격</strong>
+                    <Choice
+                      label="재알림 간격"
+                      options={REALERT}
+                      value={rules.realertSeconds}
+                      unit="초"
+                      onChange={(v) => set({ realertSeconds: v })}
+                    />
+                  </div>
                 </div>
-              </div>
-              <div className="row" style={{ marginTop: 14 }}>
-                <button className="btn btn-sm" onClick={account.onProfile}>
-                  <UserCircle size={16} weight="bold" className="icon" />
-                  프로필 설정
-                </button>
-                <button className="btn btn-sm btn-quiet" onClick={account.onLogout}>
-                  <SignOut size={16} weight="bold" className="icon" />
-                  로그아웃
-                </button>
-              </div>
-            </Card>
-          )}
 
+                <details className="more">
+                  <summary>세밀하게 조정</summary>
+                  <div className="more-body">
+                    <Slider
+                      name="붕괴 확정 지속 시간"
+                      desc="이 시간만큼 이어져야 자세 이탈로 확정합니다."
+                      value={rules.holdSeconds}
+                      min={1}
+                      max={10}
+                      step={0.5}
+                      unit="초"
+                      onChange={(v) => set({ holdSeconds: v })}
+                    />
+                    <Slider
+                      name="재알림 간격"
+                      desc="같은 이탈이 이어질 때 다시 알리기까지의 최소 간격입니다."
+                      value={rules.realertSeconds}
+                      min={15}
+                      max={180}
+                      step={5}
+                      unit="초"
+                      onChange={(v) => set({ realertSeconds: v })}
+                    />
+                    <Slider
+                      name="정상 복귀 유지 시간"
+                      desc="이 시간만큼 바른 자세가 이어져야 복귀로 인정합니다."
+                      value={rules.recoverSeconds}
+                      min={1}
+                      max={10}
+                      step={0.5}
+                      unit="초"
+                      onChange={(v) => set({ recoverSeconds: v })}
+                    />
+                    <Slider
+                      name="자세 점수 알림 기준"
+                      desc="자세 점수가 이 값 이하로 이어지면 알립니다. 검증 전 값입니다."
+                      value={score}
+                      min={5}
+                      max={50}
+                      step={1}
+                      unit="점"
+                      onChange={(v) => set({ threshold: thresholdFor(v) })}
+                    />
+                    <button className="btn btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => onRules(DEFAULT_RULES)}>
+                      <ArrowCounterClockwise size={16} weight="bold" className="icon" />
+                      기본값으로 되돌리기
+                    </button>
+                  </div>
+                </details>
+              </Card>}
+            </>}
+            {section === 'camera' && <>
+              {camera && <Card title="카메라 선택"><MainCamera camera={camera} /></Card>}
+              <Card title="기준 자세 관리">
+                <Row name="기준 자세" desc={baselineDescription(camera)}>
+                  <button className="chip" disabled={!onRegisterAgain} onClick={onRegisterAgain}>
+                    <ArrowCounterClockwise size={14} weight="bold" className="icon" />
+                    {camera?.baseline ? '기준 자세 다시 등록' : '기준 자세 등록'}
+                  </button>
+                </Row>
+              </Card>
 
+              {desktop.desktop && (
+                <Card title="컴퓨터를 켤 때">
+                  <Row
+                    name="열릴 때 카메라 바로 켜기"
+                    desc="자동으로 열렸을 때 카메라를 연결해요. 기준 자세는 한 번 확인해 주세요."
+                  >
+                    <Switch
+                      checked={!!desktop.info?.autoCamera}
+                      onChange={(v) => void desktop.setAutoCamera(v)}
+                      label="열릴 때 카메라 바로 켜기"
+                      disabled={!desktop.info}
+                    />
+                  </Row>
+                </Card>
+              )}
+
+            </>}
+            {section === 'account' && <>
+              <Card className="settings-account-summary">
+                <div className="account-row">
+                  <span className="avatar" aria-hidden="true">
+                    {account.name.trim().slice(0, 1) || '나'}
+                  </span>
+                  <div>
+                    <div className="setting-name">{account.name || '내 계정'}</div>
+                  </div>
+                  <button className="btn btn-sm btn-quiet" onClick={account.onLogout}>
+                    <SignOut size={16} weight="bold" className="icon" />
+                    로그아웃
+                  </button>
+                </div>
+              </Card>
+              {profile}
+              {desktop.desktop && <Card title="앱 시작">
+                <Row name="자동으로 PoseGood 열기"
+                  desc={desktop.info?.launchAtLoginSupported ? '컴퓨터를 켜면 PoseGood을 열어요.' : '설치된 데스크톱 앱에서 사용할 수 있어요.'}>
+                  <Switch checked={!!desktop.info?.launchAtLogin} onChange={v => void desktop.setLaunchAtLogin(v)}
+                    label="자동으로 PoseGood 열기" disabled={!desktop.info?.launchAtLoginSupported} />
+                </Row>
+              </Card>}
+            </>}
+            {desktop.message && (section === 'camera' || section === 'account' || section === 'alerts') &&
+              <p role="status" className="fine">{desktop.message}</p>}
+          </fieldset>
         </div>
       </div>
-    </>
+    </dialog>
   )
 }

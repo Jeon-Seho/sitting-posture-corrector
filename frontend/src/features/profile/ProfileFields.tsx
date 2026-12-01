@@ -23,7 +23,10 @@ export function ProfileFields({
   // then prefixed (「024」). An empty box is NaN, which the profile check rejects like any bad age.
   const [ageText, setAgeText] = useState(() => (Number.isFinite(age) ? String(age) : ''))
   useEffect(() => {
-    setAgeText((text) => (Number(text) === age || (text === '' && !Number.isFinite(age)) ? text : String(age)))
+    setAgeText((text) => {
+      if (!Number.isFinite(age)) return ''
+      return Number(text) === age ? text : String(age)
+    })
   }, [age])
   return (
     <>

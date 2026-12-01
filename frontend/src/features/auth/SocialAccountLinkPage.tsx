@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { LoginPage } from '../../pages/LoginPage'
-import { ValidatedInput } from '../../components/InlineForm'
+import { PasswordField } from './PasswordField'
 import { AccountError, type AccountView, type SocialClient, type SocialLinkDraft } from './accountClient'
 
 export type SocialLinkClient = Pick<SocialClient, 'linkDraft' | 'verifyLink' | 'confirmLink' | 'cancelLink'>
@@ -65,7 +65,7 @@ export function SocialAccountLinkPage({ social, onComplete, onCancel, onFindPass
       <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void cancel()}>취소하고 로그인으로 돌아가기</button>
     </>}>
     {draft && <p className="mail-account"><strong>{draft.email}</strong></p>}
-    {stage === 'verify' && <label className="field">기존 계정 비밀번호<ValidatedInput className="input" name="link-password" validationLabel="비밀번호" type="password" required maxLength={72} autoComplete="current-password" value={password} disabled={busy} onChange={e => setPassword(e.target.value)} /></label>}
+    {stage === 'verify' && <PasswordField name="link-password" validationLabel="기존 계정 비밀번호" required maxLength={72} autoComplete="current-password" value={password} disabled={busy} onChange={e => setPassword(e.target.value)} />}
     <p className="fine">{stage === 'confirm' ? '아래 승인 버튼을 누를 때만 Discord를 연결하고 로그인해요.' : '이메일이 같아도 계정을 자동으로 연결하지 않아요.'}</p>
   </LoginPage>
 }

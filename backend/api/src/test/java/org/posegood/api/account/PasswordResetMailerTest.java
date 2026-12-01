@@ -2,45 +2,67 @@ package org.posegood.api.account;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import org.junit.jupiter.api.Test;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.util.Properties;
+
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 
-/** 재설정 메일 본문(계획 0101, 11/30): {@code XXX-XXX} 코드만, 링크·토큰 없음. 합성 값만 쓴다. */
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.MimeMultipart;
+
+/** 가입·재설정 메일의 UTF-8 HTML과 일반 텍스트를 발송 전에 확인한다. */
 class PasswordResetMailerTest {
-	@Test
+	@ParameterizedTest
+	@CsvSource({
+		"reset, K7M4QX, K7M-4QX, 5, 비밀번호 재설정 코드, 비밀번호 재설정을 요청한 화면",
+		"verify, N6P8AY, N6P-8AY, 5, 회원가입 이메일 인증, 가입 화면"
+	})
 	@SuppressWarnings("unchecked")
-	void resetMailCarriesOnlyADashedCode() {
+	void sendsHtmlAndPlainText(String purpose, String inputCode, String displayedCode, int minutes,
+		String title, String guide) throws Exception {
+		var session = Session.getInstance(new Properties());
 		var sender = mock(JavaMailSender.class);
+		when(sender.createMimeMessage()).thenReturn(new MimeMessage(session));
 		ObjectProvider<JavaMailSender> senders = mock(ObjectProvider.class);
 		when(senders.getObject()).thenReturn(sender);
 		var mailer = new PasswordResetMailer(senders, "smtp.example.invalid", "no-reply@example.test");
 
-		mailer.sendReset("user@example.test", "K7M4QX", 5);
+		if ("reset".equals(purpose)) {
+			mailer.sendReset("user@example.test", inputCode, minutes);
+		} else {
+			mailer.sendVerification("user@example.test", inputCode, minutes);
+		}
 
-		var sent = ArgumentCaptor.forClass(SimpleMailMessage.class);
+		var sent = ArgumentCaptor.forClass(MimeMessage.class);
 		verify(sender).send(sent.capture());
-		assertEquals("user@example.test", sent.getValue().getTo()[0]);
-		assertEquals("no-reply@example.test", sent.getValue().getFrom());
-		assertEquals("[바른자세] 비밀번호 재설정 코드", sent.getValue().getSubject());
-		String text = sent.getValue().getText();
-		assertEquals(String.join("\n",
-			"바른자세 비밀번호 재설정을 요청하셨어요.",
-			"",
-			"비밀번호 찾기 화면에 아래 코드를 입력해 주세요(5분 안에, 5번 틀리면 다시 받아야 해요).",
-			"K7M-4QX",
-			"",
-			"요청하지 않으셨다면 이 메일을 무시해 주세요. 비밀번호는 바뀌지 않아요.",
-			"바른자세는 메일로 비밀번호를 보내거나 묻지 않아요."), text);
-		assertFalse(text.contains("http"), text);
-		assertFalse(text.contains("#password-reset"), text);
-		assertFalse(text.contains("token"), text);
-		assertFalse(text.matches("(?s).*[A-Za-z0-9_-]{43}.*"), "no 43-character link token");
+		var wire = new ByteArrayOutputStream();
+		sent.getValue().writeTo(wire);
+		var message = new MimeMessage(session, new ByteArrayInputStream(wire.toByteArray()));
+		assertEquals("user@example.test", message.getAllRecipients()[0].toString());
+		assertEquals("no-reply@example.test", message.getFrom()[0].toString());
+		assertEquals("[바른자세] " + title, message.getSubject());
+		assertTrue(message.isMimeType("multipart/alternative"));
+		var alternatives = (MimeMultipart)message.getContent();
+		assertEquals(2, alternatives.getCount());
+		assertTrue(alternatives.getBodyPart(0).isMimeType("text/plain"));
+		assertTrue(alternatives.getBodyPart(1).isMimeType("text/html"));
+		for (int part = 0; part < alternatives.getCount(); part++) {
+			String body = (String)alternatives.getBodyPart(part).getContent();
+			assertTrue(body.contains("PoseGood") && body.contains(guide) && body.contains(title));
+			assertTrue(body.contains(displayedCode) && body.contains("유효 시간 " + minutes + "분"));
+			assertTrue(body.contains("이 메일을 무시해 주세요."));
+			assertFalse(body.contains("http") || body.contains("token") || body.contains("{{"));
+		}
 	}
 }

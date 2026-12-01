@@ -25,18 +25,10 @@ it('blocks account mutation while measurement or storage confirmation is pending
   await act(async () => renderer.root.findByType('form').props.onSubmit({ preventDefault() {} }))
   expect(apiRequest).toHaveBeenCalledTimes(1)
 })
-it('signs out only after password change is acknowledged and clears typed secrets', async () => {
+it('does not render the old password form in profile settings', async () => {
   await mount()
-  change(1, 'Synthetic-current-1234!'); change(2, 'Synthetic-new-1234!')
-  const button = renderer.root.findAllByType('button').find(b => b.children.includes('비밀번호 변경'))!
-  vi.mocked(apiRequest).mockRejectedValueOnce(new Error('offline'))
-  await act(async () => button.props.onClick())
-  expect(onSignedOut).not.toHaveBeenCalled()
-  expect(renderer.root.findAllByType('input')[1].props.value).toBe('')
-  change(1, 'Synthetic-current-1234!'); change(2, 'Synthetic-new-1234!')
-  await act(async () => button.props.onClick())
-  expect(onSignedOut).toHaveBeenCalledOnce()
-  expect(apiRequest).toHaveBeenLastCalledWith('/auth/password', expect.objectContaining({ method: 'PUT' }), expect.anything(), { retries: 0 })
+  expect(renderer.root.findAllByType('input').some(i => i.props.type === 'password')).toBe(false)
+  expect(button('비밀번호 변경')).toBeUndefined()
 })
 const button = (label: string) => renderer.root.findAllByType('button').find(b => b.children.join('') === label)!
 it('withdraws without a password: the button opens 「정말 삭제하시겠습니까?」 and 「탈퇴」 sends A7 with no body (요구 1)', async () => {

@@ -33,7 +33,7 @@ export function trapTab(event: KeyboardEvent<HTMLDialogElement>) {
   elements[nextIndex].focus()
 }
 
-export function activateModal(dialog: HTMLDialogElement, initialFocus: HTMLButtonElement | null) {
+export function activateModal(dialog: HTMLDialogElement, initialFocus: HTMLElement | null) {
   const document = dialog.ownerDocument
   const trigger = document.activeElement as HTMLElement | null
   dialog.showModal()

@@ -168,7 +168,7 @@ PR #148(우진)의 메일 화면 위에서 11/30 변경을 반영했다. #148 �
 
 **2026-12-01 가입 인증을 찾기에 맞추기(`feature/repo-mail-code-rules`, Windows, 유진):**
 - BE: 로컬 MySQL 8로 `backend/gradlew -p backend build -Pmysql-integration` 통과(api 212개·processing 76개, 건너뜀·실패 0, 바꾼 파일 Checkstyle 경고 없음). `MailCodeTest` 4개(옮긴 규칙 시험 + 표시·해시 식), `EmailVerificationServiceTest` 20개(확인 증명이 코드와 함께 5분에 만료, 맞음은 안 셈, 4번 틀린 뒤 통과, 인증 뒤 틀린 입력은 증명 유지, 5번째 틀림에 끝남), `AccountMailIntegrationTest` 8개(수명 300초·쿠키 `Max-Age=300`, 틀림 1 + 맞음 1 → `attempt_count` 1, 실제 SQL로 5번째 틀림에 `consumed_at`), `PasswordResetServiceTest` 17개 그대로 통과.
-- 남은 것: FE가 가입 유효 시간을 5분으로(`mailApi.ts` `lifetimeSeconds.verify`)·가입 화면에도 남은 시간 표시(`MailAccessPage.tsx` `purpose === 'reset' &&`) — BE와 같은 때 배포. FE 문서(`fe-feature-spec`·`fe-exception-log`)의 가입 15분도 FE가 고친다. 019의 `attempt_count` 칼럼 설명(「코드 확인 시도 횟수」)은 다음 migration 때 「틀린 횟수」로.
+== 'reset' &&`) — BE와 같은 때 배포. FE 문서(`fe-feature-spec`·`fe-exception-log`)의 가입 15분도 FE가 고친다. 019의=- FE의 가입 5분·가입 화면 남은 시간 표시·FE 문서는 [계획 0105](../completed/0105-account-mail-presentation.md)에서 반영했다 — BE와 같은 때 배포. 남은 것: 019의=== 'reset' &&`) — BE와 같은 때 배포. FE 문서(`fe-feature-spec`·`fe-exception-log`)의 가입 15분도 FE가 고친다. 019의 `attempt_count` 칼럼 설명(「코드 확인 시도 횟수」)은 다음 migration 때 「틀린 횟수」로.
 
 **2026-11-30 가입 코드 대문자+숫자(`feature/repo-signup-code-alphanumeric`, Windows, 유진):**
 - BE: 로컬 MySQL 8로 `backend/gradlew -p backend build -Pmysql-integration` 통과(api 206개·processing 76개, 건너뜀·실패 0, Checkstyle 경고 없음). `EmailVerificationServiceTest` 16개(새로: 형식이 틀린 입력 6가지는 410이지만 시도 0, 소문자·공백·`-` 섞인 입력 통과, 틀린 시도는 형식이 맞는 코드로), `AccountMailIntegrationTest` 7개(틀린 코드를 `222222`로 — 형식이 맞아야 시도로 셈).
@@ -196,4 +196,4 @@ PR #148(우진)의 메일 화면 위에서 11/30 변경을 반영했다. #148 �
 - 실제 서버와 맞춰 보기: #155(BE)가 develop에 병합됐다(11/30). 운영 BE 배포 뒤 Vercel 웹·EXE에서 코드 받기 → 확인 → 저장과 429 `Retry-After` 읽기를 확인한다.
 - 실제 SMTP 메일은 운영 배포 뒤.
 - 설치판 점검(`npm run test:developer-page`, `smoke-packaged-ui.mjs`)은 EXE가 필요해 돌리지 않았다.
-- ~~가입 인증 유효 시간(15분)을 바꿀지는 팀과 이야기 중이다.~~ → 12/01 5분으로 정함(결정 기록). FE 화면의 가입 유효 시간(`mailApi.ts` `lifetimeSeconds.verify`)·남은 시간 표시는 FE 후속이고, BE와 같은 때 배포한다.
+- ~~가입 인증 유효 시간(15분)을 바꿀지는 팀과 이야기 중이다.~~ → 12/01 5분으로 정함(결정 기록). FE 화면의 가입 5분·남은 시간 표시는 [계정 메일 디자인과 공용 이메일 인증](../completed/0105-account-mail-presentation.md)에서 반영했고, BE와 같은 때 배포한다.

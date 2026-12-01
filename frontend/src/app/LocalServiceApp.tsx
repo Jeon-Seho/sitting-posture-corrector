@@ -41,6 +41,7 @@ import { StorageNotice } from './StorageNotice'
 import { CAMERA_PAGES, type Page } from './navigation'
 import { SignupPostureStep } from '../features/auth/SignupPostureStep'
 import { MailAccessPage } from '../features/auth/MailAccessPage'
+import { PasswordField } from '../features/auth/PasswordField'
 import { fetchWorkspace, saveWorkspaceRules } from '../features/storage/serverWorkspace'
 import { getServerAuth } from '../features/platform/serverAuth'
 import { accountMailApi, isOldMailLink, type MailPurpose } from '../features/auth/mailApi'
@@ -51,9 +52,10 @@ import { SocialLoginButtons } from '../features/auth/SocialLoginButtons'
 import { isDeveloperAccount } from '../features/auth/developerAccount'
 import { setServerAuth } from '../features/platform/serverAuth'
 import { ServerAccountPage } from '../features/profile/ServerAccountPage'
+import type { SettingsSection } from '../pages/SettingsPage'
 import { clearPageError, reportPageError } from '../features/connection/pageError'
 
-type AuthView = 'login' | 'consent' | 'account' | 'posture' | 'mail' | 'social-link'
+type AuthView = 'login' | 'consent' | 'account' | 'posture' | 'mail' | 'social-link' | 'password-change'
 
 /**
  * The app always signs in on the account server `/auth` (D-66; no switch since 2026-10-22,
@@ -91,6 +93,7 @@ export function LocalServiceApp({
   const [socialLanding] = useState(() => socialRoute(window.location?.hash ?? ''))
   const socialNotice = useRef(socialLanding?.kind === 'result' ? socialResultMessage(socialLanding.status) : null)
   const [verifiedEmail, setVerifiedEmail] = useState('')
+  const pendingSignup = useRef<{ profile: Profile; account: LocalAccount } | null>(null)
   const [socialSignup, setSocialSignup] = useState<SocialSignupDraft | null>(null)
   useEffect(() => {
     // 메일 링크는 쓰지 않는다(계획 0101, 11/30). 옛 메일의 링크로 들어와도 화면은 열지 않고, 토큰만 주소에서 지운다.
@@ -108,6 +111,7 @@ export function LocalServiceApp({
   // Profiles made before sign-up consent existed keep their age and occupation.
   const optionalInfo = account ? account.consents.agreed.C3 === true : true
   const [page, setPage] = useState<Page>('home')
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null)
   const [error, setError] = useState('')
   // A sign-in/sign-up request to the account server is in flight.
   const [busy, setBusy] = useState(false)
@@ -283,14 +287,26 @@ export function LocalServiceApp({
   function go(next: Page) {
     if (next === 'developer' && !developer) return
     if (accountMutation.current) { setError('계정 변경을 확인한 뒤 이동해 주세요.'); return }
+    if (next === 'settings' || next === 'profile') {
+      changeSettingsSection(next === 'profile' ? 'account' : 'appearance')
+      return
+    }
+    setSettingsSection(null)
     setError('')
     if (!CAMERA_PAGES.includes(next) && !measuring) camera.cancelCalibration()
     // 기록·달력 show 「오늘」: ask the server's day first (e.g. the app left open past midnight).
     if (next === 'dashboard' || next === 'calendar') refreshToday()
-    // Another device may have changed the rules. 측정하기 reads them when 「측정 시작」 is pressed
-    // (useSessionPersistence `loadRules`), not on every visit; the settings page shows them.
-    if (next === 'settings' && !measuring) void loadServerRules()
     setPage(next)
+  }
+
+  function changeSettingsSection(next: SettingsSection | null) {
+    if (accountMutation.current) {
+      setError('계정 변경이 끝난 뒤 다시 시도해 주세요.')
+      return
+    }
+    setError('')
+    if (next && !settingsSection && !measuring) void loadServerRules()
+    setSettingsSection(next)
   }
 
   function openCollection() {
@@ -396,12 +412,28 @@ export function LocalServiceApp({
     }
     if (accounts) {
       if (accountMailApi.enabledFor('verify') && verifiedEmail !== email.trim().toLowerCase()) {
-        setMailPurpose('verify'); setMailReturn('account'); openAuth('mail'); return
+        startSignupVerification(next, nextAccount)
+        return
       }
       void registerWithServer(accounts, next, nextAccount)
       return
     }
     keepSignup(next, nextAccount)
+  }
+
+  function startSignupVerification(profile: Profile, account: LocalAccount) {
+    pendingSignup.current = { profile, account }
+    setMailPurpose('verify')
+    setMailReturn('account')
+    openAuth('mail')
+  }
+
+  async function finishSignupVerification() {
+    setVerifiedEmail(email.trim().toLowerCase())
+    const pending = pendingSignup.current
+    pendingSignup.current = null
+    if (pending && accounts) await registerWithServer(accounts, pending.profile, pending.account)
+    else openAuth('account')
   }
 
   /** (D-66) A2 creates the account and signs in; this device keeps the profile and consent choices as before. */
@@ -414,14 +446,17 @@ export function LocalServiceApp({
         email: nextAccount.email,
         password,
         profile: next,
-        consents: consentPayload(consents),
+        consents: consentPayload(nextAccount.consents.agreed),
       })
       keepSignup(fromApiProfile(view.profile), { ...nextAccount, email: view.email })
     } catch (error) {
       console.error('[app/LocalServiceApp.tsx:registerWithServer] Operation failed', error)
-      setError(accountErrorMessage(error, 'register'))
       if (error instanceof Error && 'code' in error && error.code === 'EMAIL_VERIFICATION_REQUIRED') {
-        setVerifiedEmail(''); setMailPurpose('verify'); setMailReturn('account'); openAuth('mail')
+        setVerifiedEmail('')
+        startSignupVerification(next, nextAccount)
+      } else {
+        setAuthView('account')
+        setError(accountErrorMessage(error, 'register'))
       }
     } finally {
       setBusy(false)
@@ -454,11 +489,13 @@ export function LocalServiceApp({
       writeLocal(KEYS.account, nextAccount)
     } catch (caughtError) {
       console.error('[app/LocalServiceApp.tsx:keepSignup] Operation failed', caughtError)
+      setAuthView('account')
       setError('브라우저에 저장하지 못했습니다. 저장 공간과 권한을 확인해 주세요.')
       return
     }
     workspace.setProfile(next)
     setAccount(nextAccount)
+    setEmail(nextAccount.email)
     setPassword('')
     setError('')
     setAuthView('posture')
@@ -506,6 +543,7 @@ export function LocalServiceApp({
     workspace.setShowDemo(false)
     camera.stop()
     setAuthed(false)
+    setSettingsSection(null)
     setAuthView('login')
     setSession(null)
   }
@@ -522,6 +560,7 @@ export function LocalServiceApp({
     setConsents({})
     setEmail('')
     setAuthView('login')
+    setSettingsSection(null)
     setAuthed(false)
   }
 
@@ -609,8 +648,19 @@ export function LocalServiceApp({
   )
 
   if (!authed && authView === 'mail') {
-    return <MailAccessPage key={mailPurpose} purpose={mailPurpose} initialEmail={email} onBack={() => openAuth(mailReturn)}
-      onVerified={mailPurpose === 'verify' && mailReturn === 'account' ? () => { setVerifiedEmail(email.trim().toLowerCase()); openAuth('account') } : undefined} />
+    return <MailAccessPage key={mailPurpose} purpose={mailPurpose} initialEmail={email} onBack={() => {
+      pendingSignup.current = null
+      openAuth(mailReturn)
+    }} onVerified={mailPurpose === 'verify' && mailReturn === 'account' ? finishSignupVerification : undefined} />
+  }
+
+  if (authed && accounts && authView === 'password-change') {
+    return <MailAccessPage initialEmail={email} onBack={() => openAuth('login')} onPasswordChanged={() => {
+      accounts.suspend?.()
+      clearWorkspace()
+      setEmail(email)
+      setError('비밀번호를 변경했어요. 새 비밀번호로 로그인해 주세요.')
+    }} />
   }
 
   if (!authed && authView === 'social-link' && accounts?.social) {
@@ -664,7 +714,10 @@ export function LocalServiceApp({
           <>
             {storageNotice}
             {errorLine}
-            {!socialSignup && <button type="button" className="btn btn-quiet" onClick={() => { setMailPurpose('verify'); setMailReturn('account'); openAuth('mail') }}>{verifiedEmail === email.trim().toLowerCase() ? '이메일 인증 완료 · 다시 인증' : '이메일 인증하기'}</button>}
+            {!socialSignup && <button type="button" className="btn btn-quiet" onClick={() => {
+              pendingSignup.current = null
+              setMailPurpose('verify'); setMailReturn('account'); openAuth('mail')
+            }}>{verifiedEmail === email.trim().toLowerCase() ? '이메일 인증 완료 · 다시 인증' : '이메일 인증하기'}</button>}
             <button type="button" className="btn btn-quiet" onClick={() => openAuth('consent')}>
               이전
             </button>
@@ -684,18 +737,13 @@ export function LocalServiceApp({
             readOnly={!!socialSignup}
           />
         </label>
-        {!socialSignup && <label className="field">
-          비밀번호
-          <ValidatedInput name="password" validationLabel="비밀번호"
-            className="input"
-            type="password"
+        {!socialSignup && <PasswordField name="password" validationLabel="비밀번호"
             autoComplete="new-password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             maxLength={72}
             required
-          />
-        </label>}
+          />}
         <ProfileFields form={form} canWrite={canWrite} optionalInfo={consents.C3 === true} />
       </LoginPage>
     )
@@ -731,6 +779,7 @@ export function LocalServiceApp({
               setConsents({})
               setSocialSignup(null)
               setVerifiedEmail('')
+              form.setAge(Number.NaN)
               openAuth('consent')
             }}>
               회원가입
@@ -752,17 +801,12 @@ export function LocalServiceApp({
             maxLength={254}
           />
         </label>
-        <label className="field">
-          비밀번호
-          <ValidatedInput name="password" validationLabel="비밀번호"
-            className="input"
-            type="password"
+        <PasswordField name="password" validationLabel="비밀번호"
             autoComplete="current-password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             maxLength={72}
-          />
-        </label>
+        />
       </LoginPage>
     )
   }
@@ -786,9 +830,13 @@ export function LocalServiceApp({
       saveRules={saveRules}
       saveDemoPreference={saveDemoPreference}
       storageNotice={storageNotice}
+      settingsSection={settingsSection}
+      onSettingsSection={changeSettingsSection}
       profilePage={developer ? <p>개발자 계정은 서버·DB 계정이 아닙니다. 일반 계정으로 로그인하면 서버 측정을 사용할 수 있어요.</p> : accounts ?
         <ServerAccountPage blocked={measuring} onProfile={workspace.setProfile}
-          social={discordLoginEnabled() ? accounts.social : undefined}
+          social={accounts.social}
+          showDiscord={discordLoginEnabled()}
+          onPasswordChange={accountMailApi.enabledFor('reset') && email ? () => openAuth('password-change') : undefined}
           onBusy={busy => { accountMutation.current = busy }}
           onSignedOut={message => { accounts.suspend?.(); clearWorkspace(); setError(message) }} /> :
         <ProfilePage
@@ -796,7 +844,6 @@ export function LocalServiceApp({
           profileFields={profileFields}
           canWrite={canWrite}
           measuring={measuring}
-          onSettings={() => go('settings')}
         />
       }
       onAlerts={() => setError('화면 알림은 그대로 둬요. 소리만 측정 화면에서 끌 수 있어요.')}

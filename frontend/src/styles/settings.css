@@ -1,5 +1,237 @@
 /* ---------- Settings rows, switches and form fields ---------- */
 
+:root:has(.settings-dialog[open]) { overflow: hidden; }
+
+.settings-dialog {
+  --settings-inset: color-mix(in srgb, var(--surface-2) 82%, var(--surface));
+  inset: var(--titlebar-h) 0 0;
+  margin: auto;
+  width: min(1120px, calc(100% - 48px));
+  height: min(760px, calc(100dvh - var(--titlebar-h) - 48px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--surface);
+  border: 0;
+  border-radius: 22px;
+  box-shadow: 0 24px 80px #0005;
+}
+.settings-dialog::backdrop { background: #07120dc0; }
+.settings-dialog-layout {
+  display: grid;
+  grid-template: "rail header" auto "rail content" minmax(0, 1fr) / 184px minmax(0, 1fr);
+  height: 100%;
+}
+.settings-dialog-header {
+  grid-area: header;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 64px;
+  padding: 8px 20px 8px 22px;
+  background: color-mix(in srgb, var(--surface-2) 38%, var(--surface));
+}
+.settings-dialog-header h1 {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.settings-dialog-header h1:focus { outline: none; }
+.settings-compact-title, .settings-panel-heading { display: none; }
+.settings-close {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px;
+}
+.settings-rail {
+  grid-area: rail;
+  min-width: 0;
+  background: var(--settings-inset);
+}
+.settings-rail-heading {
+  display: flex;
+  align-items: center;
+  min-height: 64px;
+  padding-inline: 24px;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+.settings-section-nav {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding: 8px 12px 18px;
+  overflow: clip;
+}
+.settings-section-nav > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: .9375rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-soft), color var(--dur-fast) var(--ease-soft);
+}
+.settings-section-nav > button:not([aria-current]):hover { background: var(--surface); }
+.settings-section-nav > button[aria-current] {
+  color: var(--ink);
+  background: var(--primary-tint);
+}
+.settings-section-nav.has-thumb > button[aria-current] { background: transparent; }
+.settings-section-nav .settings-section-thumb { border-radius: 11px; }
+.settings-section-nav > button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.settings-dialog-content {
+  grid-area: content;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 22px 24px;
+}
+.settings-dialog .settings-section {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.settings-dialog .card {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.settings-dialog .card-title {
+  color: var(--ink);
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.settings-dialog .setting-name,
+.settings-dialog .account-password-label strong {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.settings-dialog .card-note,
+.settings-dialog .setting-desc,
+.settings-dialog .fine {
+  color: var(--ink-2);
+  font-size: .8125rem;
+  font-weight: 400;
+  line-height: 1.55;
+}
+.settings-dialog .setting-row + .setting-row {
+  border-top: 0;
+}
+.settings-dialog .more,
+.settings-dialog .appearance-preview {
+  border: 0;
+  background: var(--settings-inset);
+}
+.settings-dialog .theme-preset {
+  border: 0;
+  background: var(--settings-inset);
+}
+.settings-dialog .theme-preset[aria-pressed='true'] {
+  background: var(--primary-tint);
+  box-shadow: none;
+}
+.settings-dialog .account-settings-grid.has-security {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.settings-dialog .profile-form .input {
+  border-color: transparent;
+  background: var(--settings-inset);
+  font-size: .9375rem;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.settings-dialog .profile-form .field {
+  color: var(--ink-2);
+  font-size: .8125rem;
+  font-weight: 600;
+}
+.settings-dialog .profile-form .input[aria-invalid='true'] { border-color: var(--alert-soft); }
+.settings-dialog .profile-form .input:focus-visible { border-color: var(--primary); }
+.settings-dialog .account-password-action {
+  border-color: transparent;
+  background: var(--primary-tint);
+}
+.settings-dialog .account-password-action:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--primary-tint) 80%, var(--primary));
+}
+.settings-dialog .account-password-icon { background: color-mix(in srgb, var(--surface) 70%, var(--primary-tint)); }
+.settings-dialog .account-withdrawal { background: color-mix(in srgb, var(--alert-tint) 30%, var(--surface)); }
+.settings-alert-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.settings-choice-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 13px;
+  background: var(--surface-2);
+}
+.settings-choice-card .setting-control { flex-wrap: wrap; }
+.settings-dialog .settings-account-summary {
+  padding-block: 16px;
+  background: var(--settings-inset);
+}
+.settings-status { margin: 0 0 16px; color: var(--ink-2); }
+.settings-rules-retry { align-self: flex-start; margin-top: 10px; }
+
+@media (max-width: 980px) {
+  .settings-dialog .account-settings-grid.has-security { grid-template-columns: 1fr; }
+}
+@media (max-width: 780px), (max-height: 360px) {
+  .settings-dialog {
+    width: calc(100% - 20px);
+    height: calc(100dvh - var(--titlebar-h) - 20px);
+  }
+  .settings-dialog-layout {
+    grid-template: "header" auto "rail" auto "content" minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  .settings-rail-heading, .settings-wide-title { display: none; }
+  .settings-compact-title { display: inline; }
+  .settings-panel-heading {
+    display: block;
+    margin: 4px 8px 17px;
+    font-size: 1.1875rem;
+    font-weight: 700;
+    line-height: 1.4;
+  }
+  .settings-section-nav {
+    flex-direction: row;
+    justify-content: space-between;
+    padding: 9px 10px;
+  }
+  .settings-section-nav > button { flex: 1 0 auto; justify-content: center; padding-inline: 8px; gap: 6px; }
+  .settings-dialog-content { padding: 14px; }
+}
+@media (max-width: 420px) {
+  .settings-section-nav > button > .posegood-icon { display: none !important; }
+}
+
 .setting-row {
   display: flex;
   align-items: center;
