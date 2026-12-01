@@ -105,7 +105,7 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, o
   async function check() {
     if (busy || !sent || codeDead) return
     // 6자리 코드 모양이 아니면 서버에 보내지 않는다(틀린 횟수를 쓰지 않는다).
-    const typed = mailCode(purpose, code)
+    const typed = mailCode(code)
     if (!typed) { setError('메일의 6자리 코드를 확인해 주세요.'); return }
     setError(''); setMessage('')
     const signal = start('check')

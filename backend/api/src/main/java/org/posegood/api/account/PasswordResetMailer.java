@@ -51,7 +51,7 @@ public class PasswordResetMailer {
 		}
 	}
 
-	/** 가입 인증 코드. 발송 업체의 SMTP API를 서버에서만 호출한다. */
+	/** 가입 인증 코드(재설정과 같은 모양, 예: {@code K7M-4QX}). 발송 업체의 SMTP API를 서버에서만 호출한다. */
 	public void sendVerification(String to, String code, long lifetimeMinutes) {
 		send(to, "회원가입 이메일 인증", code, lifetimeMinutes,
 			"가입 화면에 아래 코드를 입력해 이메일 주소를 확인해 주세요.",
@@ -70,7 +70,7 @@ public class PasswordResetMailer {
 
 	private void send(String to, String title, String code, long lifetimeMinutes, String guide,
 		String footer) {
-		String displayedCode = EmailCodeService.display(code);
+		String displayedCode = MailCode.display(code);
 		String expiry = "유효 시간 " + lifetimeMinutes + "분";
 		String plain = String.join("\n", "PoseGood · 바른자세", "", title, guide, "", displayedCode, expiry, "", footer);
 		String html = TEMPLATE

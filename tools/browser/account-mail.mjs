@@ -80,7 +80,7 @@ try{
  await fill('name',view.profile.name);await fill('age','30');await fill('occupation','합성 시험');await submit()
  await wait('회원가입 · 이메일 인증');assert.equal(registerCount,0)
  await browser.screenshot('signup-email-request')
- await click('코드 받기');await wait('메일의 6자리 코드');await fill('mail-code','000000');await submit();await wait('남은 횟수 4번')
+ await click('코드 받기');await wait('메일의 6자리 코드');await fill('mail-code','222222');await submit();await wait('남은 횟수 4번')
  assert.match(await c.evaluate('document.querySelector("[role=timer]").textContent'),/^(5:00|4:5[0-9])$/)
  await fill('mail-code','n6p-8ay');await submit();await wait('자세 등록');assert.equal(registerCount,1)
  console.log('PASS browser: signup starts with an empty age and completes immediately after email verification')

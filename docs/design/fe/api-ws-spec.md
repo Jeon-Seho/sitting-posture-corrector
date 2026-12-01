@@ -95,7 +95,7 @@ BE 명세에 번호가 없어 FE가 A9~A24를 붙였다. 요청과 응답은 [�
 | A9 | POST | 재설정 메일 요청 | `/auth/password-reset/requests` | | 비밀번호 찾기 | 로그인 › 「비밀번호 찾기」에서 이메일 칸 옆 「코드 받기」·「재전송」. 6자리 코드 메일(5분, 11/30 BE 변경 뒤), 429면 `Retry-After`만큼 막음 | 사용(빌드 변수) |
 | A20 | POST | 재설정 코드 확인 | `/auth/password-reset/validate` | | 비밀번호 찾기 | 「코드 확인」. 본문 `{email, code}`(메일 링크·`{token}`은 11/30부터 안 씀). 코드를 쓰지 않고 맞는지만 본다. 410은 이유 구분 없음, 틀린 횟수는 화면이 센다 | 사용(빌드 변수) |
 | A10 | POST | 비밀번호 재설정 | `/auth/password-reset/confirm` | | 비밀번호 찾기 | 새 비밀번호 두 번 입력 뒤 「새 비밀번호 저장」. 본문 `{email, code, new_password}`. 기존 비밀번호와 같으면 400 `PASSWORD_REUSED` | 사용(빌드 변수) |
-| A18 | POST | 가입 인증 코드 요청 | `/auth/email-verification/requests` | | 회원가입 | 가입 2단계에서 인증하지 않은 이메일로 「다음」, 또는 「이메일 인증하기」 뒤 이메일 칸 옆 「코드 받기」. 공용 이메일 인증 코드 메일(영문·숫자 6자리, 5분), 인증 쿠키 | 사용(빌드 변수, 기본 꺼짐) |
+| A18 | POST | 가입 인증 코드 요청 | `/auth/email-verification/requests` | | 회원가입 | 가입 2단계에서 인증하지 않은 이메일로 「다음」, 또는 「이메일 인증하기」 뒤 이메일 칸 옆 「코드 받기」. 메일 코드(대문자+숫자 6자리, 비밀번호 찾기와 같은 모양, 5분), 인증 쿠키 | 사용(빌드 변수, 기본 꺼짐) |
 | A19 | POST | 가입 인증 코드 확인 | `/auth/email-verification/confirm` | | 회원가입 | 「인증 코드 확인」. 성공하면 가입 2단계로 돌아가 A2 | 사용(빌드 변수, 기본 꺼짐) |
 | A11 | POST | Discord 로그인 시작 | `/auth/social/{provider}/login` | | Discord 로그인 | 로그인 화면 Discord 버튼. 받은 `authorize_url`로 이동한다 | 사용(빌드 변수) |
 | A12 | POST | Discord 연결 시작 | `/auth/social/{provider}/link` | | Discord 연결·해제 | 프로필 설정 「Discord 연결」 | 사용(빌드 변수) |
