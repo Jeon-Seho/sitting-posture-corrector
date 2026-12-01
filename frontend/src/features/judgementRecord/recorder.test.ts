@@ -58,6 +58,18 @@ describe('judgement record (test only)', () => {
     expect(features.body).toMatchObject({ phase: 'running', p: nine, baseline })
   })
 
+  it('holds one measurement: a new measurement drops the previous one but keeps what came after it', () => {
+    setRecordingOn(true)
+    record('session_started', { session_id: 'first' })
+    record('features', { sequence: 0 })
+    record('session_ended', {})
+    record('camera_open', { path: 'plain' })
+    record('registration_mean', {})
+    record('session_started', { session_id: 'second' })
+    const kinds = recordText().trim().split('\n').map((line) => JSON.parse(line).kind)
+    expect(kinds).toEqual(['record_info', 'camera_open', 'registration_mean', 'session_started'])
+  })
+
   it('keeps the 9 joints with null for a joint the tracker did not give', () => {
     const landmarks = Array.from({ length: 33 }, () => ({ x: 0.123456789, y: 0.5, z: 0, visibility: 0.987 }))
     delete (landmarks as unknown[])[7]

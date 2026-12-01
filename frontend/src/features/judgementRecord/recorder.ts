@@ -40,7 +40,7 @@ function changed() {
 }
 
 export function recordingOn() {
-  if (enabled === null) enabled = readEnabled()
+  enabled ??= readEnabled()
   return enabled
 }
 
@@ -56,9 +56,20 @@ export function setRecordingOn(on: boolean) {
   changed()
 }
 
-/** Adds one line when recording is on. `body` must already be plain data (it is kept by reference). */
+/**
+ * Adds one line when recording is on. `body` must already be plain data (it is kept by reference).
+ * One file holds one measurement: a new `session_started` drops everything up to the previous
+ * measurement's end, keeping what came after it (the camera opened again, a new registration).
+ */
 export function record(kind: string, body: unknown) {
   if (!recordingOn()) return
+  if (kind === 'session_started') {
+    const lastEnd = lines.map((line) => line.kind).lastIndexOf('session_ended')
+    if (lastEnd >= 0) {
+      lines = lines.slice(lastEnd + 1)
+      dropped = 0
+    }
+  }
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
   lines.push({ kind, produced_at: new Date().toISOString(), at_ms: Math.round(now * 10) / 10, body })
   if (lines.length > RECORD_LIMIT) {
@@ -156,7 +167,7 @@ export function featuresBody(batch: FrameBatch, baselineId: string, baseline: nu
   let tMs: number | null = null
   let points: [number, number, number][] | null = null
   if (batch.phase === 'running') {
-    const frame = batch.frames[batch.frames.length - 1]
+    const frame = batch.frames.at(-1)
     if (frame && frame.t_ms >= batch.start_ms && frame.t_ms < batch.end_ms) {
       tMs = frame.t_ms
       points = frame.p
