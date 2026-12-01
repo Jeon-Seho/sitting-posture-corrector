@@ -8,7 +8,7 @@ const NOT_CODE = new RegExp(`[^${MAIL_CODE_ALPHABET}]`, 'g')
 export const cleanMailCode = (value: string) => normalizeMailCode(value).replace(NOT_CODE, '').slice(0, LENGTH)
 
 /**
- * 메일의 6자리 코드를 한 칸에 한 글자씩 보여 준다(12/1 디자인). 실제 입력은 칸 위에 투명하게 겹친
+ * 메일의 6자리 코드를 한 칸에 한 글자씩, 메일처럼 `000-000` 모양으로 보여 준다(12/1 디자인). 실제 입력은 칸 위에 투명하게 겹친
  * 한 개의 입력이라 붙여넣기·`one-time-code` 자동 채우기·지우기가 보통 입력처럼 동작한다.
  */
 export function MailCodeBoxes({ id, value, disabled, invalid, onChange }: {
@@ -23,9 +23,12 @@ export function MailCodeBoxes({ id, value, disabled, invalid, onChange }: {
       aria-invalid={invalid || undefined} value={chars} disabled={disabled}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       onChange={e => onChange(cleanMailCode(e.target.value))} />
-    {Array.from({ length: LENGTH }, (_, i) =>
+    {Array.from({ length: LENGTH }, (_, i) => [
+      // 메일에 보이는 모양(`K7M-4QX`)처럼 3칸 · `-` · 3칸으로 나눠 보인다. `-`는 입력 값에 들어가지 않는다.
+      i === LENGTH / 2 && <span key="dash" aria-hidden="true" className="code-dash">-</span>,
       <span key={i} aria-hidden="true" className={`code-box${chars[i] ? ' is-filled' : ''}${focused && i === active ? ' is-active' : ''}`}>
         {chars[i] ?? ''}
-      </span>)}
+      </span>,
+    ])}
   </div>
 }

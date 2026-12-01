@@ -85,6 +85,8 @@ describe('account email screens (codes only: email step, then code step)', () =>
     type('mail-code', 'k7m - 4qx9')
     expect(input('mail-code').props.value).toBe('K7M4QX')
     expect(boxes()).toEqual(['K', '7', 'M', '4', 'Q', 'X'])
+    // 메일처럼 3칸 · '-' · 3칸으로 보인다. '-'는 값에 들어가지 않는다.
+    expect(text(renderer.root.findByProps({ className: 'code-boxes' }))).toBe('K7M-4QX')
     // 서버가 만들지 않는 0 O 1 I L은 칸에 들어가지 않는다.
     type('mail-code', 'o0i1l2')
     expect(boxes()).toEqual(['2', '', '', '', '', ''])

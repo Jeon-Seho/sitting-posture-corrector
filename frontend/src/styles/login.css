@@ -151,7 +151,8 @@
 .code-boxes {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto repeat(3, minmax(0, 1fr));
+  align-items: center;
   gap: 8px;
 }
 
@@ -182,6 +183,14 @@
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   transition: border-color var(--dur) var(--ease-soft), box-shadow var(--dur) var(--ease-soft);
+}
+
+.code-dash {
+  padding: 0 2px;
+  color: var(--muted);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .code-box.is-filled {
