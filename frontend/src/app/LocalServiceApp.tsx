@@ -647,20 +647,38 @@ export function LocalServiceApp({
     </p>
   )
 
+  /**
+   * 비밀번호 찾기·변경에서 새 비밀번호를 저장하면 그 비밀번호로 바로 로그인한다(12/1 결정).
+   * 서버가 저장과 함께 모든 기기를 로그아웃시키므로 새로 로그인해야 한다. 실패하면 로그인 화면으로 보낸다.
+   */
+  async function signInWithNewPassword(client: AccountClient, mail: string, newPassword: string) {
+    authAttempt.current++
+    try {
+      const view = await client.login(mail, newPassword)
+      setAuthView('login')
+      setSettingsSection(null)
+      enterWithAccount(view, false)
+      setError('비밀번호를 바꾸고 로그인했어요.')
+    } catch (caughtError) {
+      console.error('[app/LocalServiceApp.tsx:signInWithNewPassword] Operation failed', caughtError)
+      client.suspend?.()
+      clearWorkspace()
+      setEmail(mail)
+      setError('비밀번호를 바꿨어요. 새 비밀번호로 로그인해 주세요.')
+    }
+  }
+
   if (!authed && authView === 'mail') {
     return <MailAccessPage key={mailPurpose} purpose={mailPurpose} initialEmail={email} onBack={() => {
       pendingSignup.current = null
       openAuth(mailReturn)
-    }} onVerified={mailPurpose === 'verify' && mailReturn === 'account' ? finishSignupVerification : undefined} />
+    }} onVerified={mailPurpose === 'verify' && mailReturn === 'account' ? finishSignupVerification : undefined}
+      onPasswordChanged={mailPurpose === 'reset' && accounts ? (mail, next) => signInWithNewPassword(accounts, mail, next) : undefined} />
   }
 
   if (authed && accounts && authView === 'password-change') {
-    return <MailAccessPage initialEmail={email} onBack={() => openAuth('login')} onPasswordChanged={() => {
-      accounts.suspend?.()
-      clearWorkspace()
-      setEmail(email)
-      setError('비밀번호를 변경했어요. 새 비밀번호로 로그인해 주세요.')
-    }} />
+    return <MailAccessPage initialEmail={email} signedIn onBack={() => openAuth('login')}
+      onPasswordChanged={(mail, next) => signInWithNewPassword(accounts, mail, next)} />
   }
 
   if (!authed && authView === 'social-link' && accounts?.social) {
@@ -697,6 +715,8 @@ export function LocalServiceApp({
   }
 
   if (!authed && authView === 'account') {
+    // 인증하지 않은 이메일이면 「다음」이 곧 메일 인증으로 가므로 버튼 이름을 그대로 보인다(12/1 동욱). 따로 있던 「이메일 인증하기」는 뺐다.
+    const needsMailCheck = !socialSignup && !!accounts && accountMailApi.enabledFor('verify') && verifiedEmail !== email.trim().toLowerCase()
     return (
       <LoginPage
         title="회원가입 · 2/3 계정 정보"
@@ -707,17 +727,13 @@ export function LocalServiceApp({
               ? '계정 서버에 가입해요. 비밀번호는 12자 이상이에요.'
               : '계정 서버 연결 전이라 이 기기에만 저장해요. 비밀번호는 저장하지 않아요.'
         }
-        submitLabel={busy ? '가입하는 중…' : '다음'}
+        submitLabel={busy ? '가입하는 중…' : needsMailCheck ? '이메일 인증하기' : '다음'}
         submitDisabled={!canWrite || busy}
         onSubmit={register}
         footer={
           <>
             {storageNotice}
             {errorLine}
-            {!socialSignup && <button type="button" className="btn btn-quiet" onClick={() => {
-              pendingSignup.current = null
-              setMailPurpose('verify'); setMailReturn('account'); openAuth('mail')
-            }}>{verifiedEmail === email.trim().toLowerCase() ? '이메일 인증 완료 · 다시 인증' : '이메일 인증하기'}</button>}
             <button type="button" className="btn btn-quiet" onClick={() => openAuth('consent')}>
               이전
             </button>
