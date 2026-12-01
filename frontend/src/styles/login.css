@@ -215,3 +215,71 @@
   background: var(--surface-2, var(--surface));
   opacity: 0.6;
 }
+
+/* 코드 단계(12/1): 참고 화면처럼 제목·안내·6칸·남은 시간·재전송을 가운데에 모은다. */
+.cover-form:has(.mail-code-step) > div:first-child {
+  text-align: center;
+}
+
+.mail-code-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0 4px;
+}
+
+.mail-code-step .code-boxes {
+  width: 100%;
+  max-width: 400px;
+  gap: 10px;
+}
+
+.mail-code-step .code-box {
+  height: 64px;
+  font-size: 26px;
+}
+
+.mail-code-meta {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.mail-code-meta .mail-timer {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.mail-center {
+  text-align: center;
+}
+
+.mail-links {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.mail-links .btn {
+  min-height: 36px;
+  font-size: 13px;
+}
+
+.mail-links .mail-send {
+  min-width: 0;
+  height: auto;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.mail-links .mail-send:disabled {
+  color: var(--muted);
+  text-decoration: none;
+  background: transparent;
+}

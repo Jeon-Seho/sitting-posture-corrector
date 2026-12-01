@@ -7,7 +7,7 @@ import { MailApiError } from './mailApi'
 
 const text = (node: ReactTestInstance): string => node.children.map(c => (typeof c === 'string' ? c : text(c))).join('')
 
-describe('account email screens (codes only, one screen)', () => {
+describe('account email screens (codes only: email step, then code step)', () => {
   let renderer: ReactTestRenderer
   const api = { enabledFor: () => true, request: vi.fn(), confirmCode: vi.fn(), reset: vi.fn() }
   const input = (name: string) => renderer.root.findAll(node => node.type === 'input' && node.props.name === name)[0]
@@ -16,8 +16,13 @@ describe('account email screens (codes only, one screen)', () => {
   // Let the request settle and React run the effects it schedules (the countdown) before checking.
   const settle = () => act(async () => { await Promise.resolve() })
   const submit = async () => { await act(async () => { page().onSubmit() }); await settle() }
+  // 코드 단계의 「코드 재전송」. 이메일 단계에서는 주 버튼이 「코드 받기」다.
   const sendButton = () => renderer.root.findByProps({ className: 'btn mail-send' })
-  const send = async () => { await act(async () => { sendButton().props.onClick() }); await settle() }
+  const send = async () => {
+    const resend = renderer.root.findAllByProps({ className: 'btn mail-send' })[0]
+    await act(async () => { if (resend) resend.props.onClick(); else page().onSubmit() })
+    await settle()
+  }
   const alert = () => renderer.root.findAllByProps({ role: 'alert' }).map(text).join('')
   const status = () => renderer.root.findAllByProps({ role: 'status' }).map(text).join(' ')
   const timer = () => text(renderer.root.findByProps({ role: 'timer' }))
@@ -38,17 +43,20 @@ describe('account email screens (codes only, one screen)', () => {
   })
   afterEach(() => { act(() => renderer?.unmount()); vi.unstubAllGlobals(); vi.useRealTimers() })
 
-  it('goes email → code → new password on one screen and folds the checked lines', async () => {
+  it('goes email → code step → new password and folds the checked lines', async () => {
     await open(reset())
-    expect(sendButton().children.join('')).toBe('코드 받기')
+    expect(page().submitLabel).toBe('코드 받기')
     expect(input('mail-code')).toBeUndefined()
-    expect(page().submitDisabled).toBe(true)
     type('email', 'A@Example.com')
     await send()
     expect(api.request).toHaveBeenCalledWith('reset', 'A@Example.com', expect.any(AbortSignal))
+    // 코드 단계는 따로: 이메일 칸 대신 보낸 주소를 안내에 보이고, 6칸과 남은 시간, 아래에 재전송.
+    expect(input('email')).toBeUndefined()
+    expect(page().lead).toContain('a@example.com')
+    expect(page().submitLabel).toBe('코드 확인')
     expect(status()).toContain('스팸함')
     expect(timer()).toBe('5:00')
-    expect(sendButton().children.join('')).toBe('재전송 60초')
+    expect(sendButton().children.join('')).toBe('코드 재전송 60초')
     expect(input('mail-code').props.maxLength).toBeGreaterThanOrEqual('K7M - 4QX'.length)
     type('mail-code', 'k7m - 4qx')
     await submit()
@@ -102,6 +110,19 @@ describe('account email screens (codes only, one screen)', () => {
     expect(input('email').props.readOnly).toBe(true)
   })
 
+  it('goes back to the email field from the code step and sends to the new address', async () => {
+    await open(reset('a@example.com'))
+    await send()
+    expect(input('mail-code')).toBeDefined()
+    await act(async () => { renderer.root.findAllByType('button').find(b => text(b) === '이메일 다시 입력')!.props.onClick() })
+    expect(input('mail-code')).toBeUndefined()
+    type('email', 'b@example.com')
+    await send()
+    expect(api.request).toHaveBeenLastCalledWith('reset', 'b@example.com', expect.any(AbortSignal))
+    expect(page().lead).toContain('b@example.com')
+    expect(input('mail-code')).toBeDefined()
+  })
+
   it('checks the email before asking for a code, and Enter in the email field sends', async () => {
     await open(reset())
     await send()
@@ -132,13 +153,13 @@ describe('account email screens (codes only, one screen)', () => {
     for (let i = 0; i < 4; i++) await submit()
     expect(api.confirmCode).toHaveBeenCalledTimes(5)
     expect(alert()).toBe('')
-    expect(status()).toContain('이 코드는 더 쓸 수 없어요. 재전송을 눌러 새 코드를 받아 주세요.')
+    expect(status()).toContain('이 코드는 더 쓸 수 없어요. 「코드 재전송」을 눌러 새 코드를 받아 주세요.')
     expect(input('mail-code').props.disabled).toBe(true)
     expect(page().submitDisabled).toBe(true)
     // 재전송은 마지막 요청에서 60초가 지나야 켜진다. 남은 초는 버튼에 보인다.
     expect(sendButton().props.disabled).toBe(true)
     await wait(60_000)
-    expect(sendButton().children.join('')).toBe('재전송')
+    expect(sendButton().children.join('')).toBe('코드 재전송')
     await send()
     expect(api.request).toHaveBeenCalledTimes(2)
     expect(status()).toContain('이전 코드는 더 쓸 수 없어요.')
@@ -163,7 +184,7 @@ describe('account email screens (codes only, one screen)', () => {
     await wait(10_000)
     act(() => renderer.unmount())
     await open(reset('a@example.com'))
-    expect(sendButton().children.join('')).toBe('재전송 50초')
+    expect(sendButton().children.join('')).toBe('코드 재전송 50초')
     expect(timer()).toBe('4:50')
   })
 
@@ -172,10 +193,10 @@ describe('account email screens (codes only, one screen)', () => {
     await open(reset('a@example.com'))
     await send()
     expect(alert()).toContain('요청이 많아요')
-    expect(sendButton().children.join('')).toBe('90초 뒤 받기')
-    expect(sendButton().props.disabled).toBe(true)
+    expect(page().submitLabel).toBe('90초 뒤 받기')
+    expect(page().submitDisabled).toBe(true)
     await wait(30_000)
-    expect(sendButton().children.join('')).toBe('60초 뒤 받기')
+    expect(page().submitLabel).toBe('60초 뒤 받기')
     act(() => renderer.unmount())
 
     forgetSentMail()
@@ -184,7 +205,7 @@ describe('account email screens (codes only, one screen)', () => {
     await send()
     expect(alert()).toBe('지금은 메일을 보낼 수 없어요. 잠시 후 다시 시도해 주세요.')
     expect(input('mail-code')).toBeUndefined()
-    expect(sendButton().children.join('')).toBe('60초 뒤 받기')
+    expect(page().submitLabel).toBe('60초 뒤 받기')
   })
 
   it('explains short, too long and reused passwords without showing the byte limit', async () => {

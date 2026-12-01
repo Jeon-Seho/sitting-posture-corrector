@@ -47,6 +47,8 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', signedIn 
   const [busy, setBusy] = useState<'send' | 'check' | 'save' | null>(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  // 코드 단계에서 「이메일 다시 입력」을 누르면 이메일 칸으로 돌아간다. 새로 보내면 다시 코드 단계.
+  const [changingEmail, setChangingEmail] = useState(false)
   const [now, setNow] = useState(() => {
     const at = Date.now()
     for (const [key, sent] of sentMail) if (at - sent.at >= MAIL_RULES.lifetimeSeconds * 1000) sentMail.delete(key)
@@ -96,8 +98,8 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', signedIn 
       if (signal.aborted) return
       const at = Date.now()
       remember({ at, misses: 0 })
-      setNow(at); setCode('')
-      setMessage(`${purpose === 'reset' ? '가입된 이메일이라면 6자리 코드를 보내드려요.' : '인증 메일을 보냈어요.'} 메일의 6자리 코드를 입력해 주세요.${resend ? ' 이전 코드는 더 쓸 수 없어요.' : ''} ${SPAM_HINT}`)
+      setNow(at); setCode(''); setChangingEmail(false)
+      setMessage(`${resend ? '새 코드를 보냈어요. 이전 코드는 더 쓸 수 없어요. ' : ''}${SPAM_HINT}`)
     } catch (e) {
       if (signal.aborted) return
       // 너무 자주 요청했거나 메일을 보내지 못했으면 서버가 정한 시간 동안 버튼을 막고 남은 초를 보인다.
@@ -175,52 +177,53 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', signedIn 
   function submit() {
     if (stage === 'done') { onBack(); return }
     if (stage === 'password') void save()
-    else if (sent) void check()
+    else if (sent && !changingEmail) void check()
     else void send()
   }
 
-  const sendLabel = busy === 'send' ? '보내는 중…'
-    : waitLeft ? (sent ? `재전송 ${waitLeft}초` : `${waitLeft}초 뒤 받기`)
-      : sent ? '재전송' : '코드 받기'
-  const deadText = usedUp ? '이 코드는 더 쓸 수 없어요. 재전송을 눌러 새 코드를 받아 주세요.' : '코드 유효 시간이 지났어요. 재전송을 눌러 새 코드를 받아 주세요.'
+  const codeView = stage === 'code' && !!sent && !changingEmail
+  const resendLabel = busy === 'send' ? '보내는 중…' : waitLeft ? `코드 재전송 ${waitLeft}초` : '코드 재전송'
+  const deadText = usedUp ? '이 코드는 더 쓸 수 없어요. 「코드 재전송」을 눌러 새 코드를 받아 주세요.' : '코드 유효 시간이 지났어요. 「코드 재전송」을 눌러 새 코드를 받아 주세요.'
+  const shownEmail = email.trim().toLowerCase()
+  const fixedEmail = !!onVerified || signedIn
 
   return <LoginPage title={purpose === 'verify' ? '회원가입 · 이메일 인증' : signedIn ? '비밀번호 변경' : '비밀번호 찾기'}
     lead={stage === 'password' ? '기존 비밀번호와 다른 새 비밀번호를 두 번 입력해 주세요.'
-      : purpose === 'reset' ? '가입한 이메일로 받은 6자리 코드로 본인을 확인해요.' : '메일로 받은 6자리 코드로 이메일을 확인해요.'}
+      : codeView ? purpose === 'reset' ? `가입된 이메일이라면 ${shownEmail} 주소로 6자리 코드를 보냈어요.` : `${shownEmail} 주소로 보낸 6자리 코드를 입력해 주세요.`
+        : purpose === 'reset' ? '가입한 이메일로 6자리 코드를 보내 본인을 확인해요.' : '메일로 받은 6자리 코드로 이메일을 확인해요.'}
     submitLabel={stage === 'done' ? purpose === 'verify' ? '돌아가기' : '로그인으로 돌아가기'
       : busy === 'check' || busy === 'save' ? '처리 중…'
-        : stage === 'password' ? onPasswordChanged ? '저장하고 로그인' : '새 비밀번호 저장' : purpose === 'reset' ? '코드 확인' : '인증 코드 확인'}
-    submitDisabled={!!busy || (stage === 'code' && (!sent || codeDead))} onSubmit={submit}
+        : stage === 'password' ? onPasswordChanged ? '저장하고 로그인' : '새 비밀번호 저장'
+          : codeView ? purpose === 'reset' ? '코드 확인' : '인증 코드 확인'
+            : busy === 'send' ? '보내는 중…' : waitLeft ? `${waitLeft}초 뒤 받기` : '코드 받기'}
+    submitDisabled={!!busy || (stage === 'code' && (codeView ? codeDead : waitLeft > 0))} onSubmit={submit}
     footer={<>
       {!api.enabledFor(purpose) && <p className="fine mail-pending" role="status">메일 서비스 연결을 준비 중이에요. 잠시 후 다시 시도해 주세요.</p>}
-      {message && <p role="status">{message}</p>}
-      {error && <p role="alert" className="form-error">{error}</p>}
-      {stage !== 'done' && <button type="button" className="btn btn-quiet" disabled={!!busy} onClick={onBack}>돌아가기</button>}
+      {message && <p role="status" className={codeView ? 'fine mail-center' : undefined}>{message}</p>}
+      {error && <p role="alert" className={`form-error${codeView ? ' mail-center' : ''}`}>{error}</p>}
+      {codeView ? <div className="mail-links">
+        <button type="button" className="btn mail-send" disabled={!!busy || waitLeft > 0} onClick={() => void send()}>{resendLabel}</button>
+        {!fixedEmail && <button type="button" className="btn btn-quiet" disabled={!!busy} onClick={() => {
+          setChangingEmail(true); setCode(''); setError(''); setMessage('')
+        }}>이메일 다시 입력</button>}
+        <button type="button" className="btn btn-quiet" disabled={!!busy} onClick={onBack}>돌아가기</button>
+      </div> : stage !== 'done' && <button type="button" className="btn btn-quiet" disabled={!!busy} onClick={onBack}>돌아가기</button>}
     </>}>
-    {stage === 'code' ? <>
-      <div className="field">
-        <label htmlFor={`${id}-email`}>이메일</label>
-        <div className="mail-row">
-          <div className="mail-input">
-            <ValidatedInput id={`${id}-email`} className="input" name="email" validationLabel="이메일" type="email" required maxLength={254}
-              value={email} disabled={!!busy} readOnly={!!onVerified || signedIn} autoComplete="email"
-              onChange={e => { setEmail(e.target.value); setCode(''); setError(''); setMessage('') }}
-              onKeyDown={e => { if (e.key === 'Enter' && !sent) { e.preventDefault(); void send() } }} />
-          </div>
-          <button type="button" className="btn mail-send" disabled={!!busy || waitLeft > 0} onClick={() => void send()}>{sendLabel}</button>
-        </div>
-      </div>
-      {sent && <div className="field mail-open">
-        <span className="mail-code-head">
-          <label htmlFor={`${id}-code`}>메일의 6자리 코드</label>
-          <span className="mail-timer" role="timer">{clockText(codeLeft)}</span>
-        </span>
-        <MailCodeBoxes id={`${id}-code`} value={code} disabled={!!busy || codeDead} invalid={!!error}
-          onChange={next => { setCode(next); setError('') }} />
-        <p className="fine">영문 대문자와 숫자 6자리예요. 붙여넣어도 돼요.</p>
-        {codeDead && <p className="fine" role="status">{deadText}</p>}
-      </div>}
-    </> : <p className="mail-verified mail-open" role="status">
+    {stage === 'code' && !codeView && <div className="field">
+      <label htmlFor={`${id}-email`}>이메일</label>
+      <ValidatedInput id={`${id}-email`} className="input" name="email" validationLabel="이메일" type="email" required maxLength={254}
+        value={email} disabled={!!busy} readOnly={fixedEmail} autoComplete="email"
+        onChange={e => { setEmail(e.target.value); setCode(''); setError(''); setMessage('') }}
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void send() } }} />
+    </div>}
+    {codeView && <div className="mail-code-step mail-open">
+      <label htmlFor={`${id}-code`} className="sr-only">메일의 6자리 코드</label>
+      <MailCodeBoxes id={`${id}-code`} value={code} disabled={!!busy || codeDead} invalid={!!error}
+        onChange={next => { setCode(next); setError('') }} />
+      <p className="mail-code-meta">남은 시간 <span className="mail-timer" role="timer">{clockText(codeLeft)}</span></p>
+      {codeDead && <p className="fine mail-center" role="status">{deadText}</p>}
+    </div>}
+    {stage !== 'code' && <p className="mail-verified mail-open" role="status">
       <CheckCircle size={18} weight="fill" className="icon" />{(proof?.email ?? email).trim().toLowerCase()} 확인됨
     </p>}
     {stage === 'password' && <div className="mail-open mail-section">
