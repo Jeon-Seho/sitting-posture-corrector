@@ -31,7 +31,7 @@ PR #163부터 앱은 「측정하기」마다 기준 자세를 새로 찍어 B1(
 - [x] DB: migration 021, `schema_V3_0.sql`, `integrity_check.py`, README, ERD 원본(`.drawio`)
 - [ ] ERD PNG 2장 다시 내보내기(draw.io)
 - [x] API: S1 좌표, 메모리 보관, 기준 UUID 계산, 자정 넘김, Kafka, R1, 시작 검사, 시험, Compose·통합 시험을 V3.0 스키마로
-- [ ] 처리 서비스: `JdbcEpisodeStore`·`ServiceSchemaVerifier`·`JdbcReportTestFixtures`
+- [x] 처리 서비스: `JdbcEpisodeStore`·`ServiceSchemaVerifier`·`JdbcReportTestFixtures`, `tools/platform/integration_test.sh`
 - [x] 계약·명세(`contracts/accounts.md`·`README.md`, `docs/design/api-spec.md`, `docs/design/fe/api-ws-spec.md`의 S1, `inference-request.schema.json` 설명), `docs/backend-status.md`
 - [ ] ADR 0055 보완(#163 병합 뒤), FE 연동 명세 5.4 앱 흐름(FE 후속 PR)
 - [ ] 운영: 021 적용 → API·FE 같은 때 배포 → 확인
@@ -64,3 +64,11 @@ API(2026-12-01, 같은 로컬 MySQL):
 - 새·바꾼 시험: S1이 좌표를 메모리에 두고 INSERT에 기준 칸 없음·재전송 같은 좌표 200/다른 좌표 409·기준 UUID 계산(공유 문서 예시 값과 같음), 자정 넘김 local·kafka 좌표 이어받기, Kafka `session_started`·`features`의 `baseline_id` = 세션 UUID 계산 값, MySQL 통합: 옛 S1 본문 400, 세션 행 기준 칸 NULL·`baseline_posture` 0행, R1 `server.baselineId` = 계산 값.
 - Checkstyle: 바꾼 파일에 줄 끝(CRLF, Windows 작업 폴더) 말고 경고 없음. `python tools/dev.py test`(UTF-8) 268개 통과·건너뜀 12, FE `consents.test.ts` 2개 통과.
 - 실행하지 않음: 스모크 도구(`io_api_smoke.py`·`ws_realtime_smoke.py`)를 실제 서버에 대고 돌리기, Compose 빈 볼륨 초기화, 실제 카메라.
+
+처리 서비스(2026-12-01):
+
+- `ServiceSchemaVerifier` 기준 판 V2.9 → **V3.0**. V3.0 표시는 「세션 기준 칸이 NULL 허용이거나 없음」이라 DB 조회에 `notNullColumns`를 더했다(`information_schema.COLUMNS`의 `IS_NULLABLE = 'NO'`). 칸이 NOT NULL이면 「V2.9 — migration 021을 적용」, 그 전 판은 020·021 / 018~021을 알린다. 세션 기준 칸은 필수 컬럼에서 뺐다(022 뒤에도 V3.0).
+- `JdbcEpisodeStore.sessionView`가 `baseline_posture_id`를 읽지 않는다. 시험용 API(`JdbcReportTestFixtures`)는 기준 자세 행을 만들지 않고 세션 기준 칸을 NULL로 넣는다(응답에서 `baseline_posture_id` 뺌). V2.9 이하 DB에서는 이 INSERT가 실패한다(1364) — 판 확인이 021을 알린다.
+- `tools/platform/integration_test.sh`: 저장 결과에 `baseline_posture_id`가 없음을 확인하고, 시험 세션 생성은 `user_account_id`로 확인, J3 준비의 기준 자세 행 수 기대값 1 → 0. `bash -n` 문법만 확인(서버에서 실행 전).
+- `backend/gradlew -p backend :processing:build --rerun-tasks`: 77개 통과(V2.9 판 알림·022 뒤 칼럼 없음 시험 2개 추가, 칼럼이 빠지면 문제로 보던 시험은 바꿈). Checkstyle 바꾼 파일 경고 없음(줄 끝 제외).
+- 로컬 MySQL에서 바뀐 SQL 3개 직접 실행: V3.0 DB — NOT NULL 목록에 기준 칸 없음, 시험 세션 INSERT 성공, 세션 조회 SELECT 성공. V2.9 DB — NOT NULL 목록에 기준 칸 있음, 시험 세션 INSERT 거부.

@@ -431,14 +431,14 @@ database/
 
 DB를 쓰는 백엔드는 두 곳이다. PR #144(계획 0096 BE 1·2단계)부터 둘 다 **V2.8**로 확인한다. 입출구 서버는 비밀번호를 `local_credential`에서 읽고 쓰므로 V2.7 DB에서는 시작하지 않는다 — 운영 DB에 018·019를 적용하는 점검 시간에 함께 배포한다(1장). 그 전의 입출구 서버는 V2.7용이라 V2.8 DB에서 시작은 하지만 비밀번호를 쓰는 기능이 실패한다. 둘 다 테이블을 만들거나 고치지 않는다. 스키마와 시드는 1장 절차로만 적용한다.
 
-V3.0(계획 0107, 2026-12-01): DB는 021로 V3.0이 되었고, 두 백엔드를 V3.0에 맞추는 것은 다음 단계다(입출구 서버는 `baseline_posture_id`가 NOT NULL이면 시작하지 않게, 처리 서비스는 이 칼럼을 읽지 않게). 그 전까지는 아래 V2.9 설명대로이고, V2.9용 두 백엔드는 V3.0 DB에서도 그대로 동작한다.
+V3.0(계획 0107, 2026-12-01): 두 곳 모두 **V3.0**으로 확인한다. 입출구 서버는 세션 행의 기준 칸(`monitor_session.baseline_posture_id`)에 NULL을 넣으므로 그 칸이 NOT NULL인 V2.9 DB에서는 시작하지 않는다 — 운영은 021 적용 → 배포 순서를 지킨다(1장). 처리 서비스는 이 칸을 읽지 않고, 시험용 API의 시험 행은 기준 자세 행 없이 기준 칸을 NULL로 넣는다. 칸이 NOT NULL이면 「V2.9 — migration 021을 적용」으로 알리고, 칼럼이 없어도(022 뒤) V3.0으로 본다. V2.9용 두 백엔드는 V3.0 DB에서도 그대로 동작한다.
 
 V2.9(계획 0101 BE, 2026-11-30): 두 곳 모두 **V2.9**로 확인한다. 입출구 서버는 비밀번호 재설정 6자리 코드를 `password_reset_token.code_hash`·`attempt_count`에 두므로 V2.8 DB에서는 시작하지 않는다 — 운영은 020 적용 → 배포 순서를 지킨다(1장). 그 전 입출구 서버(V2.8용)는 V2.9 DB에서도 그대로 동작한다. Compose·통합 시험·FE 동의 시험은 `schema_V2_9.sql`을 읽는다.
 
 | 구성 | 위치 | 시작할 때 DB 확인 | 맞지 않으면 |
 |---|---|---|---|
 | 입출구 서버 (계정·설정·기준 자세·세션·기록) | `backend/api` — `SchemaVerifier` | 테이블 16개(`SPRING_SESSION` 2개는 확인하지 않음, `refresh_token`·`social_identity`·`password_reset_token`·`local_credential`·`email_verification_token` 포함), V2.0·V2.1에서 지운 테이블 12개가 남아 있지 않은지, 필수 컬럼 21개(기준 자세 ID·좌표·등록 식별자, 세션의 `baseline_posture_id`, `sound_alert_enabled`, 붕괴까지 걸린 시간 최소·최대, `user_consent.document_version`, `correction_alert.attempted_at`, `refresh_token`의 토큰 해시·교체·철회 시각, `social_identity.provider_subject`, `password_reset_token`의 `consumed_at`·`code_hash`·`attempt_count`, `local_credential.password_hash`, `email_verification_token`의 `code_hash`·`attempt_count`·`verified_at`), V2.4에서 지운 컬럼(`feature_archive.row_count`)이 남아 있지 않은지. V2.7~V2.9 표·칼럼은 V2.9에 늘 있으므로 기능을 켰는지와 관계없이 확인한다(2026-11-23부터 `email_verification_token` 포함 — 링크 방식 019를 적용한 개발 DB는 1장대로 다시 적용) | **시작하지 않는다** — V2.8 DB는 020을, V2.7 DB는 018·019·020을 적용하고, V2.6 이하 DB는 1장대로 다시 만든다 |
-| 처리 서비스 (판정 결과 저장) | `backend/processing` — `ServiceSchemaVerifier` | 테이블 16개, 지운 테이블, 저장에 쓸 컬럼, 판 표시(V2.3 컬럼 ~ V2.8 `local_credential`·`email_verification_token`과 그 `code_hash` — 없으면 「옛 링크 방식 019」로 알림 ~ V2.9 `password_reset_token`의 `code_hash`·`attempt_count`), 접속 계정의 SELECT·INSERT·UPDATE·DELETE 권한. 시험용 API의 시험 계정은 `local_credential` 없이 넣는다 | 시작은 한다. 시작 로그와 `GET /store/service-db`로 알린다(V2.8이면 「migration 020을 적용」, V2.7이면 「migration 018·019·020을 적용」) |
+| 처리 서비스 (판정 결과 저장) | `backend/processing` — `ServiceSchemaVerifier` | 테이블 16개, 지운 테이블, 저장에 쓸 컬럼, 판 표시(V2.3 컬럼 ~ V2.8 `local_credential`·`email_verification_token`과 그 `code_hash` — 없으면 「옛 링크 방식 019」로 알림 ~ V2.9 `password_reset_token`의 `code_hash`·`attempt_count` ~ V3.0 `monitor_session.baseline_posture_id`가 NULL 허용이거나 없음), 접속 계정의 SELECT·INSERT·UPDATE·DELETE 권한. 시험용 API의 시험 계정은 `local_credential` 없이 넣는다 | 시작은 한다. 시작 로그와 `GET /store/service-db`로 알린다(V2.9면 「migration 021을 적용」, V2.8이면 「migration 020·021을 적용」, V2.7이면 「migration 018·019·020·021을 적용」) |
 
 **설정**
 

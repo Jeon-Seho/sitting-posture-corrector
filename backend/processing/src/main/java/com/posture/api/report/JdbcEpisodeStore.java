@@ -189,7 +189,7 @@ public class JdbcEpisodeStore implements EpisodeStore {
 	public Optional<Map<String, Object>> sessionView(String clientSessionUuid) {
 		String off = "TIMESTAMPDIFF(MICROSECOND, s.started_at, %s) DIV 1000";
 		List<Map<String, Object>> rows = jdbc.queryForList(
-			"SELECT s.monitor_session_id, s.client_session_uuid, s.user_account_id, s.baseline_posture_id,"
+			"SELECT s.monitor_session_id, s.client_session_uuid, s.user_account_id,"
 				+ " s.threshold_policy_id, s.alert_enabled,"
 				+ " DATE_FORMAT(s.started_at, '%Y-%m-%d %H:%i:%s.%f') AS started_at,"
 				+ " " + String.format(off, "s.ended_at") + " AS ended_ms, s.good_sec"
