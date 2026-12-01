@@ -50,7 +50,7 @@ DB 스키마에는 관측·스냅샷 테이블이 없다(CR-04). 그래서 진�
   refresh 토큰(14일, HttpOnly 쿠키 `posegood_refresh`, DB `refresh_token`에는 SHA-256만). `POST /auth/refresh`가 refresh 토큰을 바꿔 준다.
   바꾼 토큰의 30초 안 재사용은 허용, 그 뒤 재사용은 그 사용자의 refresh 토큰을 모두 철회한다. 서명 키는 `POSEGOOD_JWT_SECRET`(32바이트 이상, 배포 필수).
   서버는 로그인 상태를 저장하지 않는다(세션·CSRF 없음). `SPRING_SESSION` 테이블은 쓰지 않지만 남겨 둔다.
-- 로그아웃은 그 기기의 refresh 토큰, 비밀번호 변경·탈퇴는 그 사용자의 refresh 토큰을 모두 철회하고, 비밀번호 변경·탈퇴는 열린 실시간 연결도 닫는다.
+- 로그아웃은 그 기기의 refresh 토큰, 비밀번호 재설정·탈퇴는 그 사용자의 refresh 토큰을 모두 철회하고, 비밀번호 재설정·탈퇴는 열린 실시간 연결도 닫는다.
   access 토큰은 철회하지 않는다(만료까지 최대 30분). 탈퇴한 계정은 요청마다 계정 상태를 확인해 바로 401이다.
 - 아키텍처 v5.2(2026-10-15 공지): API는 `daily_stat`을 읽기만 하고, 탈퇴는 접수만 한다. 탈퇴는 철회할 수 없고
   CLOSED 계정은 로그인 `403 ACCOUNT_CLOSED`, 같은 이메일 재가입은 최종 삭제 전까지 `409`다.
@@ -65,7 +65,7 @@ DB 스키마에는 관측·스냅샷 테이블이 없다(CR-04). 그래서 진�
 | `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `GET /auth/me`, `POST /auth/logout` | 계정·로그인·로그인 유지 |
 | `POST /auth/email-verification/requests`·`/confirm`, `POST /auth/password-reset/requests`·`/validate`·`/confirm` | 가입 코드 인증·비밀번호 찾기(기본 꺼짐, [연결·SMTP 설정](../docs/design/email-account-handoff.md)) |
 | `GET /auth/social/pending-link`, `POST .../verify`·`.../confirm`, `DELETE /auth/social/pending-link` | Discord 이메일 충돌의 기존 비밀번호 확인·연결 승인·취소 |
-| `PUT /auth/password`, `DELETE /auth/account` | 비밀번호 변경(모든 로그인 철회), 탈퇴 접수 |
+| `DELETE /auth/account` | 탈퇴 접수. 비밀번호 변경 `PUT /auth/password`(A6)는 2026-12-01 삭제 — 앱은 메일 코드 재설정(`/auth/password-reset/*`)으로 바꾼다 |
 | `GET`·`PUT /workspace`, `GET /records` | 설정·기록 조회. 기록 삭제 `DELETE /records/{id}`(R3)는 2026-11-12 삭제 |
 | `PUT /sessions/{UUID}` | `{policy, baseline_id}`로 세션 생성. 현재 계정 정책·기준과 일치해야 함. 같은 값의 재시도는 멱등, 다른 값은 409 |
 | `GET /sessions/{UUID}` | 조회 형식(session-view). 종료는 WebSocket `end`·연결 끊김으로만 한다(REST 종료 S3는 2026-11-12 삭제) |

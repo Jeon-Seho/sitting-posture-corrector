@@ -6,7 +6,7 @@
 
 > 자세교정 서비스 · 백엔드 API
 
-Spring Boot API가 제공하는 REST 15개와 WebSocket 1개(`/realtime`)의 요청·응답·오류를 정리했다. 코드 기준은 `develop` `6cae21f`(PR #100 병합, 2026-11-08, DB 스키마 V2.6)다. API 코드는 `fe5058b`(PR #93·#98·#99)와 같다.
+Spring Boot API가 제공하는 REST 14개(2026-12-01 A6 삭제)와 WebSocket 1개(`/realtime`)의 요청·응답·오류를 정리했다. 코드 기준은 `develop` `6cae21f`(PR #100 병합, 2026-11-08, DB 스키마 V2.6)다. API 코드는 `fe5058b`(PR #93·#98·#99)와 같다.
 
 | 항목 | 내용 |
 |---|---|
@@ -110,7 +110,6 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
 | [A3](#a3) | POST | `/auth/login` | - | 로그인 | 200 |
 | [A4](#a4) | GET | `/auth/me` | 필요 | 내 정보 | 200 |
 | [A5](#a5) | POST | `/auth/logout` | 쿠키 | 로그아웃 | 204 |
-| [A6](#a6) | PUT | `/auth/password` | 필요 | 비밀번호 변경 | 204 |
 | [A7](#a7) | DELETE | `/auth/account` | 필요 | 탈퇴 접수 | 204 |
 | [A8](#a8) | POST | `/auth/refresh` | 쿠키 | 로그인 유지(새 access·refresh 토큰) | 200 |
 | [W1](#w1) | GET | `/workspace` | 필요 | 설정 + 기록 조회 | 200 |
@@ -310,39 +309,11 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
 
 <a id="a6"></a>
 
-### A6 · `PUT /auth/password` — 비밀번호 변경
+### A6 · ~~`PUT /auth/password`~~ — 삭제 (2026-12-01)
 
-로그인 필요 · 계정 헤더
-
-- 그 계정의 refresh 토큰을 모두 철회해 모든 기기에서 로그인 유지를 끊는다. 이 기기의 쿠키도 지운다.
-- 열린 WebSocket은 closed: unauthorized로 닫는다. 이미 발급된 access 토큰은 만료(최대 30분)까지 남는다. 새 비밀번호로 다시 로그인해야 한다.
-
-**요청 필드**
-
-| 필드 | 타입 | 필수 | 규칙 |
-|---|---|---|---|
-| `current_password` | `string` | 필수 | 현재 비밀번호 |
-| `new_password` | `string` | 필수 | 12자 이상, UTF-8 72바이트 이하 |
-
-**요청 본문 (실제)**
-
-```json
-{
-  "current_password": "synthetic-password-1",
-  "new_password": "synthetic-password-2"
-}
-```
-
-**응답 204 (실제)**: 본문 없음 + `Set-Cookie: posegood_refresh=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax`
-
-**오류**
-
-| HTTP | code | 의미 |
-|---|---|---|
-| 400 | `INVALID_PASSWORD` | 비밀번호 규칙(12자 이상, UTF-8 72바이트 이하) 위반 또는 현재 비밀번호 불일치 |
-| 401 | `UNAUTHENTICATED` | 로그인 없음 또는 만료 |
-| 503 | `ACCOUNT_BUSY` | 같은 계정 작업이 진행 중(2초 대기 초과) |
-| 409 | `AUTH_CHANGED` | X-PoseGood-User-Id가 로그인 계정과 다름 |
+로그인한 사용자가 현재 비밀번호를 확인받고 새 비밀번호로 바꾸던 경로다. 2026-11-30부터 앱의 「비밀번호 변경」은
+메일 코드 재설정(`/auth/password-reset/requests` → `/validate` → `/confirm`)을 써서 부르는 곳이 없었다
+([계획 0062](../plans/active/0062-remove-unused-apis.md) 3단계). 서버에 이 경로가 없다.
 
 <a id="a7"></a>
 
@@ -1411,6 +1382,7 @@ FE가 어깨 가시성을 확인하며 얼굴 점의 낮은 visibility는 허용
 
 | 날짜 | 코드 기준 | 내용 |
 |---|---|---|
+| 2026-12-01 | `refactor/repo-remove-password-change-api` (계획 0062 3단계) | **A6 비밀번호 변경 `PUT /auth/password` 삭제 — 앱은 11/30부터 부르지 않음**(`86ab47bd`, 설정의 비밀번호 변경을 메일 코드 재설정으로 바꿈). REST 15 → 14개. 앱 변경 없음. `AccountContracts.PasswordChange`·`AccountService.changePassword`와 계정 헤더 확인(`IdentityGuard`) 대상에서 이 경로를 뺌. 실시간 연결을 닫는 로그인 철회 MySQL 시험은 탈퇴(A7)로 옮김 |
 | 2026-12-01 | `feature/repo-baseline-memory-only` (계획 0107) | **S1 본문 `{policy, baseline_id}` → `{policy, baseline}`(기준 좌표 9곳) — 호환성 깨짐, 앱과 같은 때 배포.** 서버는 좌표를 측정 동안 메모리에만 두고 세션 행의 기준 칸은 NULL(DB V3.0, migration 021). 재전송은 같은 좌표면 같은 세션, 다르면 409. 기록 `server.baselineId`와 Kafka·추론의 `baseline_id`는 세션 UUID에서 계산(형식 그대로). B1·B2는 남아 있지만 앱은 부르지 않음 |
 | 2026-11-22 | 계획 0099·ADR 0053 (사용자 승인·develop 통합 완료) | 버전 없는 hello·평탄화 features와 구형 hello·items 입력을 함께 지원한다. WS ack·특징 평균·서버 목업 품질·위치·고개 돌림 필터와 규칙 추론의 0.65 하한을 제거한다. 측정 불가는 내부 poor·features null로 정규화하며 응답 버전 필드는 유지한다. 좌표 적재는 posture.keypoints 단일 토픽·평탄화 본문·기존 keypoints.jsonl을 사용한다. 실제 배포·신형 FE 공동 확인은 별도다. |
 | 2026-11-18 | `refactor/repo-remove-api-version-paths` | 계약 파일 이름에서 버전 삭제(형식은 그대로): 계정 `contracts/accounts.v2.md` → `accounts.md`, 동의 `consent-documents.v2.md` → `consent-documents.md`, WebSocket `realtime-ws.v2.schema.json` → `realtime-ws.schema.json`(예시 `examples-v2/` → `examples-ws/`), 좌표 구간 `posture-frames.v1` → `posture-frames`, 조회·사건·관측·특징 입력(`session-view`·`posture-event`·`posture-observation`·`inference-request`). 안 쓰는 `accounts.v1.md`·`feature-response.v1`은 지움. 입출구 서버 `RealtimeHandlerV2` → `RealtimeHandler`. |

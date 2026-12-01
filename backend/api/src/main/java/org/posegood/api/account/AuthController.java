@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -24,7 +23,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 
 /**
- * /auth/* 계정 HTTP 경로: 가입, 로그인, 로그인 유지(refresh), 로그아웃, 비밀번호, 탈퇴 접수(철회 없음).
+ * /auth/* 계정 HTTP 경로: 가입, 로그인, 로그인 유지(refresh), 로그아웃, 탈퇴 접수(철회 없음).
+ * 비밀번호 변경은 메일 코드 재설정({@link PasswordResetController})으로 한다(2026-12-01 {@code PUT /auth/password} 삭제).
  *
  * 로그인하면 access 토큰(JWT)을 본문으로, refresh 토큰을 HttpOnly 쿠키로 준다(ADR 0031). 앱은 access 토큰을
  * {@code Authorization: Bearer}로 보내고, 만료 전에 {@code POST /auth/refresh}로 새로 받는다.
@@ -125,17 +125,6 @@ public class AuthController {
 		String refreshToken,
 		HttpServletResponse response) {
 		tokens.signOut(refreshToken);
-		clearCookie(response);
-	}
-
-	/** 비밀번호 변경: 그 사용자의 refresh 토큰을 모두 철회한다(새 비밀번호로 다시 로그인). */
-	@PutMapping("/password")
-	@ResponseStatus(HttpStatus.NO_CONTENT)
-	public void password(
-		@Valid
-		@RequestBody
-		AccountContracts.PasswordChange body, HttpServletResponse response) {
-		accounts.changePassword(current.id(), body);
 		clearCookie(response);
 	}
 

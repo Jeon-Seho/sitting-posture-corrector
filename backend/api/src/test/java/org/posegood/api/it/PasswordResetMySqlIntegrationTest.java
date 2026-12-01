@@ -255,15 +255,11 @@ class PasswordResetMySqlIntegrationTest {
 		assertEquals(401, client().login(first, "synthetic-password-1").status());
 		assertEquals(200, client().login(first, "synthetic-password-2").status());
 
-		// 비밀번호를 직접 바꾸면 남아 있던 재설정 코드도 무효(LoginsRemoved).
+		// 탈퇴로 로그인이 끊기면 남아 있던 재설정 코드도 무효(LoginsRemoved).
 		assertEquals(1, rows(secondId)[1]);
-		var change = MAPPER.createObjectNode()
-			.put("current_password", "synthetic-password-1")
-			.put("new_password", "synthetic-password-2");
-		assertEquals(204, other.put("/auth/password", change).status());
+		assertEquals(204, other.delete("/auth/account", null).status());
 		assertEquals(0, rows(secondId)[1]);
 		assertEquals(410, confirmCode(second, secondCode, "synthetic-password-3").status());
-		assertEquals(200, client().login(second, "synthetic-password-2").status());
 	}
 
 	/**

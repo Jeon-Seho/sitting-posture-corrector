@@ -26,8 +26,9 @@ HTTPS에서는 `POSEGOOD_COOKIE_SECURE=true`. CSRF 토큰은 없다(`GET /auth/c
 | `POST /auth/refresh` | refresh 쿠키 → `{user_id,access_token,token_type,expires_in,today}` + 새 refresh 쿠키. 실패 401(쿠키 지움) |
 | `GET /auth/me` | 사용자 |
 | `POST /auth/logout` | refresh 쿠키 철회·삭제 → 204. access 토큰은 만료까지 남음 |
-| `PUT /auth/password` | `{current_password,new_password}` → 204, 그 사용자의 refresh 토큰 모두 철회, 열린 실시간 연결 닫음 |
 | `DELETE /auth/account` | 본문 없음 → 204, 탈퇴 접수. 비밀번호를 확인하지 않는다(2026-11-17, BE-25 — 로그인 상태만으로 받고 실수는 앱 확인 창이 막음). 옛 앱의 `{password}` 본문은 무시한다 |
+
+비밀번호 변경은 메일 코드 재설정(아래 `/auth/password-reset/*`)으로 한다. 현재 비밀번호로 바꾸던 `PUT /auth/password`는 앱이 부르지 않아 2026-12-01에 지웠다.
 
 사용자 응답의 `today`는 서버 기준 오늘 날짜(KST `YYYY-MM-DD`)다(2026-10-27, BE-6).
 `profile`은 `{name,age,occupation}`. 이름 1..30자 필수, 나이 `null` 또는 정수 14..120,
@@ -88,7 +89,7 @@ V2.2 기존 계정의 과거 동의 시각은 만들어 넣지 않는다. 개정
 확인한 계정의 비밀번호가 이후 변경되면 거절한다. 계정 행·이메일은 유지하고 제공자 ID를 `social_identity`에 연결한다.
 메일·연결 응답은 캐시하지 않는다. 재설정 메일은 링크가 없어 주소에 토큰이 실리지 않는다(2026-11-30).
 
-비밀번호 없는 계정(소셜 전용)은 이메일·비밀번호 로그인에 `401 INVALID_CREDENTIALS`(다른 실패와 구분하지 않음)이다. 비밀번호 변경·재설정을 제공하지 않는다: `PUT /auth/password`는 `400 INVALID_PASSWORD`, 재설정 요청은 같은 202지만 메일을 보내지 않고, 코드 확인(`/auth/password-reset/validate`)·완료는 `410 RESET_TOKEN_INVALID`다(2026-11-17, 계획 0096). 소셜 전용 계정은 비밀번호 없이 로그인·탈퇴한다(BE-25).
+비밀번호 없는 계정(소셜 전용)은 이메일·비밀번호 로그인에 `401 INVALID_CREDENTIALS`(다른 실패와 구분하지 않음)이다. 비밀번호 재설정을 제공하지 않는다: 재설정 요청은 같은 202지만 메일을 보내지 않고, 코드 확인(`/auth/password-reset/validate`)·완료는 `410 RESET_TOKEN_INVALID`다(2026-11-17, 계획 0096). 소셜 전용 계정은 비밀번호 없이 로그인·탈퇴한다(BE-25).
 
 ## 설정
 
