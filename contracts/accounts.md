@@ -113,6 +113,9 @@ V2.2 기존 계정의 과거 동의 시각은 만들어 넣지 않는다. 개정
 
 ## 기준 자세
 
+2026-12-01([계획 0107](../docs/plans/active/0107-baseline-memory-only.md))부터 앱은 측정할 때마다 기준을 찍어 S1 본문에 좌표를 싣고
+B1·B2를 부르지 않는다. 서버는 그 좌표를 측정 동안 메모리에만 두고 DB에 저장하지 않는다. B1·B2는 지울 때까지 아래대로 남아 있다.
+
 `POST /baselines`는 `{registration_id,calibration_ms,sample_count,landmarks}`를 받는다(2026-10-26 ADR 0028).
 `registration_id`는 앱이 촬영 한 번마다 한 번 만드는 UUID이며 재시도에 그대로 쓴다. 앱은 시각을 보내지 않는다 —
 예전 `registered_at` 필드를 보내면 모르는 필드라 `400 INVALID_CONTRACT`다.
@@ -135,12 +138,17 @@ DB 키에서 안정적으로 만들고, 모든 접근은 별도로 소유권을 
 
 ## 측정과 기록
 
-`PUT /sessions/{UUID}`는 `{policy,baseline_id}`. 계정의 현재 정책·현재 기준과 같아야 하며 다르면 409다.
-정책은 ms 단위다. 기준이 없으면 `409 BASELINE_REQUIRED`.
+`PUT /sessions/{UUID}`는 `{policy,baseline}`. `policy`는 계정의 현재 정책과 같아야 하며 다르면 409다. 정책은 ms 단위다.
+`baseline`은 이 측정 직전에 찍은 기준 좌표로 B1 `landmarks`와 같은 모양(9곳 `{x,y}`, 각 0..1)이다. 없거나 범위 밖이면
+`400 INVALID_CONTRACT`다 — 옛 본문 `{policy,baseline_id}`도 400이다(2026-12-01 계획 0107, 앱과 같은 때 배포).
+서버는 좌표를 진행 중 세션 메모리에만 두고 DB에 저장하지 않는다(세션 행의 기준 칸은 NULL). 측정이 끝나거나 서버가 재시작하면 사라진다.
+Kafka·추론 요청과 기록 `server.baselineId`의 기준 UUID는 세션 UUID에서 계산한다:
+`UUID.nameUUIDFromBytes(UTF8("posegood:baseline:"+sessionUuid))`. 판정에는 쓰지 않고 계약 칸을 채우는 값이다.
 로그인은 여러 기기에서 동시에 유지되지만 측정은 계정당 한 기기만 한다. 같은 계정의 다른 세션이 측정 중이면
 `409 MEASUREMENT_IN_PROGRESS`다(실시간 연결이 열려 있거나 S1 뒤 연결 전 30초 안). 그 세션이 `end`·연결 끊김으로 끝나면 바로 시작할 수 있다.
-S1과 hello 사이에 다른 기기가 먼저 연결했으면 hello는 `closed(session_lost)`다. 세션은 계정 정책 FK·기준 FK·알림 설정을 고정한다.
-같은 UUID·같은 정책·기준으로 재시도하면 같은 세션이다. 다른 본문은 409다.
+S1과 hello 사이에 다른 기기가 먼저 연결했으면 hello는 `closed(session_lost)`다. 세션은 계정 정책 FK·알림 설정과 (메모리의) 기준 좌표를 고정한다.
+같은 UUID·같은 정책·같은 좌표로 재시도하면 같은 세션이다(좌표는 받은 값 그대로 비교). 다른 본문은 409다.
+KST 자정 넘김으로 생긴 새 세션은 이전 세션의 기준 좌표를 이어받는다.
 `GET /sessions/{UUID}`는 조회 형식(session-view)이다. 세션은 WebSocket `end`·연결 끊김으로 끝난다(REST 종료 `POST .../end`는 2026-11-12 삭제).
 WebSocket은 `/realtime`([WebSocket](realtime/realtime-ws.schema.json))이다. `/v1/realtime`은 2026-10-26 지웠다.
 

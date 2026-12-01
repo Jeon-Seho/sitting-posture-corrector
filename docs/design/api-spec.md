@@ -549,6 +549,8 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
 
 로그인 필요 · 계정 헤더
 
+> **2026-12-01(계획 0107)부터 앱은 B1·B2를 부르지 않는다.** 기준 좌표는 [S1](#s1) 본문에 싣는다. B1·B2는 지울 때까지 아래대로 동작한다.
+
 - 항상 새 행을 추가하고 과거 행은 고치지 않는다.
 - 같은 `registration_id`와 같은 좌표로 다시 보내면 기존 행을 돌려준다. 같은 `registration_id`에 다른 좌표면 409.
 - `registered_at`은 서버가 등록을 받은 시각이다. 앱은 시각을 보내지 않는다(2026-10-26 [ADR 0028](../decisions/0028-server-time-for-baseline-registration.md)).
@@ -661,10 +663,12 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
 
 로그인 필요 · 계정 헤더
 
-- policy와 baseline_id는 계정의 현재 정책·현재 기준과 같아야 한다(설정 화면에서 받은 값을 그대로 보냄).
-- monitor_session에 정책·기준·알림 설정을 고정하고 메모리에 판정 엔진을 만든다.
-- 같은 UUID·같은 본문 재시도는 같은 세션을 돌려준다.
-- 응답은 처음·재시도 모두 200 SessionView(빈 요약, ended:false)다. started_at·baseline_id·alert_enabled는 응답에 없다 — 시작 시각은 WS `ready.started_at`, 알림 여부는 W1의 preferences.alerts_on, 기준은 B2로 확인한다.
+- policy는 계정의 현재 정책과 같아야 한다(설정 화면에서 받은 값을 그대로 보냄).
+- baseline은 이 측정 직전에 찍은 기준 좌표다(B1 `landmarks`와 같은 모양). 서버는 측정 동안 메모리에만 두고 DB에 저장하지 않는다(2026-12-01 [계획 0107](../plans/active/0107-baseline-memory-only.md)). 측정이 끝나거나 서버가 재시작하면 사라지고, 자정 넘김의 새 세션은 이어받는다.
+- monitor_session에 정책·알림 설정을 고정하고(기준 칸은 NULL) 메모리에 판정 엔진과 기준 좌표를 둔다.
+- 같은 UUID·같은 본문 재시도는 같은 세션을 돌려준다. 좌표는 받은 값 그대로 비교하고, 다르면 409다.
+- 옛 본문 `{policy, baseline_id}`는 baseline이 없어 400이다(앱과 같은 때 배포).
+- 응답은 처음·재시도 모두 200 SessionView(빈 요약, ended:false)다. started_at·baseline·alert_enabled는 응답에 없다 — 시작 시각은 WS `ready.started_at`, 알림 여부는 W1의 preferences.alerts_on이다. 기록의 `server.baselineId`는 세션 UUID에서 계산한 값이다.
 
 **요청 필드**
 
@@ -674,7 +678,7 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
 | `policy.recovery_ms` | `long` | 필수 | 500ms 단위 |
 | `policy.reminder_ms` | `long` | 필수 | 1,000ms 단위 |
 | `policy.threshold` | `number` | 필수 | 0 초과 1 이하 |
-| `baseline_id` | `UUID` | 필수 | B2의 baseline_id |
+| `baseline.<관절>.x`·`.y` | `number` | 필수 | 관절 9곳(`nose`·`left_eye`·`right_eye`·`left_ear`·`right_ear`·`mouth_left`·`mouth_right`·`left_shoulder`·`right_shoulder`), 각 0..1 |
 
 **요청 본문 (실제)**
 
@@ -686,7 +690,12 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
     "reminder_ms": 60000,
     "threshold": 0.7
   },
-  "baseline_id": "6a455fa8-04c6-3fec-bcfb-023f759553cb"
+  "baseline": {
+    "nose": {"x": 0.5, "y": 0.4}, "left_eye": {"x": 0.52, "y": 0.37}, "right_eye": {"x": 0.48, "y": 0.37},
+    "left_ear": {"x": 0.56, "y": 0.38}, "right_ear": {"x": 0.44, "y": 0.38},
+    "mouth_left": {"x": 0.515, "y": 0.45}, "mouth_right": {"x": 0.485, "y": 0.45},
+    "left_shoulder": {"x": 0.65, "y": 0.62}, "right_shoulder": {"x": 0.35, "y": 0.62}
+  }
 }
 ```
 
@@ -1328,7 +1337,7 @@ FE가 어깨 가시성을 확인하며 얼굴 점의 낮은 visibility는 허용
 
 ### 11.4 자세 등록 (삭제)
 
-2026-10-27 삭제했다. 자세 등록은 [B1](#b1) `POST /baselines`로만 한다 — 앱이 3초 동안 등록 조건을 통과한 프레임의 관절 평균을 내서 보낸다. `hello`의 `purpose: "calibration"`, `ready`의 등록 형식, `calibration_result`는 없다. 장 번호는 다른 문서의 참조를 지키려고 남긴다.
+2026-10-27 삭제했다. 기준 좌표는 앱이 3초 동안 등록 조건을 통과한 프레임의 관절 평균을 내서 [S1](#s1) `baseline`으로 보낸다(2026-12-01 계획 0107 — 그 전에는 [B1](#b1) `POST /baselines`). `hello`의 `purpose: "calibration"`, `ready`의 등록 형식, `calibration_result`는 없다. 장 번호는 다른 문서의 참조를 지키려고 남긴다.
 
 ### 11.5 서버 → 앱
 
@@ -1402,6 +1411,7 @@ FE가 어깨 가시성을 확인하며 얼굴 점의 낮은 visibility는 허용
 
 | 날짜 | 코드 기준 | 내용 |
 |---|---|---|
+| 2026-12-01 | `feature/repo-baseline-memory-only` (계획 0107) | **S1 본문 `{policy, baseline_id}` → `{policy, baseline}`(기준 좌표 9곳) — 호환성 깨짐, 앱과 같은 때 배포.** 서버는 좌표를 측정 동안 메모리에만 두고 세션 행의 기준 칸은 NULL(DB V3.0, migration 021). 재전송은 같은 좌표면 같은 세션, 다르면 409. 기록 `server.baselineId`와 Kafka·추론의 `baseline_id`는 세션 UUID에서 계산(형식 그대로). B1·B2는 남아 있지만 앱은 부르지 않음 |
 | 2026-11-22 | 계획 0099·ADR 0053 (사용자 승인·develop 통합 완료) | 버전 없는 hello·평탄화 features와 구형 hello·items 입력을 함께 지원한다. WS ack·특징 평균·서버 목업 품질·위치·고개 돌림 필터와 규칙 추론의 0.65 하한을 제거한다. 측정 불가는 내부 poor·features null로 정규화하며 응답 버전 필드는 유지한다. 좌표 적재는 posture.keypoints 단일 토픽·평탄화 본문·기존 keypoints.jsonl을 사용한다. 실제 배포·신형 FE 공동 확인은 별도다. |
 | 2026-11-18 | `refactor/repo-remove-api-version-paths` | 계약 파일 이름에서 버전 삭제(형식은 그대로): 계정 `contracts/accounts.v2.md` → `accounts.md`, 동의 `consent-documents.v2.md` → `consent-documents.md`, WebSocket `realtime-ws.v2.schema.json` → `realtime-ws.schema.json`(예시 `examples-v2/` → `examples-ws/`), 좌표 구간 `posture-frames.v1` → `posture-frames`, 조회·사건·관측·특징 입력(`session-view`·`posture-event`·`posture-observation`·`inference-request`). 안 쓰는 `accounts.v1.md`·`feature-response.v1`은 지움. 입출구 서버 `RealtimeHandlerV2` → `RealtimeHandler`. |
 | 2026-11-18 | `refactor/repo-remove-api-version-paths` | develop(`ed72615`, #127·#128·#131·#134 포함)을 다시 합치며 그 사이 생긴 주소에서도 버전을 뺌: 가입 이메일 인증 `/auth/email-verification/requests`·`/confirm`, 비밀번호 재설정 링크 확인 `/auth/password-reset/validate`, 소셜 계정 연결 승인 `/auth/social/pending-link`·`/verify`·`/confirm`(컨트롤러·로그인 없이 부르는 주소 목록), A7 탈퇴 `/auth/account`의 새 MySQL 시험. 응답 형식은 그대로. develop의 `SessionServiceTest`는 #134 병합에서 닫는 괄호가 빠져 컴파일되지 않아 한 줄을 넣었다. 검증(11/18): Java api 156(건너뜀 18)·processing 67 통과, MySQL 통합 18 중 17 통과 — `baselinesOwnershipLossAndInferenceFailure`의 두 번째 세션 409는 develop 원본에서도 같다(#127 측정 한 기기 제한과 기존 시험이 어긋남, 이 브랜치 범위 밖). FE 1038/1039·tsc·빌드·스크립트 통과(실패 1은 이 PC Node ICU가 `오전` 대신 `AM`을 내는 `recordTimezone`), Python 241 중 J3·통신 시험 도구 오류는 UTF-8 출력·단독 실행에서 통과, 남은 1개는 전부터 실패하던 브라우저 카메라 시험. |

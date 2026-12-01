@@ -216,11 +216,6 @@ def scenario(base, report, pipeline, legacy=False, account=None):
                  f"HTTP {status}"):
         return
     owner.sign_in(user)
-    status, saved = owner.call("/baselines", "POST", {
-        "registration_id": str(uuid.uuid4()),  # issued once per capture, repeated on retries (ADR 0028)
-        "calibration_ms": 3000, "sample_count": 20, "landmarks": LANDMARKS})
-    if not check("기준 자세 등록", status == 200 and saved.get("baseline_id"), f"HTTP {status}"):
-        return
     # 새 계정 알림 기본값은 DB 판에 따라 다르다(V2.6 016 새 판은 켜짐) → 세션이 alert_enabled를 복사하기 전에 켠다
     status, settings = use_test_policy(owner)
     alerts_on = isinstance(settings, dict) and (settings.get("preferences") or {}).get("alerts_on")
@@ -228,7 +223,8 @@ def scenario(base, report, pipeline, legacy=False, account=None):
         return
     sid = str(uuid.uuid4())
     path = "/sessions/" + sid
-    status, _ = create_session(owner, path, {"policy": POLICY, "baseline_id": saved["baseline_id"]})
+    # 기준 좌표는 S1에 싣는다(B1 등록 없음, 계획 0107)
+    status, _ = create_session(owner, path, {"policy": POLICY, "baseline": LANDMARKS})
     if not check("세션 생성", status == 200, f"HTTP {status}"):
         return
 

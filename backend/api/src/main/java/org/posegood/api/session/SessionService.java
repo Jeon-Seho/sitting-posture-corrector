@@ -29,15 +29,14 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * 생성·종료·조회는 HTTP, 측정 입력은 실시간 채널이 쓴다. 입력마다 세션 잠금 안에서 추론, 판정, 새 사건의 DB 기록을 한다.
  * DB 쓰기가 실패해도 판정 상태는 유지되고, 같은 요청을 다시 보내면 남은 사건을 쓴다(503 다음 성공).
- * 실시간에는 좌표 구간과 기준 자세를 추론 서버에 보내고 관측을 판정에 사용한다.
- * KST 자정에는 실시간 연결이 {@link #rollover}로 이전 세션을 끝내고 새 세션으로 잇는다(BE-6 ① B안).
+ * 실시간에는 좌표 구간과 기준 자세를 추론 서버에 보내고 관측을 판정에 사용한다. 기준 좌표는 S1이 받아 진행 중 세션
+ * 메모리에만 두고 DB에 저장하지 않는다(계획 0107). KST 자정에는 실시간 연결이 {@link #rollover}로 이전 세션을 끝내고 새 세션으로 잇는다(BE-6 ① B안).
  */
 @Service
 public class SessionService {
 
 	private final LiveSessions live;
 	private final SessionRepository sessions;
-	private final BaselineRepository baselines;
 	private final ThresholdPolicyRepository policies;
 	private final AccountService accounts;
 	private final InferenceClient inference;
@@ -56,7 +55,6 @@ public class SessionService {
 	public SessionService(
 		LiveSessions live,
 		SessionRepository sessions,
-		BaselineRepository baselines,
 		ThresholdPolicyRepository policies,
 		AccountService accounts,
 		InferenceClient inference,
@@ -72,7 +70,6 @@ public class SessionService {
 		Duration measurementGrace) {
 		this.live = live;
 		this.sessions = sessions;
-		this.baselines = baselines;
 		this.policies = policies;
 		this.accounts = accounts;
 		this.inference = inference;
@@ -86,9 +83,9 @@ public class SessionService {
 	}
 
 	/**
-	 * 세션 생성: 현재 계정 정책·기준 확인 → 세션 행 추가 → 메모리에 판정 엔진 준비.
+	 * 세션 생성: 현재 계정 정책 확인 → 세션 행 추가(기준 칸 없음) → 메모리에 판정 엔진과 기준 좌표 준비.
 	 *
-	 * 재시도는 같은 정책·기준 ID여야 한다. 로그인은 여러 기기에서 할 수 있지만 측정은 계정당 하나다. 다른 세션으로
+	 * 재시도는 같은 정책·기준 좌표여야 한다. 로그인은 여러 기기에서 할 수 있지만 측정은 계정당 하나다. 다른 세션으로
 	 * 측정 중이면 409 {@code MEASUREMENT_IN_PROGRESS}다.
 	 */
 	public SessionView create(long owner, UUID id, SessionRequests.Create request) {
@@ -119,13 +116,6 @@ public class SessionService {
 				if (!policies.read(account.policyId()).policy().equals(request.policy())) {
 					throw ApiError.conflict("settings changed; reload workspace before measuring");
 				}
-				var baseline = baselines.current(owner);
-				if (baseline == null) {
-					throw new ApiError(409, "BASELINE_REQUIRED", "register a baseline first");
-				}
-				if (!baseline.id().equals(request.baselineId())) {
-					throw ApiError.conflict("baseline was replaced");
-				}
 				boolean alerts = account.alertsEnabled();
 				live.ensureRoom();
 				var row = tx.execute(
@@ -135,21 +125,21 @@ public class SessionService {
 							owner,
 							id,
 							account.policyId(),
-							baseline.key(),
 							alerts,
 							now);
 						return sessions.find(id);
 					});
-				var session = new LiveSession(row, new SessionEngine(id, request.policy(), maxSessionMs));
+				var session = new LiveSession(row, new SessionEngine(id, request.policy(), maxSessionMs),
+					request.baseline());
 				live.add(session);
 				return session.engine().view();
 			});
 	}
 
 	/**
-	 * 실시간 v2 측정 연결 준비: 내 세션인지, 아직 진행 중인지, 판정에 쓸 기준 자세가 있는지 확인한다.
+	 * 실시간 v2 측정 연결 준비: 내 세션인지, 아직 진행 중인지 확인하고 S1이 받은 기준 좌표를 돌려준다.
 	 *
-	 * 끝난 세션은 409 SESSION_ENDED, 기준이 없거나 판정에 쓸 수 없으면 409 BASELINE_REQUIRED.
+	 * 끝난 세션은 409 SESSION_ENDED, 메모리에 없는 세션(재시작 등)은 SESSION_LOST다.
 	 * 그사이 다른 기기가 측정을 시작했으면 409 MEASUREMENT_IN_PROGRESS. 통과하면 이 세션을 측정 중으로 표시한다
 	 * (연결이 끊기면 {@link #finish}가 세션을 끝내 표시도 풀린다. kafka 경로는 {@link #release}가 푼다).
 	 */
@@ -158,10 +148,6 @@ public class SessionService {
 		if (session.locked(session::over)) {
 			throw ApiError.ended();
 		}
-		var stored = baselines.find(owner, session.row().baselineId());
-		if (stored == null) {
-			throw new ApiError(409, "BASELINE_REQUIRED", "register a baseline first");
-		}
 		locks.withLock(
 			owner,
 			() -> {
@@ -169,7 +155,7 @@ public class SessionService {
 				session.connected(true);
 				return null;
 			});
-		return new Realtime(stored.landmarks(), session.row().alertEnabled(), session.row().startedAt());
+		return new Realtime(session.baseline(), session.row().alertEnabled(), session.row().startedAt());
 	}
 
 	/**
@@ -221,7 +207,8 @@ public class SessionService {
 	 * 새 세션을 만든다.
 	 *
 	 * 이전 세션의 종료 시각은 그래서 자정 전이고, 종료 이벤트의 closed 사유는 {@code day_changed}다. 새 세션 ID는
-	 * 서버가 만들고 기준 자세·임계값 설정·알림 설정은 이전 세션 것을 쓴다(S1의 계정 확인은 다시 하지 않는다).
+	 * 서버가 만들고 기준 좌표·임계값 설정·알림 설정은 이전 세션 것을 쓴다(S1의 계정 확인은 다시 하지 않는다). 기준 UUID는
+	 * 새 세션 ID에서 계산한다({@link BaselineIds}).
 	 * {@code limitMs}는 새 세션의 최대 측정 시간 상한이다. 새 세션을 만들지 못하면(자리 없음·DB 장애) 예외가 나고
 	 * 이전 세션은 끝난 채 남는다.
 	 */
@@ -251,7 +238,8 @@ public class SessionService {
 						return sessions.find(nextId);
 					});
 				var policy = previous.engine().policy();
-				var following = new LiveSession(row, new SessionEngine(nextId, policy, Math.min(maxSessionMs, limitMs)));
+				var following = new LiveSession(row, new SessionEngine(nextId, policy, Math.min(maxSessionMs, limitMs)),
+					previous.baseline());
 				following.connected(true); // 같은 실시간 연결로 잇는다
 				live.add(following);
 				return new Rollover(
@@ -288,7 +276,7 @@ public class SessionService {
 					});
 				var policy = previous.engine().policy();
 				long limit = Math.min(maxSessionMs, limitMs);
-				var following = new LiveSession(row, new SessionEngine(nextId, policy, limit));
+				var following = new LiveSession(row, new SessionEngine(nextId, policy, limit), previous.baseline());
 				following.connected(true); // 같은 실시간 연결로 잇는다
 				live.add(following);
 				return new Rollover(
@@ -321,9 +309,6 @@ public class SessionService {
 		}
 		if (!engine.admits(request.endMs())) {
 			throw ApiError.limit("session time limit reached");
-		}
-		if (!session.row().baselineId().equals(request.baselineId())) {
-			throw ApiError.conflict("baseline already frozen");
 		}
 		int before = engine.eventCount();
 		var observation = inference.infer(request);
@@ -504,13 +489,12 @@ public class SessionService {
 		}
 	}
 
-	/** 같은 세션을 다시 만들 때 처음과 같은 정책·기준 자세인지 확인한다. */
+	/** 같은 세션을 다시 만들 때 처음과 같은 정책·기준 좌표인지 확인한다(좌표는 받은 값 그대로 비교). */
 	private static void requireSame(LiveSession session, SessionRequests.Create request) {
-		var row = session.row();
 		if (!session.engine().policy().equals(request.policy())) {
 			throw ApiError.conflict("policy already frozen");
 		}
-		if (!row.baselineId().equals(request.baselineId())) {
+		if (!session.baseline().equals(request.baseline())) {
 			throw ApiError.conflict("session setup already frozen");
 		}
 	}

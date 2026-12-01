@@ -60,6 +60,7 @@
 | `POST /baselines`, `GET /baselines/current` (이력 행 추가) | DB/BE | 구현됨 | `session/BaselineController.java`, [ADR 0028](decisions/0028-server-time-for-baseline-registration.md), [ADR 0021](decisions/0021-app-sends-information-server-judges.md) 5절 |
 | B1 등록 시각을 서버 시각으로, 재전송은 `registration_id`(UK-16)로 (DB V2.5, migration 015) | DB/BE | 구현됨 (develop PR #65, MySQL 통합 시험 통과 2.7). FE V3가 `registration_id`로 바꿈(PR #69) | [ADR 0028](decisions/0028-server-time-for-baseline-registration.md), `session/BaselineRepository.java` |
 | WebSocket 등록 (`purpose: calibration` → `calibration_result`) | DB/BE | **삭제함** (develop PR #70, 2026-10-27) — 등록은 B1뿐. 코드·계약·예시 5개·시험 정리 | `api-spec.md` 11.4 |
+| 기준 자세를 DB 대신 측정 동안 메모리에: S1 `{policy, baseline}`(좌표 9곳), 세션 행 기준 칸 NULL(DB V3.0, migration 021), 기준 UUID는 세션 UUID에서 계산, 자정 넘김은 좌표 이어받음. 앱은 B1·B2를 부르지 않음(API는 남김) | DB/BE | **구현됨 (`feature/repo-baseline-memory-only`, 2026-12-01)** — 처리 서비스(4단계)·FE 후속·운영 배포 전. **호환성 깨짐**: 옛 S1 본문은 400이라 앱과 같은 때 배포 | [계획 0107](plans/active/0107-baseline-memory-only.md), `session/BaselineIds.java`, `session/LiveSession.java` |
 
 ### 2.4 측정·실시간 판정 (API 안)
 
@@ -204,6 +205,7 @@
 | 2026-12-01 | 계획 0101 가입 인증을 찾기에 맞추기(FE 요청): 메일 코드 규칙(글자·길이·5번·만들기·입력 정리·메일 표시·해시)을 `MailCode`로 모음. `EmailVerificationService`가 `PasswordResetService`를 더는 빌려 쓰지 않음. 동작·해시 값 그대로. 시험: 코드 규칙 시험을 `MailCodeTest`로 옮기고 표시·해시 식 확인 추가 | `feature/repo-mail-code-rules` |
 | 2026-12-01 | 계획 0101 가입 인증 유효 시간 15분 → 5분(찾기와 같음, FE 요청 (가)): 상수 `LIFETIME`·`RESEND` → 설정 `posegood.auth.email-verification.lifetime=5m`·`resend-interval=60s`(생성자 `@Value`, 시험용 `Settings`). DB `expires_at`·메일 「N분」·요청 번호 쿠키가 같은 값 — 확인 증명도 코드와 같은 수명. 단위 시험(확인 증명이 코드와 함께 만료) 추가, MySQL 통합 시험에 수명 300초·쿠키 `Max-Age=300` 확인. 검증: 기본 검사 통과, MySQL 포함 api 208·processing 76 통과 | `feature/repo-mail-code-rules` |
 | 2026-12-01 | 계획 0101 가입 인증도 틀린 코드만 셈(FE 요청 3, 찾기와 같게): `EmailVerificationRepository.attempt`(비교 전에 맞든 틀리든 +1, 행은 그대로) → `miss`(비교 뒤 틀렸을 때만 한 문장으로 +1, 5번째에 `consumed_at` — 발송 실패 `revoke`와 같은 무효 표시. `verified_at IS NULL` 조건이라 인증을 마친 증명은 틀린 입력으로 사라지지 않음). `MAX_ATTEMPTS` 삭제, `MailCode.MAX_MISSES` 사용. 사용자 결과(5번 틀리면 끝, 4번 틀리고 맞히면 통과)는 같고 `attempt_count`가 찾기와 같은 「틀린 횟수」. 단위 시험 3개 추가(맞음 안 셈·4번 틀림 뒤 통과·인증 뒤 틀림은 증명 유지)·5번째 틀림 시험 보강, MySQL 통합 시험에 실제 SQL 5번째 틀림 추가·`attempt_count` 2 → 1. 검증: MySQL 포함 api 212·processing 76 통과 | `feature/repo-mail-code-rules` |
+| 2026-12-01 | 계획 0107 API(**호환성 깨짐**): S1 `{policy, baseline_id}` → `{policy, baseline}`. 좌표는 `LiveSession` 메모리에만 두고 세션 INSERT에서 기준 칸을 뺌(NULL). `BaselineRepository` 의존을 세션에서 떼고 B1·B2는 남김. 기준 UUID는 `BaselineIds.of(세션 UUID)`(Kafka `session_started`·`features`, 기록 R1). 재전송은 좌표 그대로 비교, 자정 넘김(local·kafka)은 좌표를 이어받음. 시작 검사는 V3.0(세션 기준 칸이 NOT NULL이면 시작 안 함). Compose·통합 시험·FE 동의 시험이 `schema_V3_0.sql`을 읽음. 스모크 도구 S1 본문 변경 |
 
 ### 2026-11-22 최종 검토 승인과 목적별 커밋
 
@@ -258,6 +260,7 @@ DB V2.7 표를 재사용하고 새 DDL은 없다. 인증 켠 서버는 직접 �
 
 | 검사 | 마지막 결과 | 날짜 | 비고 |
 |---|---|---|---|
+| `backend/gradlew -p backend :api:test -Pmysql-integration` | api 215개 중 214 통과·실패 1(`PasswordResetMySqlIntegrationTest.mailedCodeResetsOnceAndEndsLogins` — 「reset mail was not sent」, 변경 전 HEAD `02d637dc`에서도 같은 실패라 계획 0107과 무관), 건너뜀 0 | 2026-12-01 | `feature/repo-baseline-memory-only` 계획 0107 API. 로컬 MySQL 8.0.31 |
 | `backend/gradlew -p backend :api:test` (단위) | 93개 중 81 통과, 실패 0, 건너뜀 12 (`MySqlIntegrationTest`) | 2026-11-11 | `feature/backend-session-view-from-db`(develop `faff869` + S4 DB 조회) 기준, `python tools/dev.py check-backend`(Checkstyle·빌드 포함). 바꾼 파일에 Checkstyle 경고 없음. 11/12 develop `505242c`를 합친 뒤는 아래 줄 |
 | `backend/gradlew -p backend :api:build :processing:build -Pmysql-integration` | api 117개 모두 통과(`MySqlIntegrationTest` 12개 포함), processing 62개 통과, 실패 0, 건너뜀 0 | 2026-11-12 | `feature/backend-session-view-from-db`에 develop `505242c`(V2.7 스키마·Discord 로그인 포함)를 합친 기준. 11/11 S4 브랜치만으로는 api 93개 통과. 로컬 MySQL80(Windows) 일회용 DB. `measurementWritesTheV2TablesAndRecordsAreRebuilt`에 「메모리에서 뺀 끝난 세션 → S4 200, R1 `server.view`와 같음」 추가 |
 | `backend/gradlew -p backend :api:test -Pmysql-integration --tests MySqlIntegrationTest` | `MySqlIntegrationTest` 13개 모두 통과, 실패 0, 건너뜀 0 | 2026-11-12 | `2c4c2cb` 기준(kafka 모드 재현 `sessionViewAnswersFromTheDatabaseWhenMemoryNeverJudged` 추가). 같은 날 `python tools/dev.py check-backend`(Checkstyle·빌드 포함) 단위 118개 중 105 통과·실패 0·건너뜀 13(MySQL 통합). 로컬 MySQL80(Windows) 일회용 DB |

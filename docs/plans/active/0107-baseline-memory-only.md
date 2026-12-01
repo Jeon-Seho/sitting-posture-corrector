@@ -30,9 +30,10 @@ PR #163부터 앱은 「측정하기」마다 기준 자세를 새로 찍어 B1(
 - [x] 관련 코드·계약 확인, 결정 정리(아래)
 - [x] DB: migration 021, `schema_V3_0.sql`, `integrity_check.py`, README, ERD 원본(`.drawio`)
 - [ ] ERD PNG 2장 다시 내보내기(draw.io)
-- [ ] API: S1 좌표, 메모리 보관, 기준 UUID 계산, 자정 넘김, Kafka, R1, 시작 검사, 시험, Compose·통합 시험을 V3.0 스키마로
+- [x] API: S1 좌표, 메모리 보관, 기준 UUID 계산, 자정 넘김, Kafka, R1, 시작 검사, 시험, Compose·통합 시험을 V3.0 스키마로
 - [ ] 처리 서비스: `JdbcEpisodeStore`·`ServiceSchemaVerifier`·`JdbcReportTestFixtures`
-- [ ] 계약·명세(`contracts/accounts.md`, `docs/design/api-spec.md`, `docs/design/fe/api-ws-spec.md`, `inference-request.schema.json` 설명), ADR 0055 보완(#163 병합 뒤)
+- [x] 계약·명세(`contracts/accounts.md`·`README.md`, `docs/design/api-spec.md`, `docs/design/fe/api-ws-spec.md`의 S1, `inference-request.schema.json` 설명), `docs/backend-status.md`
+- [ ] ADR 0055 보완(#163 병합 뒤), FE 연동 명세 5.4 앱 흐름(FE 후속 PR)
 - [ ] 운영: 021 적용 → API·FE 같은 때 배포 → 확인
 - [ ] 정리: 022(칼럼 삭제), B1·B2 삭제 → `baseline_posture` 삭제(처리 서비스 판 표시 칼럼 교체, J3, D-39 포함)
 
@@ -53,4 +54,13 @@ DB(2026-12-01, Windows MySQL 8.0.31, 임시 DB 이름으로 만든 뒤 지움):
 - DB CI와 같은 비교: `schema_V3_0.sql` + 시드 = `schema_V2_7.sql` + 시드 + 018~021 = `schema_V2_9.sql` + 시드 + 021, 구조·설명·마스터 데이터 449줄 모두 같음. 표·칼럼·UK·FK·CHECK 18·129·12·16·62.
 - 무결성 검사 211개 모두 통과(새 DB, 018~021 DB, 같은 DB 다시 실행). FK-27 거부 시험 3개를 빼고 V3.0 시험 9개(기준 칸 없이 세션 시작·NULL, FK-27·자동 인덱스 없음, 세션이 쓴 기준 자세 삭제 가능·세션 행 유지, NULL 허용)를 더했다.
 - 데이터가 든 V2.9 DB에 021: 기존 세션 행·값 그대로, V2.9용 API와 같은 INSERT 성공. NULL 행이 없을 때 머리말의 되돌리기를 적용하면 V2.9 새 DB와 455줄 모두 같음.
-- 실행하지 않음: 원격 DB CI(PR에서 확인), ERD PNG 내보내기, API·처리 서비스(다음 단계).
+- 실행하지 않음: 원격 DB CI(PR에서 확인), ERD PNG 내보내기.
+
+API(2026-12-01, 같은 로컬 MySQL):
+
+- 구조: `SessionRepository.Stored`에서 기준 칸을 빼고 `baselineId()`를 세션 UUID로 계산(`BaselineIds`). 그래서 Kafka 발행·구간 지문·R1이 같은 값을 쓴다. 좌표는 `LiveSession`에 두고 `openRealtime`·자정 넘김(local·kafka)이 쓴다. 세션 서비스는 `BaselineRepository`를 더 쓰지 않는다(B1·B2 컨트롤러는 그대로). 구간마다 하던 「기준 ID가 세션과 같은가」 검사는 늘 같은 값이 되어 뺐다.
+- 시작 검사: `monitor_session.baseline_posture_id`가 있고 NOT NULL이면 시작하지 않는다(칼럼이 없어도 됨 — 022 뒤).
+- `backend/gradlew -p backend :api:build :processing:build -Pmysql-integration --rerun-tasks`: api 215개 중 214 통과, 실패 1(`PasswordResetMySqlIntegrationTest.mailedCodeResetsOnceAndEndsLogins` 「reset mail was not sent」 — 변경 전 HEAD `02d637dc`를 별도 worktree에서 돌려도 같은 실패라 이 계획과 무관). processing 76개 통과(따로 다시 실행).
+- 새·바꾼 시험: S1이 좌표를 메모리에 두고 INSERT에 기준 칸 없음·재전송 같은 좌표 200/다른 좌표 409·기준 UUID 계산(공유 문서 예시 값과 같음), 자정 넘김 local·kafka 좌표 이어받기, Kafka `session_started`·`features`의 `baseline_id` = 세션 UUID 계산 값, MySQL 통합: 옛 S1 본문 400, 세션 행 기준 칸 NULL·`baseline_posture` 0행, R1 `server.baselineId` = 계산 값.
+- Checkstyle: 바꾼 파일에 줄 끝(CRLF, Windows 작업 폴더) 말고 경고 없음. `python tools/dev.py test`(UTF-8) 268개 통과·건너뜀 12, FE `consents.test.ts` 2개 통과.
+- 실행하지 않음: 스모크 도구(`io_api_smoke.py`·`ws_realtime_smoke.py`)를 실제 서버에 대고 돌리기, Compose 빈 볼륨 초기화, 실제 카메라.

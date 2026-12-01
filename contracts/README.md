@@ -62,7 +62,7 @@ Kafka 토픽의 운영 명세(파티션·키·컨슈머 그룹·DLQ·보존·시
 
 | 필드 | 의미 |
 | --- | --- |
-| \`baseline_id\`, \`baseline\` | 세션에 고정한 기준 자세 UUID와 평균 좌표 9점 \`[x, y]\` |
+| \`baseline_id\`, \`baseline\` | 세션의 기준 UUID(세션 UUID에서 계산, 판정에는 쓰지 않음 — 계획 0107)와 S1이 받은 평균 좌표 9점 \`[x, y]\` |
 | \`sequence\`, \`start_ms\`, \`end_ms\` | 세션 상대 순번과 구간(1~1500ms, 끝 시각 제외) |
 | \`phase\`, \`t_ms\`, \`p\` | [평탄화 프레임](realtime/frames/posture-frame.schema.json)과 같은 표현. \`running\`은 관측 시각과 9점 \`[x, y, visibility]\`, \`unmeasurable\`은 \`p: null\`과 관측 시각이 있을 때만 \`t_ms\`. \`rest\`·\`away\`는 둘 다 생략 |
 

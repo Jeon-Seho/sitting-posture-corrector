@@ -255,7 +255,10 @@ final class KafkaPipeline implements MeasurementPipeline, AutoCloseable {
 		Object body) {
 	}
 
-	/** {@code session_started} 본문: 세션 정책, 기준 자세 ID, 영상 크기(계약 필수 칸 — 쓰는 곳은 없음). */
+	/**
+	 * {@code session_started} 본문: 세션 정책, 기준 UUID(세션 UUID에서 계산 — 계약 필수 칸, 판정에는 쓰지 않음, 계획 0107),
+	 * 영상 크기(계약 필수 칸 — 쓰는 곳은 없음).
+	 */
 	record SessionStarted(Policy policy, UUID baselineId, Frame frame) {
 	}
 

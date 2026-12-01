@@ -10,7 +10,7 @@ import java.util.UUID;
 
 import org.posegood.api.contract.SessionView;
 import org.posegood.api.policy.ThresholdPolicyRepository;
-import org.posegood.api.session.BaselineRepository;
+import org.posegood.api.session.BaselineIds;
 import org.posegood.api.session.EndedSessionViews;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -55,7 +55,7 @@ class ClosedSessions implements EndedSessionViews {
 		String filter = only == null ? "" : ONE;
 		Object[] args = only == null ? new Object[] {owner} : new Object[] {owner, only.toString()};
 		var rows = jdbc.query(
-			"SELECT m.monitor_session_id,m.client_session_uuid,m.baseline_posture_id,"
+			"SELECT m.monitor_session_id,m.client_session_uuid,"
 				+ "m.started_at,m.ended_at,CASE WHEN EXISTS (SELECT 1 FROM excluded_interval lost"
 				+ " WHERE lost.monitor_session_id=m.monitor_session_id AND lost.exclusion_reason='MISSING'"
 				+ " AND lost.started_at=m.started_at AND lost.ended_at=m.ended_at)"
@@ -65,19 +65,22 @@ class ClosedSessions implements EndedSessionViews {
 				+ " p.threshold_policy_id=m.threshold_policy_id WHERE m.user_account_id=?"
 				+ " AND m.ended_at IS NOT NULL" + filter + " ORDER BY m.started_at DESC,"
 				+ "m.monitor_session_id DESC",
-			(row, n) -> new Session(
-				row.getLong(1),
-				UUID.fromString(row.getString(2)),
-				BaselineRepository.publicId(owner, row.getLong(3)),
-				row.getObject(4, LocalDateTime.class),
-				row.getObject(5, LocalDateTime.class),
-				row.getString(6),
-				row.getBigDecimal(7).movePointRight(3).longValue(),
-				new ThresholdPolicyRepository.Values(
-					row.getBigDecimal(8),
-					row.getBigDecimal(9),
-					row.getBigDecimal(10),
-					row.getInt(11))),
+			(row, n) -> {
+				var id = UUID.fromString(row.getString(2));
+				return new Session(
+					row.getLong(1),
+					id,
+					BaselineIds.of(id), // 기준 UUID는 저장하지 않고 세션 UUID에서 계산한다(계획 0107)
+					row.getObject(3, LocalDateTime.class),
+					row.getObject(4, LocalDateTime.class),
+					row.getString(5),
+					row.getBigDecimal(6).movePointRight(3).longValue(),
+					new ThresholdPolicyRepository.Values(
+						row.getBigDecimal(7),
+						row.getBigDecimal(8),
+						row.getBigDecimal(9),
+						row.getInt(10)));
+			},
 			args);
 		if (rows.isEmpty()) {
 			return List.of();

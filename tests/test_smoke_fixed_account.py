@@ -109,8 +109,6 @@ class RealtimeFixedAccountErrorTest(unittest.TestCase):
             seen.append((method, path))
             if path in ("/auth/login", "/auth/register"):
                 return 200, {"user_id": "u", "access_token": "t"}
-            if path == "/baselines":
-                return 200, {"baseline_id": "b"}
             if path == "/workspace":
                 return 200, {"preferences": {"alerts_on": True}}
             if path == "/auth/account":

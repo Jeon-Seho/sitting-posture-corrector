@@ -164,7 +164,7 @@ S3(세션 종료 `POST /sessions/{id}/end`)·R3(기록 삭제 `DELETE /records/{
 - **A3·A4 로그인:** A3 200의 `access_token`을 메모리에 두고 홈으로 간다. B2와 R1을 받는다. 앱 시작 때는 A8 200 → A4로 로그인 화면을 건너뛴다. 측정 중 비밀번호 변경·탈퇴를 하면 서버가 WS를 `closed(unauthorized)`로 닫는다. `hello`에는 `access_token`이 필수다.
 - **W1·W2:** 프로필 화면은 저장 직전에 W1을 다시 받아 다른 화면에서 바뀌지 않았는지 확인하고, `profile`만 바꿔 W2로 보낸다. 설정 화면은 판정 기준을 바꿀 때마다 W1으로 최신 `profile`·`preferences`를 받아 그대로 두고 `rules`만 바꿔 W2로 보낸다(`features/storage/serverWorkspace.ts`). 연달아 바꾸면 마지막 요청의 결과만 쓴다. 저장에 실패하면 W1을 다시 받아 화면 값을 서버 값으로 되돌린다. 자세 알림(`alerts_on`)은 설정 화면에서 바꾸지 않는다. W2는 `{profile, rules, preferences}` 세 개를 모두 보내고 다음 측정부터 적용된다. W1 응답의 `records`는 읽지 않는다(기록은 R1). 서버가 이 칸을 빼기로 했다(FE 제안서 요구 11).
 - **B1·B2:** 5.4.
-- **S1:** `{policy, baseline_id}`. `policy`는 W1에서 받은 판정 기준을 ms로(1장), `baseline_id`는 B2(또는 방금 B1) 값. 응답을 받은 순간이 `t_ms` 0이다. 알림 여부는 서버가 계정 값을 세션에 고정해 `alert` 전송으로 정한다. 응답을 못 받으면 같은 UUID·같은 본문으로 다시 보낸다.
+- **S1:** `{policy, baseline}`(2026-12-01 계획 0107 — 그 전에는 `{policy, baseline_id}`). `policy`는 W1에서 받은 판정 기준을 ms로(1장), `baseline`은 이 측정 직전에 찍은 관절 9개 평균(B1 `landmarks`와 같은 모양). 서버는 측정 동안 메모리에만 둔다. 응답을 받은 순간이 `t_ms` 0이다. 알림 여부는 서버가 계정 값을 세션에 고정해 `alert` 전송으로 정한다. 응답을 못 받으면 같은 UUID·같은 본문으로 다시 보낸다.
 - **S4:** 측정 중 WS가 끊기면 서버가 마지막으로 받은 구간 끝에서 세션을 끝내고(BE `RealtimeHandler.afterConnectionClosed`), `ready` 5초를 넘기면 서버가 끝낸다. 세션은 WS로만 끝난다(REST 종료 S3는 지웠다, D-88). 남는 틈: S1은 됐는데 WS가 열리지 않았거나 `hello` 전에 끊기면 서버가 그 세션을 모른 채 열어 둔다(메모리에서만 6시간 뒤 빼고 DB 행은 `ended_at` NULL, `LiveSessions.evict`). 닫는 규칙은 아키텍처 v5.4에 BE 일로 남아 있지만, FE는 드문 경우라 요청하지 않기로 했다(11/16, 앱은 시작 실패를 오류 화면으로 처리). S4는 `end` 뒤 5초 안에 `closed`가 없을 때, 또는 `end` 뒤 WS가 먼저 닫혔을 때 바로 한 번.
 - **R1·R1b·T1:** 아래 4.5.
 
@@ -267,6 +267,8 @@ DB 규칙(V2.3)에 맞춰 앱이 지킬 것:
 
 ### 5.4 자세 등록 (B1·B2, ADR 0021)
 
+> 2026-12-01(계획 0107): 서버는 기준 좌표를 S1 `baseline`으로 받아 측정 동안 메모리에만 두고 DB에 저장하지 않는다. 앱이 B1·B2를 부르지 않게 바꾸는 이 절의 흐름은 FE 후속 PR(서버와 같은 때 배포)에서 고친다.
+
 **3초 동안의 자세 평균은 앱(FE)이 내서 B1로 보낸다.** WS 등록은 쓰지 않는다. 앱은 측정하기(등록한 자세가 없을 때), 설정의 「다시 등록」, 회원가입 3단계(선택)에서 등록한다.
 
 | 단계 | 앱 | 서버 |
@@ -285,7 +287,7 @@ DB 규칙(V2.3)에 맞춰 앱이 지킬 것:
 | 단계 | 앱 | 서버 |
 |---|---|---|
 | 1 | (앱 시작 때) B2 | 200 기준 / 404 → 자세 등록 |
-| 2 | 「측정 시작」 → S1 `PUT /sessions/{id}` `{policy, baseline_id}` | 200 `SessionView` (= `t_ms` 0) |
+| 2 | 「측정 시작」 → S1 `PUT /sessions/{id}` `{policy, baseline}` | 200 `SessionView` (= `t_ms` 0) |
 | 3 | WS 연결 → `hello {purpose:"measure", session_id}` | `ready` (5초 안) |
 | 4 | 프레임마다 `features {items:[구간 1개]}`(밀린 구간부터) | 구간마다 `observation` → (사건이 있으면 `decision` → `alert`) → `ack` → `progress` |
 | 5 | 「측정 종료」 → `end {end_ms}` | `decision(session_ended)` → `closed(ended)` (5초 안) |
@@ -295,7 +297,7 @@ DB 규칙(V2.3)에 맞춰 앱이 지킬 것:
 sequenceDiagram
   participant A as 앱
   participant S as 입출구 서버(api·ws)
-  A->>S: S1 PUT /sessions/{id} {policy, baseline_id}
+  A->>S: S1 PUT /sessions/{id} {policy, baseline}
   S-->>A: 200 SessionView (t_ms 0)
   A->>S: WS 연결, hello {purpose:"measure", session_id}
   S-->>A: ready
@@ -907,7 +909,7 @@ refresh 쿠키로 새 access 토큰과 새 refresh 토큰을 받아 로그인을
 | `policy.recovery_ms` | long | 필수 | 500ms 단위 |
 | `policy.reminder_ms` | long | 필수 | 1,000ms 단위 |
 | `policy.threshold` | number | 필수 | 0 초과 1 이하 |
-| `baseline_id` | UUID | 필수 | B2의 `baseline_id` |
+| `baseline.<관절>.x`·`.y` | number | 필수 | 이 측정 직전에 찍은 관절 9곳(`nose`·`left_eye`·`right_eye`·`left_ear`·`right_ear`·`mouth_left`·`mouth_right`·`left_shoulder`·`right_shoulder`) 평균, 각 0..1. B1 `landmarks`와 같은 모양 |
 
 ```json
 {
@@ -917,15 +919,21 @@ refresh 쿠키로 새 access 토큰과 새 refresh 토큰을 받아 로그인을
     "reminder_ms": 60000,
     "threshold": 0.7
   },
-  "baseline_id": "6a455fa8-04c6-3fec-bcfb-023f759553cb"
+  "baseline": {
+    "nose": {"x": 0.5, "y": 0.4}, "left_eye": {"x": 0.52, "y": 0.37}, "right_eye": {"x": 0.48, "y": 0.37},
+    "left_ear": {"x": 0.56, "y": 0.38}, "right_ear": {"x": 0.44, "y": 0.38},
+    "mouth_left": {"x": 0.515, "y": 0.45}, "mouth_right": {"x": 0.485, "y": 0.45},
+    "left_shoulder": {"x": 0.65, "y": 0.62}, "right_shoulder": {"x": 0.35, "y": 0.62}
+  }
 }
 ```
 
 #### 시스템 처리
 
-1. `policy`와 `baseline_id`가 계정의 현재 값과 같은지 확인한다. 다르면 409다.
-2. `monitor_session`에 정책·기준·알림 설정을 고정하고 메모리에 판정 엔진을 만든다.
-3. 같은 UUID·같은 본문 재시도는 같은 세션을 돌려준다.
+1. `policy`가 계정의 현재 값과 같은지 확인한다. 다르면 409다. `baseline`이 없거나 0..1 밖이면 400이다(옛 본문 `{policy, baseline_id}`도 400).
+2. `monitor_session`에 정책·알림 설정을 고정하고(기준 칸은 NULL) 메모리에 판정 엔진과 기준 좌표를 둔다. 좌표는 DB에 저장하지 않는다(2026-12-01 [계획 0107](../../plans/active/0107-baseline-memory-only.md)).
+3. 같은 UUID·같은 본문 재시도는 같은 세션을 돌려준다. 좌표가 다르면 409다.
+4. 기록(R1)의 `server.baselineId`는 세션 UUID에서 계산한 UUID다(판정에는 쓰지 않는다).
 
 #### Response
 
