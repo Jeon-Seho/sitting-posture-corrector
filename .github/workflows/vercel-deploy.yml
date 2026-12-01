@@ -1,0 +1,62 @@
+# (D-09) 화면(Vercel) 운영 배포 — 서버 교체가 끝난 뒤 같은 커밋으로 올린다.
+#   부르는 곳: 메인 서버 배포 스크립트(infra/deploy/server_deploy.sh)가 성공한 뒤 GitHub API로 실행,
+#   또는 Actions 탭 → Run workflow(급한 배포). 브랜치 push로는 돌지 않는다(서버보다 웹이 먼저 나가지 않게).
+#
+# Vercel Hobby(개인 계정)는 GitHub 조직 저장소를 Git 연동으로 배포하지 못해 FE 담당이 포크로 배포해 왔다.
+# 여기서는 Git 연동 없이 Vercel CLI로 개인 계정 프로젝트에 올린다: vercel pull → vercel build → vercel deploy --prebuilt.
+# 환경변수(VITE_*)는 vercel pull이 Vercel 프로젝트 설정(Production)에서 가져온다 — 이 파일에 값을 두지 않는다.
+# 요금제 제한으로 막히면 이 워크플로를 쓰지 않고 포크 Git 연동으로 되돌린다(infra/deploy/README.md 5장).
+#
+# 저장소 설정(FE 담당이 직접 등록 — 토큰은 채팅·디스코드로 주고받지 않는다):
+#   Secrets   — VERCEL_TOKEN(Vercel 개인 계정 토큰, 만료일 지정 권장)
+#   Variables — VERCEL_ORG_ID(개인 계정 ID), VERCEL_PROJECT_ID(프로젝트 ID) — 비밀은 아니지만 고정값
+name: Deploy web to Vercel
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "배포할 커밋(서버와 같은 판). 비우면 main 최신"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: posegood-vercel-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # 운영 배포는 main에서만(다른 브랜치에서 Run workflow를 눌러도 건너뜀)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha != '' && inputs.sha || github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@latest
+
+      - name: Pull Vercel settings (production)
+        run: vercel pull --yes --environment=production
+
+      - name: Build
+        run: vercel build --prod
+
+      - name: Deploy
+        run: |
+          url="$(vercel deploy --prebuilt --prod)"
+          echo "배포 주소: $url"
+          echo "- 커밋 \`$(git rev-parse --short=7 HEAD)\` → $url" >> "$GITHUB_STEP_SUMMARY"

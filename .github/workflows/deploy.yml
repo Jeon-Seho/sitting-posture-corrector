@@ -1,14 +1,34 @@
-name: Build and deploy Compose release
+# (D-09) main·release CD — 검증(harness) → 서버 이미지 3개를 Docker Hub에 push.
+# 여기까지가 GitHub Actions의 역할이다. 서버 교체(pull·up)는 각 서버의 cron이 주 1회(월 03:30 KST) 하거나
+# 사람이 같은 스크립트를 실행한다(infra/deploy/README.md). 학교 내부망이라 Actions에서 서버로 들어가지 않는다
+# — 옛 SSH 배포 job과 GHCR 게시는 뺐다(2026-12-01 팀 회의).
+#
+# 브랜치 역할: develop = CI만(backend-ci·frontend-ci·db-ci), main·release = CI + 이미지.
+#   서버 자동 배포는 main 이미지만 따라간다. release는 이미지만 만든다(시연·제출 판을 main과 따로 둘 때).
+#
+# 이미지(amd64만 — 서버 2대 모두 x86):
+#   posegood-io-api      입출구 서버(io-api)     infra/docker/java.Dockerfile target api
+#   posegood-processing  처리 서비스(api-server) infra/docker/java.Dockerfile target processing
+#   posegood-inference   Kafka 추론(모델 서버)   infra/docker/inference.Dockerfile
+#   io-inference·web(서버 안 시험용)은 넣지 않는다. 화면은 Vercel(vercel-deploy.yml).
+# 태그: sha-<커밋 7자리>(서버가 고정해서 씀) + 브랜치 이름(main·release, 움직이는 태그 — 확인용).
+#
+# 저장소 설정(Settings > Secrets and variables > Actions):
+#   Variables — DOCKERHUB_USERNAME(로그인 계정), DOCKERHUB_NAMESPACE(이미지 앞 이름, 보통 계정과 같음)
+#   Secrets   — DOCKERHUB_TOKEN(비밀번호가 아니라 Docker Hub Access Token, Read & Write)
+name: Build and publish server images
 
 on:
   push:
     branches: [main, release]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# 배포 판은 순서대로 쌓여야 한다 — 이전 실행을 취소하지 않는다(취소하면 그 커밋의 sha- 태그가 빠진다).
 concurrency:
-  group: posegood-production-deployment
+  group: posegood-publish-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -19,61 +39,47 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    permissions:
-      contents: read
-      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - image: posegood-io-api
+            dockerfile: infra/docker/java.Dockerfile
+            target: api
+          - image: posegood-processing
+            dockerfile: infra/docker/java.Dockerfile
+            target: processing
+          - image: posegood-inference
+            dockerfile: infra/docker/inference.Dockerfile
+            target: ""
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
-      - name: Login to GHCR
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build commit-tagged images and save digest manifest
-        env:
-          REPOSITORY: ${{ github.repository }}
-          COMMIT_SHA: ${{ github.sha }}
-        run: >-
-          python3 tools/deploy_images.py --publish
-          --repository "$REPOSITORY" --sha "$COMMIT_SHA"
-          --platform linux/amd64,linux/arm64
-          --output .cache/release/images.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-images
-          path: .cache/release/images.json
-          if-no-files-found: error
 
-  deploy:
-    needs: publish
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    environment: production
-    permissions:
-      contents: read
-      packages: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - name: Short SHA
+        id: meta
+        run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v4
         with:
-          name: release-images
-          path: .cache/release
-      - name: Verify settings and deploy through pinned SSH
-        env:
-          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
-          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
-          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
-          DEPLOY_DIRECTORY: ${{ vars.DEPLOY_DIRECTORY }}
-          DEPLOY_HOST_FINGERPRINT: ${{ vars.DEPLOY_HOST_FINGERPRINT }}
-          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          GHCR_USERNAME: ${{ github.actor }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MYSQL_APP_PASSWORD: ${{ secrets.MYSQL_APP_PASSWORD }}
-          MYSQL_ROOT_PASSWORD: ${{ secrets.MYSQL_ROOT_PASSWORD }}
-          POSEGOOD_INTERNAL_TOKEN: ${{ secrets.POSEGOOD_INTERNAL_TOKEN }}
-          POSEGOOD_JWT_SECRET: ${{ secrets.POSEGOOD_JWT_SECRET }}
-        run: python3 tools/deploy_ssh.py --manifest .cache/release/images.json
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build and push ${{ matrix.image }}
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          push: true
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          tags: |
+            ${{ vars.DOCKERHUB_NAMESPACE }}/${{ matrix.image }}:sha-${{ steps.meta.outputs.short }}
+            ${{ vars.DOCKERHUB_NAMESPACE }}/${{ matrix.image }}:${{ github.ref_name }}
+
+      - name: Summary
+        run: |
+          echo "- \`${{ vars.DOCKERHUB_NAMESPACE }}/${{ matrix.image }}:sha-${{ steps.meta.outputs.short }}\`" >> "$GITHUB_STEP_SUMMARY"
