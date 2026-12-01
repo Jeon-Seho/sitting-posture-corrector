@@ -283,7 +283,7 @@ describe('service recovery and saving with synthetic storage only', () => {
     mount()
     login()
     click('설정')
-    click('프로필 설정')
+    click('계정')
     click('탈퇴하기')
     expect(renderer!.root.findAllByProps({ role: 'dialog' })).toHaveLength(0)
     click('삭제하기')

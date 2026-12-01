@@ -27,6 +27,82 @@
   line-height: 1.7;
   color: var(--ink-2);
 }
+
+.account-settings {
+  width: 100%;
+  max-width: 1120px;
+  margin-inline: auto;
+}
+.account-settings-grid {
+  display: grid;
+  gap: var(--view-gap);
+  align-items: start;
+}
+.account-settings-grid.has-security {
+  grid-template-columns: minmax(0, 1fr) minmax(290px, 0.75fr);
+}
+.account-profile-fields {
+  display: grid;
+  grid-template-columns: minmax(0, .6fr) minmax(0, 1fr);
+  gap: 14px;
+}
+.account-profile-actions,
+.account-withdrawal-body {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.account-profile-actions { flex-wrap: wrap; }
+.account-profile-actions > .btn { margin-inline-start: auto; }
+.account-withdrawal-body { justify-content: space-between; }
+.account-withdrawal-body > .btn { flex-shrink: 0; }
+.account-settings .account-security { gap: 14px; }
+.account-security > .card-head { margin-bottom: 4px; }
+
+.account-password-action {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 72px;
+  padding: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.account-password-action:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--primary);
+}
+.account-password-action:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.account-password-action:disabled { cursor: default; opacity: .55; }
+.account-password-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--primary-tint);
+}
+.account-password-label { display: grid; gap: 4px; }
+.account-password-label .fine { margin: 0; }
+
+@media (max-width: 920px) {
+  .account-settings-grid.has-security { grid-template-columns: 1fr; }
+}
+@media (max-width: 540px) {
+  .profile-page.account-settings .card { padding: 18px; }
+  .account-profile-fields { grid-template-columns: 1fr; }
+  .account-withdrawal-body { flex-wrap: wrap; }
+  .account-withdrawal-body > .btn { margin-inline-start: auto; }
+}
 .form-actions {
   display: flex;
   justify-content: flex-end;

@@ -55,7 +55,7 @@ CREATE TABLE password_reset_token (
   user_account_id BIGINT NOT NULL COMMENT '토큰 주인. 계정 최종 삭제 때 함께 지운다',
   token_hash CHAR(64) NOT NULL COMMENT '링크 토큰의 SHA-256(16진수 소문자). 원문은 메일에만 있다',
   issued_at DATETIME(3) NOT NULL COMMENT '발급 시각',
-  expires_at DATETIME(3) NOT NULL COMMENT '만료 시각(발급 + 30분, posegood.auth.password-reset.lifetime)',
+  expires_at DATETIME(3) NOT NULL COMMENT '만료 시각(발급 + 5분)',
   consumed_at DATETIME(3) NULL COMMENT '사용·무효 시각. 재설정 완료, 새 발급, 비밀번호 변경·탈퇴 때 채운다. NULL: 아직 쓸 수 있음',
   CONSTRAINT pk_password_reset_token PRIMARY KEY (password_reset_token_id),
   CONSTRAINT ux_password_reset_token_hash UNIQUE (token_hash),

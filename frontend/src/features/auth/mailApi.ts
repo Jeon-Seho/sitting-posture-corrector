@@ -17,8 +17,7 @@ export class MailApiError extends Error {
 export const MAIL_RULES = {
   attempts: 5,
   resendSeconds: 60,
-  // Reset codes last 5 minutes (11/30 decision). Signup codes last 15 minutes on the server (contracts/accounts.md).
-  lifetimeSeconds: { reset: 5 * 60, verify: 15 * 60 } satisfies Record<MailPurpose, number>,
+  lifetimeSeconds: 5 * 60,
 }
 
 export function newPasswordValid(value: string) {
@@ -116,14 +115,15 @@ export function createMailApi({ enabled = false, resetEnabled = enabled, verifyE
     enabledFor,
     request: (purpose: MailPurpose, email: string, signal?: AbortSignal) =>
       post(purpose, 'request', purpose === 'reset' ? 'password-reset/requests' : 'email-verification/requests', { email: email.trim().toLowerCase() }, signal),
-    validate: (proof: ResetProof, signal?: AbortSignal) => post('reset', 'code', 'password-reset/validate', { ...proof }, signal),
+    confirmCode: (purpose: MailPurpose, proof: ResetProof, signal?: AbortSignal) =>
+      purpose === 'reset'
+        ? post(purpose, 'code', 'password-reset/validate', { ...proof }, signal)
+        : post(purpose, 'code', 'email-verification/confirm', { token: proof.code }, signal),
     reset: (proof: ResetProof, password: string, signal?: AbortSignal) => post('reset', 'save', 'password-reset/confirm', { ...proof, new_password: password }, signal),
-    // The signup code goes in `token` (contracts/accounts.md).
-    verify: (code: string, signal?: AbortSignal) => post('verify', 'code', 'email-verification/confirm', { token: code }, signal),
   }
 }
 
-export type MailApi = Pick<ReturnType<typeof createMailApi>, 'enabledFor' | 'request' | 'validate' | 'reset' | 'verify'>
+export type MailApi = ReturnType<typeof createMailApi>
 
 const allMail = import.meta.env.VITE_ACCOUNT_MAIL_API_ENABLED === 'true'
 export const accountMailApi = createMailApi({
