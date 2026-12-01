@@ -69,6 +69,39 @@ describe('account email screens (codes only, one screen)', () => {
     expect(page().submitLabel).toBe('로그인으로 돌아가기')
   })
 
+  it('shows the code one character per box and keeps only code characters', async () => {
+    await open(reset('a@example.com'))
+    await send()
+    const boxes = () => renderer.root.findAllByProps({ 'aria-hidden': 'true' }).filter(n => String(n.props.className).startsWith('code-box')).map(text)
+    expect(boxes()).toEqual(['', '', '', '', '', ''])
+    type('mail-code', 'k7m - 4qx9')
+    expect(input('mail-code').props.value).toBe('K7M4QX')
+    expect(boxes()).toEqual(['K', '7', 'M', '4', 'Q', 'X'])
+    // 서버가 만들지 않는 0 O 1 I L은 칸에 들어가지 않는다.
+    type('mail-code', 'o0i1l2')
+    expect(boxes()).toEqual(['2', '', '', '', '', ''])
+  })
+
+  it('hands the new password to onPasswordChanged so the app can sign in at once', async () => {
+    const onPasswordChanged = vi.fn()
+    await open(<MailAccessPage api={api} initialEmail="A@example.com" onBack={vi.fn()} onPasswordChanged={onPasswordChanged} />)
+    expect(page().title).toBe('비밀번호 찾기')
+    expect(input('email').props.readOnly).toBe(false)
+    await send()
+    type('mail-code', 'K7M4QX')
+    await submit()
+    expect(page().submitLabel).toBe('저장하고 로그인')
+    type('new-password', 'synthetic-new-password'); type('password-again', 'synthetic-new-password')
+    await submit()
+    expect(onPasswordChanged).toHaveBeenCalledWith('a@example.com', 'synthetic-new-password')
+  })
+
+  it('titles the signed-in change screen and keeps its email fixed', async () => {
+    await open(<MailAccessPage api={api} initialEmail="a@example.com" signedIn onBack={vi.fn()} onPasswordChanged={vi.fn()} />)
+    expect(page().title).toBe('비밀번호 변경')
+    expect(input('email').props.readOnly).toBe(true)
+  })
+
   it('checks the email before asking for a code, and Enter in the email field sends', async () => {
     await open(reset())
     await send()
