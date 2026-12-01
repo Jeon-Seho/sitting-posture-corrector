@@ -208,6 +208,24 @@ class J1PureTest(unittest.TestCase):
         self.assertIn("NOT EXISTS (SELECT 1 FROM feature_archive", sql)
         self.assertIn("m.client_session_uuid IN (?)", sql)
 
+    def test_candidates_exclude_test_accounts(self):
+        # (D-111) 시험 계정 제외 — 값은 자리표시자로, 세션을 직접 지정하면 제외하지 않는다
+        sql = job.candidates_sql("c", "s", [], [815, 816])
+        self.assertIn("m.user_account_id NOT IN (?,?)", sql)
+        self.assertEqual(job.candidates_params("c", "s", [], [815, 816]), ["c", "s", 815, 816])
+        sql = job.candidates_sql("c", "s", [S1], [815])
+        self.assertNotIn("NOT IN", sql)
+        self.assertEqual(job.candidates_params("c", "s", [S1], [815]), ["c", "s", S1])
+        self.assertNotIn("NOT IN", job.candidates_sql("c", "s", [], []))
+
+    def test_test_account_ids(self):
+        self.assertEqual(job.test_account_ids({}), [])
+        self.assertEqual(job.test_account_ids({"POSEGOOD_TEST_ACCOUNT_IDS": " "}), [])
+        self.assertEqual(job.test_account_ids({"POSEGOOD_TEST_ACCOUNT_IDS": "816, 815,815"}), [815, 816])
+        for bad in ("abc", "815,", "8 15", "-1"):
+            with self.assertRaises(ValueError):
+                job.test_account_ids({"POSEGOOD_TEST_ACCOUNT_IDS": bad})
+
     def test_kst_plus_ms_and_folder(self):
         self.assertEqual(job.kst_plus_ms("2026-11-01 23:59:59.500000", 1500), "2026-11-02 00:00:01.000")
         self.assertEqual(job.session_folder(7, "2026-11-01 23:59:59.500", S1), f"/data/users/7/2026-11-01/{S1}/")

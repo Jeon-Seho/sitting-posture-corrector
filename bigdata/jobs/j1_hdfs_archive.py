@@ -14,6 +14,8 @@
    - 중복: features·observation은 body.sequence, decision은 event.event_id, 그 밖은 message_id로 하나만(가장 앞 offset).
    - 임시 폴더에 메시지가 없는 세션(지금 앱 측정은 Kafka를 거치지 않음 — D-57 전)은 건너뛴다.
    - 파일을 먼저 쓰고(덮어쓰기) 행을 넣는다 — 중간에 멈추면 다음 실행이 다시 쓴다.
+   - (D-111) POSEGOOD_TEST_ACCOUNT_IDS(계정 번호, 쉼표)의 세션은 고르지 않는다 — 통합 테스트의 고정 시험 계정(D-108)이
+     매 실행 남기는 시험 세션을 HDFS에 쌓지 않는다. --session으로 세션을 직접 지정하면 이 제외를 쓰지 않는다(시험용).
 3. 임시 폴더 정리: date 폴더가 보존 일수(기본 7일)보다 오래되면 지운다.
 
 features.jsonl은 추론 요청의 현재 프레임과 기준 자세 9점을 함께 보관한다(계약 contracts/inference-request.schema.json).
@@ -42,6 +44,18 @@ RETIRED_KEYPOINTS_STAGING = "/data/staging/keypoints/topic=posture.keypoints"
 SETTLE_SEC = 600
 KEEP_DAYS = 7
 UUID = re.compile(r"^[0-9a-fA-F-]{36}$")
+
+
+def test_account_ids(env=None):
+    """(D-111) J1이 적재하지 않을 시험 계정 번호. 비었으면 []. 숫자·쉼표가 아니면 ValueError(값은 오류에 넣지 않음)."""
+    env = os.environ if env is None else env
+    raw = (env.get("POSEGOOD_TEST_ACCOUNT_IDS") or "").strip()
+    if not raw:
+        return []
+    ids = [part.strip() for part in raw.split(",")]
+    if not all(part.isdigit() for part in ids):
+        raise ValueError("POSEGOOD_TEST_ACCOUNT_IDS는 계정 번호를 쉼표로 (예: 815,816)")
+    return sorted({int(part) for part in ids})
 
 
 def kafka_bootstrap(env=None):
@@ -103,7 +117,7 @@ def stage_stream(raw, hdfs_uri, staging, checkpoint):
 # ---------------------------------------------------------------------------
 # 2. 정리 (임시 폴더 → 세션 폴더 + feature_archive)
 
-def candidates_sql(settle_cutoff, since, sessions):
+def candidates_sql(settle_cutoff, since, sessions, exclude=()):
     sql = ("SELECT m.monitor_session_id, m.client_session_uuid, m.user_account_id,"
            " DATE_FORMAT(m.started_at, '%Y-%m-%d %H:%i:%s.%f') AS started_at"
            " FROM monitor_session m JOIN user_account u ON u.user_account_id = m.user_account_id"
@@ -111,7 +125,13 @@ def candidates_sql(settle_cutoff, since, sessions):
            " AND NOT EXISTS (SELECT 1 FROM feature_archive fa WHERE fa.monitor_session_id = m.monitor_session_id)")
     if sessions:
         sql += " AND m.client_session_uuid IN (" + ",".join("?" for _ in sessions) + ")"
+    elif exclude:  # (D-111) 세션을 직접 지정하면 시험 계정도 적재한다(통합 테스트·손 확인)
+        sql += " AND m.user_account_id NOT IN (" + ",".join("?" for _ in exclude) + ")"
     return sql + " ORDER BY m.ended_at"
+
+
+def candidates_params(settle_cutoff, since, sessions, exclude=()):
+    return [settle_cutoff, since] + (list(sessions) if sessions else list(exclude))
 
 
 def staging_paths(hdfs, today, keep_days):
@@ -201,7 +221,9 @@ def archive_session(jdbc, hdfs, cand, lines, rng, now_text):
 def organize(spark, jdbc, hdfs, args, now):
     settle_cutoff = (now - dt.timedelta(seconds=args.settle_sec)).strftime("%Y-%m-%d %H:%M:%S.%f")[:23]
     since = (now - dt.timedelta(days=args.keep_days)).strftime("%Y-%m-%d 00:00:00.000")
-    cands = jdbc.query(candidates_sql(settle_cutoff, since, args.session), [settle_cutoff, since] + args.session)
+    exclude = getattr(args, "exclude", [])
+    cands = jdbc.query(candidates_sql(settle_cutoff, since, args.session, exclude),
+                       candidates_params(settle_cutoff, since, args.session, exclude))
     if not cands:
         return [], [], 0
     paths = staging_paths(hdfs, now.date(), args.keep_days)
@@ -271,6 +293,10 @@ def main(argv=None):
         parser.error("--session은 UUID")
     if args.settle_sec < 0 or args.keep_days < 1:
         parser.error("--settle-sec ≥ 0, --keep-days ≥ 1")
+    try:
+        args.exclude = [] if args.session else test_account_ids()
+    except ValueError as e:
+        parser.error(str(e))
 
     db = bc.DbConfig()
     spark = bc.spark_session("posegood-j1-hdfs-archive")
@@ -280,6 +306,8 @@ def main(argv=None):
         if not args.skip_ingest:
             ingested = ingest(spark, hdfs)
             bc.log(JOB, f"받기 — Kafka 메시지 {ingested}건 → {STAGING}")
+        if args.exclude:
+            bc.log(JOB, f"시험 계정 {len(args.exclude)}개 제외 (POSEGOOD_TEST_ACCOUNT_IDS, D-111)")
         now = dt.datetime.now(bc.KST).replace(tzinfo=None)
         with bc.Jdbc(spark, db) as jdbc:
             done, missing, total = organize(spark, jdbc, hdfs, args, now)
