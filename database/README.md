@@ -10,12 +10,12 @@ MySQL 서비스 스키마의 실행 파일(스키마·시드·마이그레이션
 
 | 순서 | 파일 | 하는 일 | 앞 단계가 필요한 이유 |
 |---|---|---|---|
-| 1 | `schema/schema_V2_8.sql` | 데이터베이스 `posture_service`와 테이블 18개 생성 | — |
+| 1 | `schema/schema_V2_9.sql` | 데이터베이스 `posture_service`와 테이블 18개 생성 | — |
 | 2 | `seed/seed_04_threshold_policy.sql` | 기본 판정 정책 1건 | 테이블이 있어야 한다 |
 
 ```bash
 # 1) 스키마 (데이터베이스 생성 포함)
-mysql -u <계정> -p < database/schema/schema_V2_8.sql
+mysql -u <계정> -p < database/schema/schema_V2_9.sql
 
 # 2) 시드 — 번호순
 for f in database/seed/seed_0*.sql; do mysql -u <계정> -p < "$f"; done
@@ -25,9 +25,19 @@ for f in database/seed/seed_0*.sql; do mysql -u <계정> -p < "$f"; done
 
 **적용 후 확인** — 테이블 18개, `threshold_policy` 1행이면 정상이다.
 
+**API와 DB 버전 (2026-11-29, 계획 0101 `docs/plans/active/0101-password-reset-short-code.md`, PR #149)** — 계획 0101 BE(`feature/backend-password-reset-code`)부터 API는 V2.9용이라 두 칼럼(`code_hash`·`attempt_count`)이 없으면 **시작하지 않는다**. Compose·통합 시험·FE 동의 시험도 `schema_V2_9.sql`을 읽는다(11장). 그 전 API(V2.8용)는 새 칼럼을 쓰지도 확인하지도 않아 V2.9 DB에서도 그대로 동작하므로, 운영은 020을 먼저 적용하고 같은 점검 시간에 V2.9용 API를 배포한다.
+
+**V2.8로 만든 DB (운영 DB, 2026-11-24부터)** — 지우지 않고 migration 020을 적용하면 V2.9와 같아진다. 020은 `password_reset_token`에 비밀번호 재설정 6자리 코드의 해시(`code_hash`, NULL 허용)와 틀린 횟수(`attempt_count`, 기본 0) 칼럼과 CHECK 1개를 더한다. 기존 칼럼·행과 다른 테이블은 그대로이고, 기존 행은 `code_hash` NULL로 남아 링크로만 쓰인다. 020만 먼저 적용해도 V2.8용 API는 문제없으므로 **020 적용 → V2.9용 API 배포** 순서로 하고, 둘은 같은 점검 시간에 한다. 적용 전·후 확인 SQL과 되돌리기(먼저 API를 V2.8용으로)는 파일 머리말에 있다.
+
+```bash
+mysql -u <계정> -p posture_service < database/migrations/020_add_password_reset_code.sql
+```
+
+**적용 후 확인 (V2.8 → V2.9)** — 테이블 18개, `password_reset_token` 칼럼 8개(`token_hash` 바로 뒤에 `code_hash` char(64) NULL 허용·기본값 NULL, `attempt_count` tinyint unsigned NOT NULL·기본값 0), `ck_password_reset_token`으로 시작하는 CHECK 3개(`_hash`·`_expires`·`_code_hash`)면 정상이다.
+
 **API와 DB 버전 (2026-11-17, [계획 0096](../docs/plans/active/0096-account-email-link-and-verification.md))** — PR #144(계획 0096 BE 1·2단계)부터 API는 V2.8용이다. 비밀번호를 `local_credential`에서 읽고 쓰고, 가입 이메일 인증 대기를 `email_verification_token`에 두므로 V2.7 DB에서는 **시작하지 않는다**. Compose·통합 시험·FE 동의 시험도 `schema_V2_8.sql`을 읽는다(11장). 그 전의 API(V2.7용)는 `user_account.password_hash`를 쓰므로 V2.8 DB에서 시작은 하지만(시작 검사가 이 칼럼을 보지 않음) 로그인·가입·비밀번호 변경이 SQL 오류로 실패한다. 그래서 운영은 DB와 API를 함께 바꾼다(아래).
 
-**V2.7로 만든 DB (운영 DB)** — 지우지 않고 migration 018 → 019를 적용하면 V2.8과 같아진다. 018은 `user_account.password_hash`를 새 표 `local_credential`로 옮기고 칼럼을 지운다. BCrypt 형식(`$2`로 시작)만 옮기고, Discord로 가입한 계정의 고정값 `'!no-password'`는 행을 만들지 않는다(행이 없으면 비밀번호 없는 계정). 019는 가입 이메일 인증(6자리 코드)의 대기 상태를 두는 `email_verification_token`을 더한다. 다른 테이블·행은 그대로이고, 비밀번호 값도 그대로 옮겨져 사용자는 다시 로그인하지 않아도 된다.
+**V2.7로 만든 DB (2026-11-24 전 운영 DB)** — 지우지 않고 migration 018 → 019를 적용하면 V2.8과 같아진다(이어서 020을 적용하면 V2.9). 018은 `user_account.password_hash`를 새 표 `local_credential`로 옮기고 칼럼을 지운다. BCrypt 형식(`$2`로 시작)만 옮기고, Discord로 가입한 계정의 고정값 `'!no-password'`는 행을 만들지 않는다(행이 없으면 비밀번호 없는 계정). 019는 가입 이메일 인증(6자리 코드)의 대기 상태를 두는 `email_verification_token`을 더한다. 다른 테이블·행은 그대로이고, 비밀번호 값도 그대로 옮겨져 사용자는 다시 로그인하지 않아도 된다.
 
 **018을 적용하면 지금 API(V2.7용)는 로그인·가입·비밀번호 변경이 깨진다**(위 「API와 DB 버전」). 그래서 018 → 019 → V2.8용 새 API 배포를 같은 점검 시간에 한다([계획 0096](../docs/plans/active/0096-account-email-link-and-verification.md) 「영향」). 이메일 인증은 019를 적용한 뒤에 켠다. 적용 전·후 확인 SQL과 되돌리기는 파일 머리말에 있다. 운영 Workbench는 안전 업데이트 모드라 머리말의 UPDATE에는 PK 조건을 넣어 두었다.
 
@@ -40,7 +50,7 @@ mysql -u <계정> -p posture_service < database/migrations/019_create_email_veri
 
 **링크 방식 019를 적용한 개발 DB (2026-11-23 이전)** — 019를 운영 적용 전에 코드 방식으로 고쳤다(칼럼 6개 → 9개, [계획 0096](../docs/plans/active/0096-account-email-link-and-verification.md)). 옛 019를 적용한 로컬·시험 DB는 `DROP TABLE email_verification_token;` 뒤 새 019를 다시 적용한다(다른 표는 그대로). V2.8용 API는 새 칼럼이 없으면 시작하지 않는다(11장).
 
-**V2.6 이하로 만든 DB** — migration으로 올리지 않는다. 운영 DB가 V2.6이어서 2026-11-14에 V2.2~V2.5 스키마와 migration 011~016을, V2.7이 되어 2026-11-17에 `schema_V2_6.sql`과 017을 지웠다(2장). 지금 API도 V2.6 미만 DB에서는 시작하지 않는다(11장). 필요한 데이터를 먼저 백업하고, `posture_service` 데이터베이스를 지운 뒤 1번부터 다시 만든다. 데이터를 꼭 옮겨야 하면 지운 migration을 git 이력에서 꺼내 번호순으로 적용한 뒤 018·019를 적용한다(`git log --diff-filter=D -- database/migrations`로 지운 커밋을 찾고 `git show <커밋>^:database/migrations/<파일>`). V2.1·V2.0·V1.x는 V2.2에서 기준 자세 PK와 세션의 기준 자세 참조가 바뀌어 그 방법으로도 옮길 수 없다.
+**V2.6 이하로 만든 DB** — migration으로 올리지 않는다. 운영 DB가 V2.6이어서 2026-11-14에 V2.2~V2.5 스키마와 migration 011~016을, V2.7이 되어 2026-11-17에 `schema_V2_6.sql`과 017을 지웠다(2장). 지금 API도 V2.6 미만 DB에서는 시작하지 않는다(11장). 필요한 데이터를 먼저 백업하고, `posture_service` 데이터베이스를 지운 뒤 1번부터 다시 만든다. 데이터를 꼭 옮겨야 하면 지운 migration을 git 이력에서 꺼내 번호순으로 적용한 뒤 018·019·020을 적용한다(`git log --diff-filter=D -- database/migrations`로 지운 커밋을 찾고 `git show <커밋>^:database/migrations/<파일>`). V2.1·V2.0·V1.x는 V2.2에서 기준 자세 PK와 세션의 기준 자세 참조가 바뀌어 그 방법으로도 옮길 수 없다.
 
 ```bash
 mysql -u <계정> -p -e "DROP DATABASE IF EXISTS posture_service"
@@ -57,18 +67,18 @@ mysql -u <계정> -p -e "DROP DATABASE IF EXISTS posture_service"
 
 | 항목 | 내용 |
 |---|---|
-| 스키마 파일 | `schema/schema_V2_8.sql` (현재, 새 DB용). `schema/schema_V2_7.sql`은 운영 DB 버전이자 `migrations/`(018~)의 출발점(DB CI 기준 스키마)으로 둔다. V2.8용 API 브랜치(계획 0096 BE 1단계)부터 Compose·통합 시험·FE 동의 시험은 V2.8을 쓴다. 그 브랜치가 develop에 들어가기 전까지 develop API를 돌릴 DB는 V2.7을 쓴다(1장) |
-| 대응 명세서 | DB 명세서 V2.8 (2026-11-17, 명세서 반영 전) — V2.7 + 비밀번호 로그인 수단 T-54 `local_credential`(`user_account.password_hash`를 옮김), 이메일 인증 토큰 T-55 `email_verification_token` ([계획 0096](../docs/plans/active/0096-account-email-link-and-verification.md)). V2.7(2026-11-11)은 V2.6 + 소셜 로그인 연결 T-52 `social_identity`, 비밀번호 재설정 토큰 T-53 `password_reset_token` ([계획 0088](../docs/plans/active/0088-discord-login-and-password-reset.md)). V2.6은 V2.5 + 로그인 유지 토큰 T-51 `refresh_token` ([ADR 0031](../docs/decisions/0031-jwt-access-refresh-login.md)). V2.5는 V2.4 + 기준 자세 등록 시각을 서버 시각으로, 재전송은 등록 식별자로 구분 ([ADR 0028](../docs/decisions/0028-server-time-for-baseline-registration.md), 「DB-V2.5-변경사항」). V2.4는 V2.3 + 아키텍처 v5.2 결정 반영: `feature_archive.row_count` 삭제, 설명 갱신 (「DB-V2.4-변경사항」). V2.3은 V2.2 + 붕괴까지 걸린 시간 최소·최대, 사용자 동의 (「DB-V2.3-변경사항」). V2.2는 V2.1 + 컬럼 정리·기준 자세 이력 보존 (「DB-V2.2-변경사항」). V2.1은 V2.0 초안 + 추가 수정 (「V2.0 추가 수정사항 정리」 V1.1). CR-04 승인자·회의록 기재 전, 문서(REQ-01, DB-01~04) 반영 전 |
+| 스키마 파일 | `schema/schema_V2_9.sql` (현재, 새 DB용). `schema/schema_V2_8.sql`은 운영 DB 버전(2026-11-24 018·019 적용)이다. Compose·통합 시험·FE 동의 시험은 계획 0101 BE부터 `schema_V2_9.sql`을 읽는다(1장). `schema/schema_V2_7.sql`은 `migrations/`(018~)의 출발점(DB CI 기준 스키마)으로 둔다 |
+| 대응 명세서 | DB 명세서 V2.9 (2026-11-29, 명세서 반영 전) — V2.8 + T-53 `password_reset_token`에 비밀번호 재설정 6자리 코드 해시 `code_hash`·틀린 횟수 `attempt_count` (계획 0101). V2.8(2026-11-17)은 V2.7 + 비밀번호 로그인 수단 T-54 `local_credential`(`user_account.password_hash`를 옮김), 이메일 인증 토큰 T-55 `email_verification_token` ([계획 0096](../docs/plans/active/0096-account-email-link-and-verification.md)). V2.7(2026-11-11)은 V2.6 + 소셜 로그인 연결 T-52 `social_identity`, 비밀번호 재설정 토큰 T-53 `password_reset_token` ([계획 0088](../docs/plans/active/0088-discord-login-and-password-reset.md)). V2.6은 V2.5 + 로그인 유지 토큰 T-51 `refresh_token` ([ADR 0031](../docs/decisions/0031-jwt-access-refresh-login.md)). V2.5는 V2.4 + 기준 자세 등록 시각을 서버 시각으로, 재전송은 등록 식별자로 구분 ([ADR 0028](../docs/decisions/0028-server-time-for-baseline-registration.md), 「DB-V2.5-변경사항」). V2.4는 V2.3 + 아키텍처 v5.2 결정 반영: `feature_archive.row_count` 삭제, 설명 갱신 (「DB-V2.4-변경사항」). V2.3은 V2.2 + 붕괴까지 걸린 시간 최소·최대, 사용자 동의 (「DB-V2.3-변경사항」). V2.2는 V2.1 + 컬럼 정리·기준 자세 이력 보존 (「DB-V2.2-변경사항」). V2.1은 V2.0 초안 + 추가 수정 (「V2.0 추가 수정사항 정리」 V1.1). CR-04 승인자·회의록 기재 전, 문서(REQ-01, DB-01~04) 반영 전 |
 | 데이터베이스 이름 | `posture_service` (가칭, DB-03 D-33) |
 | DBMS | MySQL 8.0.16 이상 (CHECK 제약 강제) |
 | 문자셋 | `utf8mb4` / `utf8mb4_0900_ai_ci`. 세션 폴더 경로(`feature_archive.file_uri`)만 `utf8mb4_bin`(대소문자 구분) |
 | 시간대 | `SPRING_SESSION`(V2.6부터 안 씀)을 뺀 모든 `DATETIME(3)`은 **KST(한국 표준시, +09:00)**로 저장한다. 일별 통계의 날짜 기준(`STAT_TIMEZONE`)도 `Asia/Seoul` (CR-04) |
 
-**스키마 파일 번호** — 명세서 버전과 같아야 한다(작업규칙 1.7). V2.0·V2.1은 테이블을 지운 변경이라, V2.2는 기존 데이터를 옮길 수 없는 변경이라 migration 없이 DB를 새로 만든다(작업규칙 1.4). 이전 스키마 파일(V1.x, V2.0, V2.1)과 migration 001~010은 V2.2 스키마에 흡수하고 지웠다(git 이력에 남음). V2.3은 컬럼·테이블을 더하기만 한 변경이라 운영 중인 DB용 `migrations/` 011·012와 새 DB용 `schema_V2_3.sql`에 함께 반영했고, 두 방법의 결과가 같은지 확인한다(8장). 이후 변경도 같은 방식으로 한다. V2.4는 쓰는 곳이 없는 컬럼 1개(`row_count`)를 지우고 설명을 바꾼 변경이다. 지우는 값은 사라져도 되므로(「DB-V2.4-변경사항」 결정 4) DB를 새로 만들지 않고 migration 013·014로 올린다. V2.5는 컬럼·UK·CHECK를 더하고 UK-14를 바꾼 변경이라 기존 행을 그대로 두고 migration 015로 올린다. V2.6·V2.7은 테이블을 더하기만 한 변경이라 migration 016·017로 올린다. V2.8은 칼럼 하나(`password_hash`)를 새 표로 옮기고 표를 더한 변경이다. 값을 그대로 옮길 수 있으므로 DB를 새로 만들지 않고 migration 018·019로 올린다.
+**스키마 파일 번호** — 명세서 버전과 같아야 한다(작업규칙 1.7). V2.0·V2.1은 테이블을 지운 변경이라, V2.2는 기존 데이터를 옮길 수 없는 변경이라 migration 없이 DB를 새로 만든다(작업규칙 1.4). 이전 스키마 파일(V1.x, V2.0, V2.1)과 migration 001~010은 V2.2 스키마에 흡수하고 지웠다(git 이력에 남음). V2.3은 컬럼·테이블을 더하기만 한 변경이라 운영 중인 DB용 `migrations/` 011·012와 새 DB용 `schema_V2_3.sql`에 함께 반영했고, 두 방법의 결과가 같은지 확인한다(8장). 이후 변경도 같은 방식으로 한다. V2.4는 쓰는 곳이 없는 컬럼 1개(`row_count`)를 지우고 설명을 바꾼 변경이다. 지우는 값은 사라져도 되므로(「DB-V2.4-변경사항」 결정 4) DB를 새로 만들지 않고 migration 013·014로 올린다. V2.5는 컬럼·UK·CHECK를 더하고 UK-14를 바꾼 변경이라 기존 행을 그대로 두고 migration 015로 올린다. V2.6·V2.7은 테이블을 더하기만 한 변경이라 migration 016·017로 올린다. V2.8은 칼럼 하나(`password_hash`)를 새 표로 옮기고 표를 더한 변경이다. 값을 그대로 옮길 수 있으므로 DB를 새로 만들지 않고 migration 018·019로 올린다. V2.9는 기존 표에 칼럼·CHECK를 더하기만 한 변경이라 migration 020으로 올린다.
 
-**지운 이전 버전 (2026-11-14, 2026-11-17)** — 2026-11-14에는 운영 DB가 V2.6이고([아키텍처 변경 안내 v5.4 절](../docs/design/architecture_v5.5_change_notes.md)), API는 V2.6 미만 DB에서 시작하지 않으며, Compose·통합 시험은 최신 스키마로 새 DB를 만들었다. 그래서 더 쓸 곳이 없는 `schema_V2_2.sql`~`schema_V2_5.sql`과 migration 011~016을 지웠다(git 이력에 남음). `schema_V2_3.sql`을 읽던 FE 시험 `consents.test.ts`는 `schema_V2_7.sql`을, 계획 0096 BE 1단계 브랜치부터는 `schema_V2_8.sql`을 읽는다(동의 종류 6개는 같다). 2026-11-17에는 운영 DB가 V2.7(017 적용)이 되었고 다음 migration(018)이 생겨, 같은 기준으로 기준 스키마를 V2.7로 바꾸고 `schema_V2_6.sql`과 017을 지웠다. 운영 DB에 018·019를 적용하고 API·Compose·시험이 V2.8로 옮겨 가면, 다음 migration(020)이 생길 때 기준 스키마를 V2.8로 바꾸고 `schema_V2_7.sql`과 018·019를 지울 수 있다.
+**지운 이전 버전 (2026-11-14, 2026-11-17)** — 2026-11-14에는 운영 DB가 V2.6이고([아키텍처 변경 안내 v5.4 절](../docs/design/architecture_v5.5_change_notes.md)), API는 V2.6 미만 DB에서 시작하지 않으며, Compose·통합 시험은 최신 스키마로 새 DB를 만들었다. 그래서 더 쓸 곳이 없는 `schema_V2_2.sql`~`schema_V2_5.sql`과 migration 011~016을 지웠다(git 이력에 남음). `schema_V2_3.sql`을 읽던 FE 시험 `consents.test.ts`는 `schema_V2_7.sql`을, 계획 0096 BE 1단계 브랜치부터는 `schema_V2_8.sql`을 읽는다(동의 종류 6개는 같다). 2026-11-17에는 운영 DB가 V2.7(017 적용)이 되었고 다음 migration(018)이 생겨, 같은 기준으로 기준 스키마를 V2.7로 바꾸고 `schema_V2_6.sql`과 017을 지웠다. 운영 DB에 018·019를 적용하고(2026-11-24) API·Compose·시험이 V2.8로 옮겨 가, 다음 migration(020)이 생긴 지금은 기준 스키마를 V2.8로 바꾸고 `schema_V2_7.sql`과 018·019를 지울 수 있다. 다만 계획 0101 범위 밖이라 이번에는 하지 않고, 따로 정해 별도 PR로 한다.
 
-**스키마 파일은 명세서에서 생성했다.** SQL을 직접 고치지 말고, 명세서를 고친 뒤 다시 만든다. 직접 고치면 명세서와 스키마가 어긋난다. V2.4는 「DB-V2.4-변경사항」으로 V2.3에서, V2.5는 ADR 0028로 V2.4에서, `schema_V2_6.sql`은 ADR 0031로 V2.5에서, `schema_V2_7.sql`은 계획 0088 인계 문서로 V2.6에서, `schema_V2_8.sql`은 계획 0096으로 V2.7에서 만들었다. 명세서 V2.4~V2.8을 고친 뒤 명세서에서 다시 생성해 맞춘다.
+**스키마 파일은 명세서에서 생성했다.** SQL을 직접 고치지 말고, 명세서를 고친 뒤 다시 만든다. 직접 고치면 명세서와 스키마가 어긋난다. V2.4는 「DB-V2.4-변경사항」으로 V2.3에서, V2.5는 ADR 0028로 V2.4에서, `schema_V2_6.sql`은 ADR 0031로 V2.5에서, `schema_V2_7.sql`은 계획 0088 인계 문서로 V2.6에서, `schema_V2_8.sql`은 계획 0096으로 V2.7에서, `schema_V2_9.sql`은 계획 0101로 V2.8에서 만들었다. 명세서 V2.4~V2.9를 고친 뒤 명세서에서 다시 생성해 맞춘다.
 
 ### 외부 문서 참조
 
@@ -89,19 +99,21 @@ database/
 ├── README.md                          ← 이 문서
 ├── .gitignore                         ← 커밋 금지 대상 (4장)
 ├── schema/
-│   ├── schema_V2_7.sql                ← 이전 버전(운영 DB). migrations의 출발점 (DB CI 기준 스키마)
-│   └── schema_V2_8.sql                ← 현재. 새 DB는 이 파일로 만든다 (API가 맞춰지기 전에는 1장)
+│   ├── schema_V2_7.sql                ← 이전 버전. migrations의 출발점 (DB CI 기준 스키마)
+│   ├── schema_V2_8.sql                ← 이전 버전(운영 DB). V2.9용 API 전까지 Compose·시험이 읽는다 (1장)
+│   └── schema_V2_9.sql                ← 현재. 새 DB는 이 파일로 만든다 (API가 맞춰지기 전에는 1장)
 ├── seed/
 │   └── seed_04_threshold_policy.sql   ← 기본 판정 정책 (6장)
-├── migrations/                        ← V2.7 → V2.8. 다음 번호 020 (7장)
+├── migrations/                        ← V2.7 → V2.8 → V2.9. 다음 번호 021 (7장)
 │   ├── 018_move_password_hash_to_local_credential.sql
-│   └── 019_create_email_verification_token.sql
+│   ├── 019_create_email_verification_token.sql
+│   └── 020_add_password_reset_code.sql
 ├── tests/
 │   └── integrity_check.py             ← 무결성 검사 (8장)
-└── erd/                               ← V2.8
-    ├── posture_erd_V2_8.drawio        ← 원본 (개념·논리 2페이지)
-    ├── posture_erd_V2_8-개념 ERD.png   ← draw.io에서 내보낸 그림
-    └── posture_erd_V2_8-논리 ERD.png
+└── erd/                               ← V2.9
+    ├── posture_erd_V2_9.drawio        ← 원본 (개념·논리 2페이지)
+    ├── posture_erd_V2_9-개념 ERD.png   ← draw.io에서 내보낸 그림
+    └── posture_erd_V2_9-논리 ERD.png
 ```
 
 ---
@@ -127,14 +139,24 @@ database/
 
 ## 5. 스키마 범위
 
-**18개 테이블, 127개 컬럼.** V2.0(16개)에서 V2.1 추가 수정으로 4개를 지웠고, V2.2에서 컬럼 13개를 지우고 2개를 더했다(12개 테이블, 92개 컬럼). V2.3에서 `daily_stat` 컬럼 2개를 더하고 `user_consent`(5개 컬럼)를 새로 설계해 넣었다(99개 컬럼). V2.4에서 `feature_archive.row_count`를 지웠고(98개), V2.5에서 `baseline_posture.client_registration_uuid`를 더했다(99개). V2.6에서 `refresh_token`(7개 컬럼)을 더했다(106개). V2.7에서 `social_identity`(5개)·`password_reset_token`(6개)을 더했다(117개). V2.8에서 `user_account.password_hash`를 `local_credential`(2개)로 옮기고 `email_verification_token`(9개)을 더했다(127개). 키와 제약은 아래와 같다.
+**18개 테이블, 129개 컬럼.** V2.0(16개)에서 V2.1 추가 수정으로 4개를 지웠고, V2.2에서 컬럼 13개를 지우고 2개를 더했다(12개 테이블, 92개 컬럼). V2.3에서 `daily_stat` 컬럼 2개를 더하고 `user_consent`(5개 컬럼)를 새로 설계해 넣었다(99개 컬럼). V2.4에서 `feature_archive.row_count`를 지웠고(98개), V2.5에서 `baseline_posture.client_registration_uuid`를 더했다(99개). V2.6에서 `refresh_token`(7개 컬럼)을 더했다(106개). V2.7에서 `social_identity`(5개)·`password_reset_token`(6개)을 더했다(117개). V2.8에서 `user_account.password_hash`를 `local_credential`(2개)로 옮기고 `email_verification_token`(9개)을 더했다(127개). V2.9에서 `password_reset_token`에 `code_hash`·`attempt_count`를 더했다(129개). 키와 제약은 아래와 같다.
 
 | 구분 | 수 | 비고 |
 |---|---|---|
 | PK | 18 | `baseline_posture`는 `baseline_posture_id`(대리키), `correction_alert`는 (`monitor_session_id`, `event_seq`, `attempted_at`) |
 | UK | 12 | UK-01·03·05·06·13·15·16·17·18·19·20·21. UK-13은 `SPRING_SESSION.SESSION_ID`. UK-16(사용자, 등록 식별자)이 V2.5에서 UK-14(사용자, 등록 시각)를 대신한다. UK-17은 `refresh_token.token_hash`(V2.6). UK-18은 `social_identity`(제공자, 제공자 사용자 ID), UK-19는 (계정, 제공자), UK-20은 `password_reset_token.token_hash`(V2.7). UK-21은 `email_verification_token.token_hash`(V2.8) |
 | FK | 17 | 삭제 동작은 DB-04 1-1절. FK-27은 세션 → 기준 자세 (사용자 일치 복합 FK), FK-19는 동의 → 계정 (CASCADE), FK-28은 로그인 유지 토큰 → 계정 (CASCADE, V2.6), FK-29는 소셜 연결 → 계정, FK-30은 재설정 토큰 → 계정 (둘 다 CASCADE, V2.7), FK-31은 비밀번호 → 계정 (CASCADE, V2.8). `email_verification_token`은 가입 전 토큰이라 FK가 없다 |
-| CHECK | 61 | 허용값, 범위(관절 좌표 18개 포함), 행 간 규칙 (세션 종료, 이벤트 회복, 삭제 요청 등) |
+| CHECK | 62 | 허용값, 범위(관절 좌표 18개 포함), 행 간 규칙 (세션 종료, 이벤트 회복, 삭제 요청 등) |
+
+**V2.9에서 바꾼 것** (계획 0101 `docs/plans/active/0101-password-reset-short-code.md`, migration 020)
+
+| 대상 | 내용 |
+|---|---|
+| `password_reset_token.code_hash` | 추가 (020). `CHAR(64) NULL`, `token_hash` 바로 뒤. 비밀번호 재설정 메일의 6자리 코드(대문자+숫자 31자 중 6자)를 「`token_hash`:코드」로 묶은 SHA-256(16진수 소문자 64자). 코드 원문은 메일에만 있다. 경우의 수가 약 8.9억이라 행마다 다른 `token_hash`를 섞는다(계산은 API). NULL은 V2.8 API가 만든 행(링크만)이다(2026-11-30 링크를 없앤 뒤로는 쓸 수 없는 행). 찾는 기준은 계정(이메일 → 계정 → 최신 행)이라 UNIQUE를 두지 않았다 |
+| `password_reset_token.attempt_count` | 추가 (020). `TINYINT UNSIGNED NOT NULL DEFAULT 0`. 틀린 코드 횟수(칸 설명 「코드 확인 실패 횟수」와 같음). API는 틀렸을 때만 하나 올리고, 5번째로 틀리면 같은 문장에서 그 행의 `consumed_at`을 채워 무효로 만든다(2026-11-30부터, 맞은 확인은 세지 않음 — 처음 BE는 비교 전에 맞은 시도까지 셌다). 기본값이 있어 V2.8 API의 INSERT도 그대로 들어간다 |
+| `ck_password_reset_token_code_hash` | 추가 (020). `code_hash IS NULL OR CHAR_LENGTH(code_hash) = 64` |
+| 그대로 둔 것 | `password_reset_token`의 기존 칼럼·UK-20·FK-30·CHECK 2개와 표 설명, 다른 테이블. 한 행 = 메일 한 통 = 코드 1개이고 유효 시간은 기존 `expires_at`이다(API 설정, 2026-11-30부터 5분 — 처음 V2.9는 링크 1개 + 코드 1개, 30분). 기존 행 데이터는 옮기지 않는다 |
+| 인덱스 | 넣지 않았다(7장 — 인덱스는 다른 파일). 사용자별 최신 행은 FK-30 자동 인덱스로 찾고, 행이 매일 정리되어 적다. DB-05에서 정한다 |
 
 **V2.8에서 바꾼 것** ([계획 0096](../docs/plans/active/0096-account-email-link-and-verification.md), migration 018·019)
 
@@ -278,13 +300,14 @@ database/
 - 새 DB는 최신 스키마 파일로 만들고, `migrations/`는 이미 만든 DB를 올릴 때만 적용한다.
 - 테이블을 지우거나 기존 데이터를 옮길 수 없는 변경은 migration을 만들지 않고 DB를 새로 만든다(작업규칙 1.4). V2.0 → V2.1, V2.1 → V2.2가 이 경우다. V2.4의 컬럼 삭제(`row_count`)는 값이 사라져도 되는 컬럼이라, V2.8의 `password_hash` 삭제는 값을 새 표로 옮긴 뒤 지우므로 migration으로 한다(2장).
 - 파일마다 머리말에 되돌리는 방법(롤백 SQL)을 적는다.
-- V1.0 → V1.1용 001~010은 V2.0 스키마에 흡수했고, V2.2 → V2.7용 011~017은 운영 DB가 V2.7이라 지웠다(2장). 번호는 다시 쓰지 않으므로 **다음 파일은 020**부터 매긴다.
+- V1.0 → V1.1용 001~010은 V2.0 스키마에 흡수했고, V2.2 → V2.7용 011~017은 운영 DB가 V2.7이라 지웠다(2장). 번호는 다시 쓰지 않으므로 **다음 파일은 021**부터 매긴다.
 - 운영 DB가 올라가 더 쓸 곳이 없는 migration과 이전 스키마는 지운다. 기준 스키마(DB CI `BASE_SCHEMA`)는 남은 migration의 출발 버전으로 바꾼다.
 
 | 파일 | 버전 | 내용 | 기존 데이터 |
 |---|---|---|---|
 | `018_move_password_hash_to_local_credential.sql` | V2.7 → V2.8 (1/2) | T-54 `local_credential`·FK-31 추가, BCrypt 해시 복사, `user_account.password_hash` 삭제 | 비밀번호 값을 그대로 옮겨 다시 로그인하지 않아도 된다. **V2.7용 API는 로그인·가입·비밀번호 변경이 깨진다** — 새 API와 같은 점검 시간에 적용한다(1장). 되돌리기(먼저 API를 V2.7용으로)는 머리말: 칼럼을 다시 더해 `local_credential`에서 복사하고, 행이 없는 계정은 `'!no-password'`로 채운 뒤 NOT NULL로 바꾸고 `DROP TABLE local_credential;` |
 | `019_create_email_verification_token.sql` | V2.7 → V2.8 (2/2) | T-55 `email_verification_token`·UK-21·CHECK 3개 추가 (2026-11-23 운영 적용 전에 링크 → 코드 방식으로 고침) | 영향 없음. 되돌리기는 API의 이메일 인증을 끈 뒤 `DROP TABLE email_verification_token;` — 진행 중인 인증은 무효가 되어 코드를 다시 받는다 |
+| `020_add_password_reset_code.sql` | V2.8 → V2.9 | T-53 `password_reset_token`에 `code_hash`·`attempt_count`·CHECK 1개 추가 | 영향 없음. 기존 행은 `code_hash` NULL·`attempt_count` 0으로 남아 V2.8용 API에서는 링크로 쓰이고(링크를 없앤 API에서는 쓸 수 없음, 최대 30분 뒤 만료), V2.8용 API도 그대로 동작한다. 되돌리기(먼저 API를 V2.8용으로)는 머리말: `DROP CHECK ck_password_reset_token_code_hash, DROP COLUMN attempt_count, DROP COLUMN code_hash` — 진행 중인 재설정 코드만 무효가 되고 링크는 그대로 |
 
 ---
 
@@ -297,15 +320,17 @@ database/
 | 3 | 애플리케이션 기동 → 연결·기본 조회 성공 | **백엔드 연결 후 확인** — 대신 아래 무결성 검사로 기본 쓰기·조회를 확인 |
 | 4 | 롤백(데이터베이스 삭제 후 재적용) 1회 성공 | 통과 |
 
+**V2.9 로컬 확인 (2026-11-29, Windows MySQL 8.0.31, 임시 DB 이름으로 만든 뒤 지움)** — DB CI와 같은 순서로 실행했다. `schema_V2_9.sql` + 시드 → 표·컬럼·UK·FK·CHECK 18·129·12·17·62(스키마 끝줄과 같음), `schema_V2_7.sql` + 시드 + migration 018·019·020과 구조·설명·마스터 데이터 455줄이 모두 같음, `schema_V2_8.sql` + 시드 + 020과도 같음. 020은 V2.8 DB에 넣어 둔 행이 `code_hash` NULL·`attempt_count` 0으로 남음, V2.8 API와 같은 INSERT(새 칼럼 없이) 성공, 63자 `code_hash` 거부(3819)·64자 허용, 머리말의 되돌리기 뒤 칼럼 6개·행 그대로를 확인했다. 무결성 검사(항목은 바꾸지 않음)는 2026-11-30에 커밋된 파일로 다시 만든 `schema_V2_9.sql` DB와 `schema_V2_7.sql` + 018·019·020 DB 둘 다에서 205개 모두 통과했다(같은 날 CI 비교 455줄도 다시 일치). ERD는 `posture_erd_V2_9.drawio`와 PNG 2장으로 바꿨다(2026-11-30 내보냄. 논리 ERD의 `password_reset_token`에 칼럼 2개, 페이지·그룹 이름 V2.9, 개념 ERD는 배치만 바뀌고 내용은 그대로). 원격 DB CI 결과는 PR에서 확인한다.
+
 **019 코드 방식 로컬 확인 (2026-11-23, Windows MySQL 8.0.31, 임시 DB 이름으로 만든 뒤 지움)** — DB CI와 같은 순서로 다시 실행했다. `schema_V2_8.sql` + 시드 → 표·컬럼·UK·FK·CHECK 18·127·12·17·61(스키마 끝줄과 같음)·`threshold_policy` 1행, 무결성 검사 205개 모두 통과, `schema_V2_7.sql` + 시드 + migration 018·019와 구조·설명·마스터 데이터 451줄이 모두 같음. ERD 원본(`.drawio`)은 고쳤고 PNG 2장은 다시 내보내기 전이다. 원격 DB CI 결과는 PR에서 확인한다.
 
 **V2.8 로컬 확인 (2026-11-17, Windows MySQL 8.0.31, 임시 DB 이름으로 만든 뒤 지움)** — DB CI와 같은 순서로 실행했다. `schema_V2_8.sql` + 시드 → 테이블 18개·`threshold_policy` 1행, `schema_V2_7.sql` + 시드 + migration 018·019와 구조·설명·마스터 데이터 446줄이 모두 같음(git 이력의 `schema_V2_6.sql` + 017·018·019도 같음). 표·컬럼·UK·FK·CHECK 수(18·124·12·17·60)를 DB에서 세어 스키마 끝줄과 맞췄다. 018은 데이터가 든 V2.7 DB에서 BCrypt 행만 옮기고 `'!no-password'` 행은 옮기지 않음, 계정 삭제 때 함께 삭제(FK-31), 없는 계정 거부를 확인했고, 머리말의 되돌리기를 안전 업데이트 모드(`--safe-updates`)로 실행해 V2.7 정의와 같아짐을 확인했다. 019는 같은 해시·64자가 아닌 해시·발급보다 이른 만료 거부와 한 번만 사용(조건부 UPDATE 0행)을 확인했다. 원격 DB CI 결과는 PR에서 확인한다.
 
 **V2.7 로컬 확인 (2026-11-14, Windows MySQL 8.0.31, 임시 DB 이름으로 만든 뒤 지움)** — DB CI와 같은 순서로 실행했다. `schema_V2_7.sql` + 시드 → 테이블 16개·`threshold_policy` 1행, `schema_V2_6.sql` + 시드 + migration 017과 구조·설명·마스터 데이터 421줄이 모두 같음, 무결성 검사 165개 모두 통과. 위 표의 3·4단계와 지운 migration 011~016(V2.2 → V2.6 경로)은 이번에 다시 실행하지 않았다. 원격 DB CI 결과는 PR에서 확인한다.
 
-**DB CI** (`.github/workflows/db-ci.yml`) — 최신 스키마(지금 `schema_V2_8.sql`, 파일 이름순으로 가장 뒤의 파일) + 시드로 만든 DB와, 기준 스키마(`schema_V2_7.sql`, 2026-11-17 전에는 `schema_V2_6.sql`, 2026-11-14 전에는 `schema_V2_2.sql`) + 시드 + `migrations/` 전부(지금 018·019)로 만든 DB의 구조·마스터 데이터를 비교한다. 설명(COMMENT)도 비교 대상이다. 두 결과가 같아야 한다(V2.8: 2026-11-17 로컬 재현 446줄 일치, V2.7: 2026-11-14 421줄 일치, V2.3: 2026-10-13 350줄 일치). 테이블 수(18)와 `threshold_policy` 행 수(1)는 1장 「적용 후 확인」 값과 같다. 2026-10-13에는 데이터가 든 V2.2 DB에 011·012를 적용해도 기존 행이 그대로임을 함께 확인했다.
+**DB CI** (`.github/workflows/db-ci.yml`) — 최신 스키마(지금 `schema_V2_9.sql`, 파일 이름순으로 가장 뒤의 파일) + 시드로 만든 DB와, 기준 스키마(`schema_V2_7.sql`, 2026-11-17 전에는 `schema_V2_6.sql`, 2026-11-14 전에는 `schema_V2_2.sql`) + 시드 + `migrations/` 전부(지금 018·019·020)로 만든 DB의 구조·마스터 데이터를 비교한다. 설명(COMMENT)도 비교 대상이다. 두 결과가 같아야 한다(V2.9: 2026-11-29 로컬 재현 455줄 일치, V2.8: 2026-11-17 로컬 재현 446줄 일치, V2.7: 2026-11-14 421줄 일치, V2.3: 2026-10-13 350줄 일치). 테이블 수(18)와 `threshold_policy` 행 수(1)는 1장 「적용 후 확인」 값과 같다. 2026-10-13에는 데이터가 든 V2.2 DB에 011·012를 적용해도 기존 행이 그대로임을 함께 확인했다.
 
-**무결성 검사 (`tests/integrity_check.py`) — V2.8 기준 205개 항목 모두 통과(2026-11-23 로컬 — 019 코드 방식, `schema_V2_8.sql`로 만든 DB. 링크 방식 019의 195개는 2026-11-17 로컬, `schema_V2_8.sql`로 만든 DB와 `schema_V2_7.sql` + 018·019로 만든 DB 둘 다. 같은 DB에서 다시 실행해도 통과. V2.7 기준 165개는 2026-11-14, V2.3 기준 130개는 2026-10-13).** V2.4에 맞춰 철회 검사(S1-1-1)를 지우고 `row_count`를 뺐으며 적재 경로를 세션 폴더 형식으로 바꿨다. V2.5에 맞춰 기준 자세 재전송 검사를 UK-16(등록 식별자)으로 바꾸고, 같은 등록 시각 허용·식별자 길이·UK-14 없음 검사를 더했다. V2.7에 맞춰 소셜 연결(UK-18·19, 제공자 허용값, FK-29, 비밀번호 없는 계정)과 재설정 토큰(UK-20, 해시 길이, 만료, 한 번만 사용, FK-30) 검사와 탈퇴 최종 삭제 때 CASCADE 확인을 더했다. V2.8에 맞춰 계정 행에서 `password_hash`를 빼고 `local_credential`에 넣도록 바꾸고, 비밀번호 표·같은 이메일 연결·이메일 인증 토큰 검사(아래 표)를 더했다. 테스트 계정(`test-*@example.invalid`)과 합성 좌표값으로 확인하고 행을 모두 지운다. DB CI가 새 DB에서 실행한다.
+**무결성 검사 (`tests/integrity_check.py`) — V2.9에서도 205개 항목 모두 통과(2026-11-30 로컬, `schema_V2_9.sql` DB와 `schema_V2_7.sql` + 018·019·020 DB. V2.8 기준 205개는 2026-11-23 로컬 — 019 코드 방식, `schema_V2_8.sql`로 만든 DB. 링크 방식 019의 195개는 2026-11-17 로컬, `schema_V2_8.sql`로 만든 DB와 `schema_V2_7.sql` + 018·019로 만든 DB 둘 다. 같은 DB에서 다시 실행해도 통과. V2.7 기준 165개는 2026-11-14, V2.3 기준 130개는 2026-10-13).** V2.4에 맞춰 철회 검사(S1-1-1)를 지우고 `row_count`를 뺐으며 적재 경로를 세션 폴더 형식으로 바꿨다. V2.5에 맞춰 기준 자세 재전송 검사를 UK-16(등록 식별자)으로 바꾸고, 같은 등록 시각 허용·식별자 길이·UK-14 없음 검사를 더했다. V2.7에 맞춰 소셜 연결(UK-18·19, 제공자 허용값, FK-29, 비밀번호 없는 계정)과 재설정 토큰(UK-20, 해시 길이, 만료, 한 번만 사용, FK-30) 검사와 탈퇴 최종 삭제 때 CASCADE 확인을 더했다. V2.8에 맞춰 계정 행에서 `password_hash`를 빼고 `local_credential`에 넣도록 바꾸고, 비밀번호 표·같은 이메일 연결·이메일 인증 토큰 검사(아래 표)를 더했다. 테스트 계정(`test-*@example.invalid`)과 합성 좌표값으로 확인하고 행을 모두 지운다. DB CI가 새 DB에서 실행한다.
 
 | 분류 | 확인한 것 |
 |---|---|
@@ -359,8 +384,8 @@ database/
 | 동의 변경 | 선택 정보 동의를 철회하면 그 행에 `withdrawn_at`을 채우고 `user_account.age`·`occupation`을 같은 트랜잭션에서 비운다. 다시 동의하면 새 행. 약관이 바뀌면 새 `document_version`으로 다시 동의받아 새 행을 넣는다(종류별 가장 최근 행이 현재 상태). 필수 동의 철회는 탈퇴 요청으로 처리하고, 탈퇴 접수 때는 `withdrawn_at`을 채우지 않는다 — 동의 행은 유예가 끝나 계정을 지울 때 함께 지워진다(FK-19) | 동의 제안서 1·4장 |
 | 로그인 유지 토큰 | `refresh_token`에는 토큰 원문이 아니라 SHA-256만 넣는다. 쓸 때마다 새 행으로 바꾸고(`rotated_at`), 만료된 지 하루 지난 행은 API가 매일 04:30(KST)에 지운다 | ADR 0031 |
 | 소셜 로그인 | `social_identity`에는 제공자의 바뀌지 않는 사용자 ID만 넣는다(이메일·이름·제공자 토큰은 저장하지 않는다). 소셜로 처음 가입한 계정은 비밀번호가 없어 `local_credential` 행을 만들지 않는다(V2.8 — V2.7까지는 `password_hash`에 BCrypt 형식이 아닌 고정값 `'!no-password'`). 비밀번호는 재설정 메일로 정한다. 같은 이메일 계정은 V2.8용 API부터 묶는다 — 이메일 인증을 켰을 때만 Discord가 확인한 이메일과 같은 ACTIVE 계정에 자동 연결하고, 꺼져 있으면 V2.7까지처럼 묶지 않는다(사용자가 비밀번호로 로그인한 뒤 직접 연결, 계획 0096). 제공자 값은 대문자로 넣는다 — 테이블 정렬 규칙(`utf8mb4_0900_ai_ci`)이 대소문자를 구분하지 않아 CHECK가 `discord`도 통과시킨다(UK-18·19도 대소문자를 같은 값으로 본다) | 계획 0088·0096, UK-18·19 |
-| 비밀번호 재설정 | `password_reset_token`에는 링크 토큰의 SHA-256만 넣는다(30분). 사용은 `UPDATE … SET consumed_at=? WHERE password_reset_token_id=? AND consumed_at IS NULL AND expires_at>?`로 하고 영향 행이 1일 때만 진행한다(두 번 쓰기 방지). 새 발급·비밀번호 변경·탈퇴 때 그 사용자의 남은 토큰에 `consumed_at`을 채운다. 재설정을 마치면 그 사용자의 `refresh_token`을 모두 철회한다. 만료된 지 하루 지난 행은 API가 매일 04:40(KST)에 지운다 | 계획 0088, UK-20 |
-| 이메일 인증 (V2.8) | 가입 전에 메일함 주인인지 6자리 코드로 확인한다(15분, 같은 이메일 재요청은 60초 뒤). `email_verification_token`에는 정규화한 이메일(앞뒤 공백 제거·소문자)과 요청 번호·「요청 번호:코드」의 SHA-256만 넣는다. 새 요청은 **메일을 보내기 전에** 저장한다: 같은 이메일을 DB 이름 잠금(`GET_LOCK`, 이메일 해시 이름)으로 줄 세우고, READ COMMITTED 트랜잭션에서 「재발송 간격 확인 → 그 이메일의 남은 요청에 `consumed_at` → 새 행」을 한 뒤 커밋하고 잠금을 푼다. 메일 발송이 실패하면 그 행에 `consumed_at`을 채운다. REPEATABLE READ에서는 이메일 칼럼에 인덱스가 없어 표 전체에 간격 잠금이 걸려, 빈 표에 동시에 들어온 첫 요청이 교착(1213)했다(PR #144 리뷰, 로컬 재현) — 매일 정리도 READ COMMITTED로 한다. 코드 확인은 `UPDATE … SET attempt_count=attempt_count+1 WHERE … AND attempt_count<5 AND verified_at IS NULL AND consumed_at IS NULL AND expires_at>?`로 먼저 센 뒤(영향 행 0이면 거부) 코드가 맞으면 `verified_at`을 채운다. 가입은 `UPDATE … SET consumed_at=? WHERE … AND verified_at IS NOT NULL AND consumed_at IS NULL AND expires_at>?`의 영향 행이 1일 때만 같은 트랜잭션에서 계정·`local_credential`·동의를 넣는다 — 가입이 실패하면 소비도 되돌린다. 계정 FK가 없어 탈퇴 삭제에 연쇄되지 않으므로 만료된 지 하루 지난 행을 API가 매일 04:45(KST)에 지운다 | 계획 0096, UK-21 |
+| 비밀번호 재설정 | `password_reset_token` 한 행이 메일 한 통이다. `token_hash`는 행마다 다른 무작위 값의 SHA-256이고 원문은 어디에도 보내지 않는다(2026-11-30 메일 링크 삭제 — 그 전에는 링크 토큰의 SHA-256, 30분). 같은 행에 6자리 코드의 해시 `code_hash = SHA-256(token_hash + ":" + 코드)`(16진수 소문자)를 넣고, 유효 시간은 API 설정(5분)이다. 코드 확인은 이메일 → 계정 → 그 계정의 살아 있는 최신 행을 찾아 해시를 비교한다. 틀렸을 때만 `UPDATE … SET consumed_at=IF(attempt_count+1>=5, ?, consumed_at), attempt_count=attempt_count+1 WHERE password_reset_token_id=? AND attempt_count<5 AND consumed_at IS NULL AND expires_at>?`로 한 번 센다 — MySQL은 SET을 왼쪽부터 계산하므로 `consumed_at`을 먼저 써야 올리기 전 값 기준이 되고, 5번째 틀림에서 같은 문장으로 그 행을 무효로 한다(동시에 틀려도 `attempt_count<5`가 5를 넘지 않게 막음, 맞은 확인은 세지 않음). 사용은 `UPDATE … SET consumed_at=? WHERE password_reset_token_id=? AND consumed_at IS NULL AND expires_at>?`로 하고 영향 행이 1일 때만 진행한다(두 번 쓰기 방지). 새 발급·비밀번호 변경·탈퇴 때 그 사용자의 남은 행에 `consumed_at`을 채운다. 재설정을 마치면 그 사용자의 `refresh_token`을 모두 철회한다. 만료된 지 하루 지난 행은 API가 매일 04:40(KST)에 지운다. `code_hash`가 NULL인 행(V2.8 API가 만든 링크 행)은 쓸 수 없다 | 계획 0088·0101, UK-20 |
+| 이메일 인증 (V2.8) | 가입 전에 메일함 주인인지 6자리 코드로 확인한다(5분 — 2026-12-01 15분에서 바꿈, 같은 이메일 재요청은 60초 뒤. 둘 다 API 설정값이고 DB는 그대로). `email_verification_token`에는 정규화한 이메일(앞뒤 공백 제거·소문자)과 요청 번호·「요청 번호:코드」의 SHA-256만 넣는다. 새 요청은 **메일을 보내기 전에** 저장한다: 같은 이메일을 DB 이름 잠금(`GET_LOCK`, 이메일 해시 이름)으로 줄 세우고, READ COMMITTED 트랜잭션에서 「재발송 간격 확인 → 그 이메일의 남은 요청에 `consumed_at` → 새 행」을 한 뒤 커밋하고 잠금을 푼다. 메일 발송이 실패하면 그 행에 `consumed_at`을 채운다. REPEATABLE READ에서는 이메일 칼럼에 인덱스가 없어 표 전체에 간격 잠금이 걸려, 빈 표에 동시에 들어온 첫 요청이 교착(1213)했다(PR #144 리뷰, 로컬 재현) — 매일 정리도 READ COMMITTED로 한다. 코드 확인은 API가 해시를 먼저 비교하고, **틀렸을 때만** `UPDATE … SET consumed_at=IF(attempt_count+1>=5,?,consumed_at), attempt_count=attempt_count+1 WHERE … AND attempt_count<5 AND verified_at IS NULL AND consumed_at IS NULL AND expires_at>?` 한 문장으로 세어 5번째 틀림에 그 요청을 끝낸다(2026-12-01, 비밀번호 재설정 T-53과 같은 방식 — 전에는 비교 전에 맞든 틀리든 셌다). 맞으면 `verified_at`을 채운다. 그래서 `attempt_count`는 틀린 횟수다(019의 칼럼 설명 「코드 확인 시도 횟수」는 다음 migration에서 고친다). 가입은 `UPDATE … SET consumed_at=? WHERE … AND verified_at IS NOT NULL AND consumed_at IS NULL AND expires_at>?`의 영향 행이 1일 때만 같은 트랜잭션에서 계정·`local_credential`·동의를 넣는다 — 가입이 실패하면 소비도 되돌린다. 계정 FK가 없어 탈퇴 삭제에 연쇄되지 않으므로 만료된 지 하루 지난 행을 API가 매일 04:45(KST)에 지운다 | 계획 0096, UK-21 |
 
 ---
 
@@ -381,10 +406,12 @@ database/
 
 DB를 쓰는 백엔드는 두 곳이다. PR #144(계획 0096 BE 1·2단계)부터 둘 다 **V2.8**로 확인한다. 입출구 서버는 비밀번호를 `local_credential`에서 읽고 쓰므로 V2.7 DB에서는 시작하지 않는다 — 운영 DB에 018·019를 적용하는 점검 시간에 함께 배포한다(1장). 그 전의 입출구 서버는 V2.7용이라 V2.8 DB에서 시작은 하지만 비밀번호를 쓰는 기능이 실패한다. 둘 다 테이블을 만들거나 고치지 않는다. 스키마와 시드는 1장 절차로만 적용한다.
 
+V2.9(계획 0101 BE, 2026-11-30): 두 곳 모두 **V2.9**로 확인한다. 입출구 서버는 비밀번호 재설정 6자리 코드를 `password_reset_token.code_hash`·`attempt_count`에 두므로 V2.8 DB에서는 시작하지 않는다 — 운영은 020 적용 → 배포 순서를 지킨다(1장). 그 전 입출구 서버(V2.8용)는 V2.9 DB에서도 그대로 동작한다. Compose·통합 시험·FE 동의 시험은 `schema_V2_9.sql`을 읽는다.
+
 | 구성 | 위치 | 시작할 때 DB 확인 | 맞지 않으면 |
 |---|---|---|---|
-| 입출구 서버 (계정·설정·기준 자세·세션·기록) | `backend/api` — `SchemaVerifier` | 테이블 16개(`SPRING_SESSION` 2개는 확인하지 않음, `refresh_token`·`social_identity`·`password_reset_token`·`local_credential`·`email_verification_token` 포함), V2.0·V2.1에서 지운 테이블 12개가 남아 있지 않은지, 필수 컬럼 19개(기준 자세 ID·좌표·등록 식별자, 세션의 `baseline_posture_id`, `sound_alert_enabled`, 붕괴까지 걸린 시간 최소·최대, `user_consent.document_version`, `correction_alert.attempted_at`, `refresh_token`의 토큰 해시·교체·철회 시각, `social_identity.provider_subject`, `password_reset_token.consumed_at`, `local_credential.password_hash`, `email_verification_token`의 `code_hash`·`attempt_count`·`verified_at`), V2.4에서 지운 컬럼(`feature_archive.row_count`)이 남아 있지 않은지. V2.7·V2.8 표는 V2.8에 늘 있으므로 기능을 켰는지와 관계없이 확인한다(2026-11-23부터 `email_verification_token` 포함 — 링크 방식 019를 적용한 개발 DB는 1장대로 다시 적용) | **시작하지 않는다** — V2.7 DB는 018·019를 적용하고, V2.6 이하 DB는 1장대로 다시 만든다 |
-| 처리 서비스 (판정 결과 저장) | `backend/processing` — `ServiceSchemaVerifier` | 테이블 16개, 지운 테이블, 저장에 쓸 컬럼, 판 표시(V2.3 컬럼 ~ V2.8 `local_credential`·`email_verification_token`과 그 `code_hash` — 없으면 「옛 링크 방식 019」로 알림), 접속 계정의 SELECT·INSERT·UPDATE·DELETE 권한. 시험용 API의 시험 계정은 `local_credential` 없이 넣는다 | 시작은 한다. 시작 로그와 `GET /store/service-db`로 알린다(V2.7이면 「migration 018·019를 적용」) |
+| 입출구 서버 (계정·설정·기준 자세·세션·기록) | `backend/api` — `SchemaVerifier` | 테이블 16개(`SPRING_SESSION` 2개는 확인하지 않음, `refresh_token`·`social_identity`·`password_reset_token`·`local_credential`·`email_verification_token` 포함), V2.0·V2.1에서 지운 테이블 12개가 남아 있지 않은지, 필수 컬럼 21개(기준 자세 ID·좌표·등록 식별자, 세션의 `baseline_posture_id`, `sound_alert_enabled`, 붕괴까지 걸린 시간 최소·최대, `user_consent.document_version`, `correction_alert.attempted_at`, `refresh_token`의 토큰 해시·교체·철회 시각, `social_identity.provider_subject`, `password_reset_token`의 `consumed_at`·`code_hash`·`attempt_count`, `local_credential.password_hash`, `email_verification_token`의 `code_hash`·`attempt_count`·`verified_at`), V2.4에서 지운 컬럼(`feature_archive.row_count`)이 남아 있지 않은지. V2.7~V2.9 표·칼럼은 V2.9에 늘 있으므로 기능을 켰는지와 관계없이 확인한다(2026-11-23부터 `email_verification_token` 포함 — 링크 방식 019를 적용한 개발 DB는 1장대로 다시 적용) | **시작하지 않는다** — V2.8 DB는 020을, V2.7 DB는 018·019·020을 적용하고, V2.6 이하 DB는 1장대로 다시 만든다 |
+| 처리 서비스 (판정 결과 저장) | `backend/processing` — `ServiceSchemaVerifier` | 테이블 16개, 지운 테이블, 저장에 쓸 컬럼, 판 표시(V2.3 컬럼 ~ V2.8 `local_credential`·`email_verification_token`과 그 `code_hash` — 없으면 「옛 링크 방식 019」로 알림 ~ V2.9 `password_reset_token`의 `code_hash`·`attempt_count`), 접속 계정의 SELECT·INSERT·UPDATE·DELETE 권한. 시험용 API의 시험 계정은 `local_credential` 없이 넣는다 | 시작은 한다. 시작 로그와 `GET /store/service-db`로 알린다(V2.8이면 「migration 020을 적용」, V2.7이면 「migration 018·019·020을 적용」) |
 
 **설정**
 
@@ -392,7 +419,7 @@ DB를 쓰는 백엔드는 두 곳이다. PR #144(계획 0096 BE 1·2단계)부�
 |---|---|
 | 접속 시간대 | `connectionTimeZone=Asia/Seoul` — `backend/api` `application.properties`, `compose.yaml` |
 | 기본 판정 정책 | `posegood.default-policy.threshold`·`hold-seconds`·`recover-seconds`·`realert-seconds` (기본 0.7·3·3·60). 6장 시드와 같아야 한다. 가입 때 이 값으로 UK-03에서 찾고, 없으면 넣는다 |
-| Compose `db` | **빈 볼륨에서만** `infra/mysql/initdb/10-posegood-schema.sh`가 `schema_V2_8.sql` → 시드를 실행한다(계획 0096 BE 1단계 브랜치부터. 그 전 develop은 `schema_V2_7.sql`). `POSEGOOD_DB_INIT_SCHEMA=false`면 건너뛴다. V2.7로 만든 볼륨은 V2.8용 API로 바꿀 때 migration 018·019를 적용하고, V2.6 이하로 만든 볼륨은 지운 뒤 다시 만든다(1장). |
+| Compose `db` | **빈 볼륨에서만** `infra/mysql/initdb/10-posegood-schema.sh`가 `schema_V2_9.sql` → 시드를 실행한다(계획 0101 BE부터. 계획 0096 BE 1단계부터 그 전까지는 `schema_V2_8.sql`). `POSEGOOD_DB_INIT_SCHEMA=false`면 건너뛴다. V2.7로 만든 볼륨은 V2.8용 API로 바꿀 때 migration 018·019를 적용하고, V2.8로 만든 볼륨은 V2.9용 API로 바꿀 때 020을 적용한다. V2.6 이하로 만든 볼륨은 지운 뒤 다시 만든다(1장). |
 
 **아키텍처 v5.2 역할 분담과 구현 상태** — 배치 일은 입출구 서버에서 빠졌고, Spark 배치(`bigdata/jobs/`, [bigdata/README.md](../bigdata/README.md), 계획 0085)가 맡는다. 실시간 판정 결과 저장은 [계획 0031](../docs/plans/active/0031-realtime-kafka-transition.md)로 처리 서비스에 옮긴다.
 

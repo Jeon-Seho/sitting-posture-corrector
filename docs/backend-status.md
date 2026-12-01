@@ -1,19 +1,19 @@
 # 백엔드 개발 상태
 
-> 기준: 2026-11-22 · 작업 브랜치 `feature/repo-realtime-message-simplification`, origin/develop `1794cf5f` 통합·목적별 커밋 완료, DB V2.7. 코드 구현·검증 상태와 운영 배포 상태를 구분한다.
+> 기준: 2026-11-30 · 작업 브랜치 `feature/repo-frame-rf-integration`, origin/develop `c15bd848` 통합. RF 연동의 MySQL 검증 기준은 V2.8이며 develop에는 V2.9 스키마와 migration 020이 포함된다. 코드 구현·검증 상태와 운영 배포 상태를 구분한다.
 > 갱신 규칙: backend/AGENTS.md. 할 일은 계획, 결정 이유는 ADR을 본다.
 > 코드 경로: `backend/api/src/main/java/org/posegood/api/` 기준(시험은 `src/test/...`).
 
 ## 1. 요약
 
-- 서버는 local(기본값)·Kafka 경로를 모두 구현했다. local은 `/realtime` → `FrameFeatures` → FastAPI `/infer` → `engine/SessionEngine` → MySQL이고,
+- 서버는 local(기본값)·Kafka 경로를 모두 구현했다. local은 `/realtime` → API의 좌표 전달 → FastAPI `/infer` → `engine/SessionEngine` → MySQL이고,
   Kafka는 `KafkaPipeline` → 추론·판정·저장 서비스 → `KafkaResults`로 이어진다([계획 0031](plans/active/0031-realtime-kafka-transition.md)).
 - [계획 0099](plans/active/0099-realtime-message-simplification.md)의 평탄화 WS·구형 호환, ack·특징 평균·서버 목업 필터 제거와
   단일 토픽·파일 좌표 적재를 구현·검증했다. 같은 계정의 동시 로그인은 허용하되 동시 측정은 거절한다.
-- 사용자 검토·승인과 목적별 커밋을 완료했다. FE 최종 인계·실제 신형 FE 공동 확인이 남았다. 원격 push·운영 배포는 수행하지 않았다.
+- 평탄화 작업은 PR #143으로 `develop`에 반영했다. 실제 신형 FE 공동 확인과 RF 통합 배포는 남아 있다.
 - 큰 한계:
   - 진행 중 세션 상태가 API 메모리에만 있어 한 인스턴스로만 돌린다. 재시작하면 진행 중이던 세션은 `404 SESSION_LOST`(끝난 세션은 S4가 DB로 답함, BE-11).
-  - 최종 임시 Docker MySQL 통합은 전부 통과했다(2.7). 실제 SMTP·Discord·운영 서버와 신형 FE 브라우저 연동은 별도 확인이다.
+  - 평탄화 작업에서 임시 Docker MySQL 통합을 통과했다(2.7). 실제 SMTP·Discord·운영 서버와 신형 FE 브라우저 연동은 별도 확인이다.
 
 ## 2. 영역별 현황
 
@@ -24,9 +24,10 @@
 | 가입·로그인·로그아웃·`/auth/me` | DB/BE | 구현됨 | `account/AuthController.java` |
 | **로그인 토큰**(ADR 0031): access 토큰(JWT HS256, 30분, Bearer, 저장 안 함) + refresh 토큰(HttpOnly 쿠키, 14일, 교체·30초 유예·재사용 감지), `POST /auth/refresh`, WS `hello.access_token`. 쿠키 세션·CSRF·`LoginLifetime` 삭제 | DB/BE | 구현됨 (develop PR #68, MySQL 통합 시험 통과 2.7). FE 토큰 처리(PR #69·#75)·DevOps 도구·초기화 스크립트·`POSEGOOD_JWT_SECRET`(`a793405`) 대응 끝 | `account/AuthTokens.java`, `RefreshTokenRepository.java`, `SecurityConfiguration.java`, `AuthTokensTest`, `api-spec.md` 1·4장 A8, DB V2.6 |
 | 비밀번호 변경 (그 사용자의 refresh 토큰 모두 철회, 실시간 연결 닫기. access 토큰은 만료까지 남음) | DB/BE | 구현됨 | `AuthController.java` `PUT /auth/password`, `AccountRepository.removeLogins` |
-| 비밀번호 저장 위치 DB V2.8: `user_account.password_hash` → `local_credential`(행 없음 = 비밀번호 없는 계정, `'!no-password'` 삭제). 조회 LEFT JOIN, 가입 때 넣고 변경·재설정은 있는 행만 바꿈. 소셜 전용 계정은 비밀번호 변경·재설정 없음(재설정 요청은 메일 없이 202, 남은 링크의 확인·완료 410). 탈퇴는 비밀번호 없이(BE-25). 시작 검사 V2.8(V2.7 DB면 시작 안 함), 처리 서비스 검사·시험 계정도 V2.8 | DB/BE | 구현됨 (PR #144, MySQL 통합 시험 2.7). 운영 DB 018·019와 같은 점검 시간에 배포 | `account/AccountRepository.java`, `system/SchemaVerifier.java`, [계획 0096](plans/active/0096-account-email-link-and-verification.md) BE 1단계, `MySqlIntegrationTest.passwordlessAccountNeverGainsAPasswordAndCredentialsGoWithTheAccount`, `PasswordResetServiceTest` |
-| 가입 이메일 인증(6자리 코드, 15분, 요청당 5회 확인, 같은 이메일 60초·출처별 15분 5회, 가입 성공 때 한 번 소비) | DB/BE | BE 구현됨·**기본 꺼짐** — 대기는 DB V2.8 `email_verification_token`(2026-11-23 서버 메모리에서 옮김, 019 코드 방식). 새 요청은 메일 발송 전에 저장(같은 이메일 DB 잠금 `GET_LOCK`, READ COMMITTED — 동시 요청은 429·교착 없음), 조건부 UPDATE로 시도·확인·소비, 가입 실패 때 소비 되돌림, 매일 04:45 정리(READ COMMITTED). 임시 MySQL 통합 확인, 실제 SMTP·운영 적용 전 | `account/EmailVerificationService.java`, `EmailVerificationRepository.java`, `EmailVerificationServiceTest`, `AccountMailIntegrationTest`, [계획 0096](plans/active/0096-account-email-link-and-verification.md) |
-| 비밀번호 재설정(일회용 메일 링크 30분, 해시만 저장, 완료 시 모든 로그인 철회. 비밀번호를 메일로 보내지 않음) | DB/BE | BE 구현됨·**기본 꺼짐** — DB V2.7의 `password_reset_token` 사용. 링크 확인·재사용 거절·로그인 철회를 임시 MySQL에서 검증. 운영 DB 적용·SMTP 설정과 실제 메일은 별도 확인 | `account/PasswordResetService.java`, `PasswordResetServiceTest`, [인계](design/social-login-password-reset-handoff.md) |
+| 비밀번호 저장 위치 DB V2.8: `user_account.password_hash` → `local_credential`(행 없음 = 비밀번호 없는 계정, `'!no-password'` 삭제). 조회 LEFT JOIN, 가입 때 넣고 변경·재설정은 있는 행만 바꿈. 소셜 전용 계정은 비밀번호 변경·재설정 없음(재설정 요청은 메일 없이 202, 코드 확인·완료 410). 탈퇴는 비밀번호 없이(BE-25). 시작 검사 V2.8(V2.7 DB면 시작 안 함), 처리 서비스 검사·시험 계정도 V2.8 | DB/BE | 구현됨 (PR #144, MySQL 통합 시험 2.7). 운영 DB 018·019와 같은 점검 시간에 배포 | `account/AccountRepository.java`, `system/SchemaVerifier.java`, [계획 0096](plans/active/0096-account-email-link-and-verification.md) BE 1단계, `MySqlIntegrationTest.passwordlessAccountNeverGainsAPasswordAndCredentialsGoWithTheAccount`, `PasswordResetServiceTest` |
+| 가입 이메일 인증(6자리 코드 — 2026-11-30부터 재설정과 같은 대문자+숫자, 5분(2026-12-01 15분에서, 설정값), 틀린 코드만 요청당 5번(5번째에 그 요청 끝냄, 2026-12-01), 같은 이메일 60초·출처별 15분 5회, 가입 성공 때 한 번 소비) | DB/BE | BE 구현됨·**기본 꺼짐** — 대기는 DB V2.8 `email_verification_token`(2026-11-23 서버 메모리에서 옮김, 019 코드 방식). 새 요청은 메일 발송 전에 저장(같은 이메일 DB 잠금 `GET_LOCK`, READ COMMITTED — 동시 요청은 429·교착 없음), 조건부 UPDATE로 시도·확인·소비, 가입 실패 때 소비 되돌림, 매일 04:45 정리(READ COMMITTED). 임시 MySQL 통합 확인, 실제 SMTP·운영 적용 전 | `account/EmailVerificationService.java`, `EmailVerificationRepository.java`, `EmailVerificationServiceTest`, `AccountMailIntegrationTest`, [계획 0096](plans/active/0096-account-email-link-and-verification.md) |
+| 비밀번호 재설정(이메일 + 손으로 입력하는 대문자·숫자 6자리 코드, 5분, 메일에 링크 없음. 해시만 저장, 완료 시 모든 로그인 철회. 비밀번호를 메일로 보내지 않음) | DB/BE | BE 구현됨·**기본 꺼짐** — DB `password_reset_token`(V2.7, V2.9에서 `code_hash`·`attempt_count`) 사용. 코드 확인(`{email, code}`, 틀린 코드만 메일당 5번, 5번째 틀림에서 같은 문장으로 소비)·재사용 거절·로그인 철회·429 `Retry-After`를 임시 MySQL에서 검증(2026-11-30, 계획 0101). 링크는 11/30 삭제(`{token}` 400). 운영 020 적용·배포 전. SMTP 설정과 실제 메일은 별도 확인 | `account/PasswordResetService.java`, `PasswordResetServiceTest`, [인계](design/social-login-password-reset-handoff.md) |
+| 계정 메일 본문 | BE | 가입 인증과 비밀번호 재설정이 같은 코드 규칙(`MailCode`)으로 6자리 코드를 만들고 확인한다. 두 메일 모두 5분짜리 코드를 PoseGood HTML과 UTF-8 일반 텍스트로 함께 전송한다(`multipart/alternative`). | `account/PasswordResetMailer.java`, `mail/account-code.html`, `PasswordResetMailerTest` |
 | Discord 로그인·가입·계정 연결(OAuth 코드 + PKCE, 같은 이메일 자동 연결 안 함, 비밀번호 없는 계정) | DB/BE | BE 구현됨·**기본 꺼짐** — DB V2.7의 `social_identity` 사용. 충돌 시 비밀번호 확인·최종 연결 승인을 임시 MySQL에서 검증. 실제 Discord·운영 설정은 별도 확인. 데스크톱 앱은 후속 | `account/SocialLoginService.java`, `SocialController.java`, `SocialLoginServiceTest`, [인계](design/social-login-password-reset-handoff.md) |
 | 탈퇴 접수 (철회 없음, CLOSED 로그인은 `403 ACCOUNT_CLOSED`). 2026-11-17부터 비밀번호 확인 없음(BE-25, 옛 앱의 `{password}` 본문은 무시) | DB/BE | 구현됨(develop 통합 기준 포함). 서버·앱의 실제 배포 완료는 별도 확인 | `AuthController.java` `DELETE /auth/account`, [계획 0026](plans/active/0026-backend-v2-rebuild.md) 10/15 기록, `MySqlIntegrationTest.withdrawalNeedsNoPasswordAndIgnoresAnOldAppBody` |
 | 가입 동의 저장 (필수 5종 + 선택) | DB/BE | 구현됨 | `account/ConsentRepository.java`, [ADR 0021](decisions/0021-app-sends-information-server-judges.md) 3절(좌표 전송 동의 필수), [DB 안내](../database/README.md)(`user_consent`) |
@@ -68,12 +69,12 @@
 | 판정 엔진 (붕괴·회복·재알림) | DB/BE | 구현됨 (Kafka 전환 뒤 삭제 예정) | `engine/`, `SessionEngineTest.java`, ADR 0020 |
 | `/v1/realtime` WebSocket | DB/BE | 삭제함 (develop PR #65) — 코드·계약 `realtime-ws.v1`·예시·시험. nginx 경로·infra 안내도 2026-11-09 삭제(D-72, 3장) | `api-spec.md` 10장, `7034f0e` |
 | `/realtime` 서버 시각 전달: `ready.started_at`, `closed.ended_at`(끝나기 전에 닫히면 null) | DB/BE | local·Kafka 경로 구현됨. Kafka는 stored 확인 뒤 종료 전달 | [ADR 0028](decisions/0028-server-time-for-baseline-registration.md) 3번, `realtime/RealtimeHandler.java`, `RealtimeHandlerTest` |
-| `/realtime` WebSocket (좌표 → `FrameFeatures`) | DB/BE | 버전 없는 hello·평탄화 features와 구형 hello·items 입력 호환 구현. ack 미전송, unmeasurable은 내부 poor·특징 null로 정규화 | `realtime/RealtimeHandler.java`, `RealtimeHandlerTest.java`, [ADR 0024](decisions/0024-session-ends-on-lost-connection.md) |
+| `/realtime` WebSocket 입력 | DB/BE | 버전 없는 hello·평탄화 features와 구형 hello·items 입력 호환 구현. ack 미전송. 추론 입력은 unmeasurable·p: null, 판정에는 running·valid: false | `realtime/RealtimeHandler.java`, `RealtimeHandlerTest.java`, [ADR 0024](decisions/0024-session-ends-on-lost-connection.md) |
 | `/realtime` `observation` 3.0 → **4.0** (`sequence`·`valid`·`posture`·`collapse_probability`·`hold_ms`·`recovery_ms`·`invalid_reason`). `sequence`는 앱이 보낸 순번(자정 넘김 뒤에도), `posture`는 세션 `threshold`를 적용한 그 구간의 `good`·`bad`(이탈 후보와 같은 비교 `DecisionRules.candidate`), `hold_ms`는 확정 규칙이 세는 이탈 연속 시간(`Timeline.holdMs`, FE 요청), `recovery_ms`는 회복 규칙이 세는 열린 사건의 바른 연속 시간(`Timeline.recoveryMs`, 사건이 없으면 0, 11/03 FE 요청). 판정 불가면 `posture`·점수 null, `hold_ms`·`recovery_ms` 0. 보내는 시점·순서는 그대로(구간마다) | DB/BE | 구현됨 (develop PR #96, `recovery_ms`는 PR #98 `61365a4`, 2026-11-03, 단위 88개 통과 2.7) — 호환성 깨짐이지만 FE 대응도 develop에 들어감(PR #99): `validObservation`(`frontend/src/features/session/live/messages.ts` 135줄)이 판정 불가 점수 null·`recovery_ms`를 받고, 전환 기간용으로 3.0도 읽음 | `contract/Observation.java` `V4`, `engine/SessionEngine.live`, `SessionEngineTest`(`liveRecoveryIsTheGoodTimeTheOpenEpisodeCounts`), `RealtimeHandlerTest`, [계획 0084](plans/active/0084-server-3s-frame-batch-inference.md), `api-spec.md` 9장 |
 | 최대 측정 시간 없앰(기본 24시간 = 계약 상한), 재전송 기억 최근 120개 구간 | DB/BE | 구현됨 (develop PR #65) — 2026-10-26 결정. 측정이 길어도 세션 메모리가 늘지 않음 | `engine/SessionEngine.java` `RETRY_WINDOW`, `SessionEngineTest`, `api-spec.md` 11.3 |
 | 측정불가(판정 불가·자리 비움) 30분이면 그 지점에서 종료·저장, `closed(unmeasurable_timeout)` | DB/BE | 구현됨, **기본 켜짐 30분**(10/28, 5분에서 바꿈 — `POSEGOOD_UNMEASURABLE_TIMEOUT`, 0이면 끔). 앱은 10/27부터 이 사유를 처리 | `session/SessionService.java`, `SessionServiceTest`, `api-spec.md` 11.3 |
 | HTTP 특징 입력 S2 `POST /sessions/{id}/features`, 기록 저장 R2 `POST /records` | DB/BE | **삭제함** (develop PR #77, 2026-10-28) — 앱이 쓰지 않음. MySQL 통합 시험·`service_smoke.py`는 `/realtime`으로 옮김. compose·배포·부하·데이터 플랫폼 도구는 담당에게 알림(계획 0062). 판정 상태를 잃은 세션 행을 닫던 R2가 없어져 그 행은 열린 채 남음 | [계획 0062](plans/active/0062-remove-unused-apis.md), 2.6 BE-1 |
-| `/realtime` 단일 프레임 특징·구간 집계 | DB/BE | 특징 평균과 목업 품질·위치·고개 돌림 필터, local/Kafka 규칙 추론의 visibility 0.65 하한 제거. 구형 배열도 마지막 한 장만 사용하며 유효하면 구간 전체 길이를 반영. 유효 하위 구간 분할은 추가하지 않음 | `session/FrameFeatures.java`, `engine/Timeline.java`, [ADR 0053](decisions/0053-realtime-flat-input-and-server-filter-removal.md), 4장 |
+| `/realtime` 단일 프레임 특징·구간 집계 | DB/BE | 구형 배열도 마지막 한 장만 사용하며 유효하면 구간 전체 길이를 반영한다. Python에서 특징을 계산하며 RF 품질 검사는 계획 0103에서 별도로 협의한다 | `contract/InferenceRequest.java`, `engine/Timeline.java`, [ADR 0053](decisions/0053-realtime-flat-input-and-server-filter-removal.md), 4장 |
 | 시작 시 스키마 확인 (V2.6, 12테이블(`SPRING_SESSION` 2개는 확인 안 함), `refresh_token`·`baseline_posture.client_registration_uuid` 필수, V2.4에서 지운 `feature_archive.row_count`가 남으면 거부) | DB/BE | 구현됨 (MySQL 통합 시험 통과 2.7) | `system/SchemaVerifier.java`, `database/README.md` 11장 |
 
 ### 2.5 Kafka 전환 (계획 0031)
@@ -83,7 +84,9 @@
 | 1단계 `ws` Kafka 연결 (`posegood.realtime.pipeline`) | PM | 구현됨. local 기본값, kafka 선택 시 발행·결과 구독 사용. 운영 활성화는 별도 확인 | `RealtimePipelineConfiguration`, `KafkaPipeline`, `KafkaResults` |
 | 2단계 API 결과 쓰기 중단·REST 정리 | DB/BE | Kafka 경로는 처리 서비스가 저장하고 API는 stored 확인 후 종료 전달·S4 조회. local 저장 경로는 유지하며 전환 완료와 구분 | `KafkaResults`, `SessionService.get`, `ClosedSessions` |
 | 4단계 API 안 판정 삭제, ADR 0020 대체 | 전원 | 후속 — local 경로·엔진 유지 | 0031 4단계 |
-| 좌표 적재 | DB/BE·DevOps | posture.keypoints 단일 토픽의 평탄화 본문 → 기존 J1 → keypoints.jsonl. 형식별 분기·파일·체크포인트 추가 없음 | [ADR 0053](decisions/0053-realtime-flat-input-and-server-filter-removal.md), [Kafka 명세](design/kafka-spec.md) |
+| 좌표 적재 | DB/BE·DevOps | `posture.features` 원문 → J1 → `features.jsonl`. 추론에 사용한 현재 프레임과 기준 자세를 함께 보관 | [계획 0103](plans/active/0103-kafka-frame-rf-integration.md), [Kafka 명세](design/kafka-spec.md) |
+| 추론 DLQ | BE·DevOps | 실패 사유·원본 토픽·파티션·오프셋만 발행 | [Kafka 명세](design/kafka-spec.md#5-dlq-posturedlq) |
+| 기록 모델명 | BE | Kafka의 `POSEGOOD_KAFKA_RECORD_MODEL_VERSION`을 기록 조회에 사용. local은 HTTP 추론 설정을 참조 | [계획 0103](plans/active/0103-kafka-frame-rf-integration.md) |
 
 ### 2.6 FE 요청·배포 (V3 브랜치 기준)
 
@@ -110,6 +113,7 @@
 | 기본 전체 게이트 | Python 233 통과·Spark 15 건너뜀, FE Vitest 1,051·Node 8 통과, 타입·빌드 통과 | 2026-11-22 |
 | build -Pmysql-integration | API 167건(MySQL 전용 19건 포함)·processing 67건 전부 통과, 실패·건너뜀 0. Checkstyle·빌드 통과 | 2026-11-22 |
 | 별도 Kafka 추론·Spark 배치 | 17건·42건 통과, Spark 건너뜀 0 | 2026-11-22 |
+| RF 통합 합성 종단 간 | local·Kafka 각각 관측 167건, MySQL 종료 저장·재측정·R1 모델명, J1 원문 169줄·HDFS 파일 3개·archive 1행 확인 | 2026-11-30 |
 | 실제 local/Kafka × 신형/구형 WS | 74개 확인 항목·종료 후 동일 계정 재측정·DB 저장, 좌표 334건·DLQ 0 | 2026-11-22 |
 | Kafka → J1 → HDFS → MySQL archive | keypoints.jsonl 단일 파일·archive 2행·중복 제거·null/시각 생략·재실행 새 행 0 확인 | 2026-11-22 |
 | 예시 기본 위치·legacy 분리 및 디렉터리 개편 롤백 후 | Python 계약 26건·FE 프레임 8건 통과 | 2026-11-22 |
@@ -194,6 +198,12 @@
 | 2026-11-19 | 계획 0096 BE 1단계(비밀번호 DB V2.8 `local_credential`, 소셜 전용 계정 비밀번호 변경·재설정 없음)를 주소 버전 삭제 브랜치 기준으로 옮김. #127의 재설정 링크 확인(`/auth/password-reset/validate`)도 비밀번호 없는 계정이면 410, 재설정 재사용 거절·연결 해제 검사를 `account.hasPassword()`로, 연결 해제 오류 문구에서 재설정 메일 안내 삭제. BE-25 탈퇴 MySQL 시험을 V2.8로(2.1·2.7) | `feature/backend-local-credential-on-remove-paths` |
 | 2026-11-23 | 계획 0096 BE 2단계 시작: 가입 이메일 인증(6자리 코드) 대기를 서버 메모리에서 DB `email_verification_token`으로 옮김(`EmailVerificationRepository` 새로). 019를 운영 적용 전에 코드 방식으로 고침(`code_hash`·`attempt_count`·`verified_at`). 시도 세기·확인·가입 소비를 조건부 UPDATE로 해 서비스 전체 잠금(`synchronized`, 그 안에서 SMTP 발송)을 없앰. 가입 소비는 계정 생성과 한 트랜잭션(가입 실패 때 되돌림). 메모리 상한 503 `EMAIL_BUSY` 삭제. 매일 04:45 만료 하루 지난 행 삭제. `SchemaVerifier`가 이 표와 새 칼럼 3개를 확인(링크 방식 019 DB는 시작하지 않음). 단위 시험 12개(가짜 저장소), MySQL 통합 시험 1개 추가 | `feature/repo-email-verification-code-db` |
 | 2026-11-23 | PR #144 리뷰(HJisung) 반영: ① 같은 이메일 60초 재발송 제한이 동시 요청에 듣지 않던 문제 — 새 요청을 메일 발송 전에 저장(`EmailVerificationRepository.reserve`, 같은 이메일 `GET_LOCK`, 커밋 뒤 잠금 해제), 발송 실패는 그 요청을 무효로(`revoke`). ② REPEATABLE READ에서 빈 표의 동시 첫 요청이 교착(1213)하던 문제 — 저장·매일 정리를 READ COMMITTED로. 둘 다 로컬에서 먼저 재현(동시 2건 → 메일 2통, RR 빈 표 5/5 교착). ③ `ServiceSchemaVerifier`가 `code_hash` 없는 옛 링크 방식 019를 V2.8로 보지 않음. 문서의 옛 브랜치 표기 정리 | `feature/repo-email-verification-code-db` |
+| 2026-11-30 | 계획 0101 BE: 비밀번호 재설정 메일에 6자리 코드(31자 글자, `XXX-XXX`) 발급·해시 저장, 토큰을 잘라 붙이던 줄 삭제. `/auth/password-reset/validate`·`/confirm`이 `{token}` 또는 `{email, code}`를 받음(그 밖 400, 두 본문만 직접 읽어 빠진 칸 허용). 코드 확인: 정리 → 계정 → 최신 행 → 원자적 시도 세기(트랜잭션 밖) → 바이트 비교, 5번째 뒤 틀리면 행 소비. `SchemaVerifier`·`ServiceSchemaVerifier`·Compose·통합 시험·FE 동의 시험을 DB V2.9로(V2.8 DB에서 API 시작 안 함). 단위·MySQL 통합 시험 추가 | `feature/backend-password-reset-code` |
+| 2026-11-30 | 계획 0101 BE 후속(FE 요청): 재설정 메일에서 링크를 빼고 코드만(`PasswordResetMailer.sendReset(to, code, 분)`, `appUrl` 의존 삭제 — `posegood.auth.app-url`은 Discord가 계속 씀). 링크 확인·완료(`validate(String)`·`confirm(String, …)`)·`PasswordResetRepository.find`·`Stored` 삭제, 본문은 `{email, code}`만(`token`은 모르는 키 400). 시도 세기 `attempt`+`exhaust` → 틀린 코드만 세는 `miss`(한 문장, 5번째에 `consumed_at`), 유효 시간 30분 → 5분. 429에 `Retry-After`: `RequestLimiter.admit`(남은 시간), `ApiError.rateLimited`, `ErrorHandler` 헤더, 가입 인증 같은 주소 60초는 `EmailVerificationRepository.lastIssued`로 남은 초, CORS `Expose-Headers`. 검증: 기본 검사(시험 280·Checkstyle·빌드) 통과, MySQL 포함 전체 빌드 api 204·processing 76 통과(건너뜀 0) | `feature/backend-password-reset-code-only` |
+| 2026-11-30 | 계획 0101 가입 코드(FE 요청): 가입 이메일 인증 코드를 숫자 6자리에서 재설정과 같은 대문자+숫자 6자리(31자 글자)로. `EmailVerificationService`가 `PasswordResetService.newCode()`·`normalizeCode()`를 쓰고, 형식이 틀린 입력은 410이지만 시도로 세지 않음. 메일에 `K7M-4QX` 모양. DB 변경 없음. FE 코드 확인·입력칸도 같게. MySQL 통합 포함 통과 | `feature/repo-signup-code-alphanumeric` |
+| 2026-12-01 | 계획 0101 가입 인증을 찾기에 맞추기(FE 요청): 메일 코드 규칙(글자·길이·5번·만들기·입력 정리·메일 표시·해시)을 `MailCode`로 모음. `EmailVerificationService`가 `PasswordResetService`를 더는 빌려 쓰지 않음. 동작·해시 값 그대로. 시험: 코드 규칙 시험을 `MailCodeTest`로 옮기고 표시·해시 식 확인 추가 | `feature/repo-mail-code-rules` |
+| 2026-12-01 | 계획 0101 가입 인증 유효 시간 15분 → 5분(찾기와 같음, FE 요청 (가)): 상수 `LIFETIME`·`RESEND` → 설정 `posegood.auth.email-verification.lifetime=5m`·`resend-interval=60s`(생성자 `@Value`, 시험용 `Settings`). DB `expires_at`·메일 「N분」·요청 번호 쿠키가 같은 값 — 확인 증명도 코드와 같은 수명. 단위 시험(확인 증명이 코드와 함께 만료) 추가, MySQL 통합 시험에 수명 300초·쿠키 `Max-Age=300` 확인. 검증: 기본 검사 통과, MySQL 포함 api 208·processing 76 통과 | `feature/repo-mail-code-rules` |
+| 2026-12-01 | 계획 0101 가입 인증도 틀린 코드만 셈(FE 요청 3, 찾기와 같게): `EmailVerificationRepository.attempt`(비교 전에 맞든 틀리든 +1, 행은 그대로) → `miss`(비교 뒤 틀렸을 때만 한 문장으로 +1, 5번째에 `consumed_at` — 발송 실패 `revoke`와 같은 무효 표시. `verified_at IS NULL` 조건이라 인증을 마친 증명은 틀린 입력으로 사라지지 않음). `MAX_ATTEMPTS` 삭제, `MailCode.MAX_MISSES` 사용. 사용자 결과(5번 틀리면 끝, 4번 틀리고 맞히면 통과)는 같고 `attempt_count`가 찾기와 같은 「틀린 횟수」. 단위 시험 3개 추가(맞음 안 셈·4번 틀림 뒤 통과·인증 뒤 틀림은 증명 유지)·5번째 틀림 시험 보강, MySQL 통합 시험에 실제 SQL 5번째 틀림 추가·`attempt_count` 2 → 1. 검증: MySQL 포함 api 212·processing 76 통과 | `feature/repo-mail-code-rules` |
 
 ### 2026-11-22 최종 검토 승인과 목적별 커밋
 

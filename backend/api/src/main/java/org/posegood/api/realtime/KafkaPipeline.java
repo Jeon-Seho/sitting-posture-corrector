@@ -4,14 +4,11 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicLong;
 
 import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -19,12 +16,12 @@ import org.posegood.api.common.ApiError;
 import org.posegood.api.common.Json;
 import org.posegood.api.contract.FrameInterval;
 import org.posegood.api.contract.InferenceRequest;
-import org.posegood.api.contract.Observation;
 import org.posegood.api.contract.Policy;
-import org.posegood.api.session.FrameFeatures;
+import org.posegood.api.contract.SessionRequests;
 import org.posegood.api.session.SessionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 
 /**
@@ -39,9 +36,7 @@ import org.springframework.scheduling.annotation.Scheduled;
  * ADR 0024) 이 상태는 메모리에 둔다. 판정 결과(관측·사건·진행·알림)는 결과 토픽에서 따로 받는다.
  * 좌표·특징 값은 로그에 남기지 않는다.
  *
- * <p>(D-92) 적재 스위치를 켜면 마지막 관측으로 정규화한 좌표 구간을 {@code posture.keypoints}에도 보낸다(J1이 HDFS 세션 폴더에
- * {@code keypoints.jsonl}로 저장 — 학습용 좌표 보관). 판정 경로가 아니라서 브로커 확인을 기다리지 않고, 실패해도
- * 측정은 계속한다(그 구간 좌표만 빠짐, 실패 수를 센다). 계약: contracts/realtime/kafka-keypoints.schema.json.
+ * J1은 추론에 보낸 {@code posture.features} 원문을 HDFS에 적재한다.
  */
 final class KafkaPipeline implements MeasurementPipeline, AutoCloseable {
 	private static final Logger log = LoggerFactory.getLogger(KafkaPipeline.class);
@@ -51,9 +46,6 @@ final class KafkaPipeline implements MeasurementPipeline, AutoCloseable {
 	private final SessionService sessions;
 	private final Producer<String, String> producer;
 	private final String topic;
-	/** (D-92) 좌표 구간 적재 토픽. null이면 보내지 않는다(기본 꺼짐). */
-	private final String keypointsTopic;
-	private final AtomicLong keypointsFailed = new AtomicLong();
 	private final Json json;
 	private final Duration sendTimeout;
 	private final long maxSessionMs;
@@ -69,22 +61,9 @@ final class KafkaPipeline implements MeasurementPipeline, AutoCloseable {
 		Duration sendTimeout,
 		Duration maxSession,
 		Clock clock) {
-		this(sessions, producer, topic, null, json, sendTimeout, maxSession, clock);
-	}
-
-	KafkaPipeline(
-		SessionService sessions,
-		Producer<String, String> producer,
-		String topic,
-		String keypointsTopic,
-		Json json,
-		Duration sendTimeout,
-		Duration maxSession,
-		Clock clock) {
 		this.sessions = sessions;
 		this.producer = producer;
 		this.topic = topic;
-		this.keypointsTopic = keypointsTopic;
 		this.json = json;
 		this.sendTimeout = sendTimeout;
 		this.maxSessionMs = maxSession.toMillis();
@@ -115,10 +94,9 @@ final class KafkaPipeline implements MeasurementPipeline, AutoCloseable {
 			});
 	}
 
-	/** 구간 하나: 특징 변화량 계산 → {@code features} 발행 → 브로커 확인 뒤 반환. 순서·중복·시간 한도는 local과 같은 오류. */
+	/** 구간 하나: 좌표와 기준 자세를 묶어 {@code features} 발행 → 브로커 확인 뒤 반환. 순서·중복·시간 한도는 local과 같은 오류. */
 	@Override
-	public Accepted frames(long owner, UUID sessionId, FrameInterval interval, FrameFeatures.Features baseline) {
-		var computed = FrameFeatures.interval(interval, baseline);
+	public Accepted frames(long owner, UUID sessionId, FrameInterval interval, SessionRequests.Landmarks baseline) {
 		var session = sessions.require(owner, sessionId);
 		return session.locked(
 			() -> {
@@ -135,20 +113,8 @@ final class KafkaPipeline implements MeasurementPipeline, AutoCloseable {
 				if (interval.endMs() > maxSessionMs) {
 					throw ApiError.limit("session time limit reached");
 				}
-				var body = new InferenceRequest(
-					"2.0",
-					"shoulder-relative-deltas-v1",
-					state.baselineId,
-					interval.sequence(),
-					interval.startMs(),
-					interval.endMs(),
-					Observation.Phase.valueOf(interval.phase().name()),
-					computed == null
-						? InferenceRequest.MeasurementQuality.poor
-						: InferenceRequest.MeasurementQuality.good,
-					computed);
-				send(sessionId, owner, "features", body);
-				archive(sessionId, owner, interval);
+				var request = InferenceRequest.from(state.baselineId, interval, baseline);
+				send(sessionId, owner, "features", request.body());
 				state.lastSequence = interval.sequence();
 				state.lastEndMs = interval.endMs();
 				state.touched = clock.instant();
@@ -185,6 +151,37 @@ final class KafkaPipeline implements MeasurementPipeline, AutoCloseable {
 		return false;
 	}
 
+	/**
+	 * (D-104) kafka 자정 넘김: ① 이전 세션 {@code session_ended}(마지막 구간 끝 — 판정·저장은 처리 서비스) → ② 새 세션 행
+	 * (이전 세션의 사용자·기준 자세·정책·알림 복사, 자정 시작) → ③ 새 세션 {@code session_started}.
+	 * ①이 실패하면 아무것도 바뀌지 않은 채 503, ②③이 실패하면 {@link MeasurementPipeline.PreviousEnded}.
+	 */
+	@Override
+	public SessionService.Rollover rollover(long owner, UUID sessionId, Instant midnight, long limitMs) {
+		var state = live.get(sessionId);
+		if (state == null) {
+			throw ApiError.lost();
+		}
+		long end;
+		synchronized (state) {
+			if (state.ended) {
+				throw ApiError.ended();
+			}
+			end = state.lastEndMs;
+			send(sessionId, owner, "session_ended", new SessionEnded(end));
+			state.ended = true;
+			state.touched = clock.instant();
+		}
+		try {
+			var next = sessions.followFromKafka(owner, sessionId, midnight, limitMs, end);
+			open(owner, next.sessionId());
+			return next;
+		} catch (ApiError | DataAccessException failed) {
+			sessions.release(owner, sessionId); // 이전 세션은 넘겼으니 측정 중 표시를 내린다(D-98)
+			throw new MeasurementPipeline.PreviousEnded(end, failed);
+		}
+	}
+
 	/** 결과 구독({@link KafkaResults})을 이 파이프라인과 함께 닫는다. */
 	void attach(AutoCloseable subscription) {
 		this.results = subscription;
@@ -203,37 +200,6 @@ final class KafkaPipeline implements MeasurementPipeline, AutoCloseable {
 			results.close();
 		}
 		producer.close(Duration.ofSeconds(5));
-	}
-
-	/** (D-92) 적재 실패 수(시작한 뒤부터). 시험·점검용. */
-	long keypointsFailed() {
-		return keypointsFailed.get();
-	}
-
-	/**
-	 * (D-92) 좌표 구간을 적재 토픽으로 — 기다리지 않는다. 실패는 세고 원인 종류만 로그로(좌표 없음).
-	 */
-	private void archive(UUID sessionId, long owner, FrameInterval interval) {
-		if (keypointsTopic == null) {
-			return;
-		}
-		try {
-			var value = envelope(sessionId, owner, "keypoints", keypoints(interval));
-			producer.send(new ProducerRecord<>(keypointsTopic, sessionId.toString(), value), (metadata, failure) -> {
-				if (failure != null) {
-					keypointsLost(failure);
-				}
-			});
-		} catch (RuntimeException failure) {
-			keypointsLost(failure);
-		}
-	}
-
-	private void keypointsLost(Exception failure) {
-		long lost = keypointsFailed.incrementAndGet();
-		if (lost == 1 || lost % 100 == 0) {
-			log.warn("realtime keypoints archive failed: total={} cause={}", lost, failure.getClass().getSimpleName());
-		}
 	}
 
 	private String envelope(UUID sessionId, long owner, String kind, Object body) {
@@ -298,25 +264,5 @@ final class KafkaPipeline implements MeasurementPipeline, AutoCloseable {
 	}
 
 	record SessionEnded(long endMs) {
-	}
-
-	/** 새 적재 본문은 구형 WS에서도 마지막 관측 한 장으로 정규화한다. */
-	private static Map<String, Object> keypoints(FrameInterval interval) {
-		var body = new LinkedHashMap<String, Object>();
-		body.put("sequence", interval.sequence());
-		body.put("start_ms", interval.startMs());
-		body.put("end_ms", interval.endMs());
-		String phase = interval.phase().name();
-		if (interval.phase() == FrameInterval.Phase.running) {
-			var frame = interval.lastFrame();
-			boolean tracked = frame != null && frame.tracked();
-			phase = tracked ? "running" : "unmeasurable";
-			if (frame != null) {
-				body.put("t_ms", frame.tMs());
-			}
-			body.put("p", tracked ? frame.p() : null);
-		}
-		body.put("phase", phase);
-		return body;
 	}
 }

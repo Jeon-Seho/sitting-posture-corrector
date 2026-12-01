@@ -82,7 +82,7 @@
 | [A3](#api-a3) | POST | 로그인 | `/auth/login` | | 로그인 | 로그인 | 사용 |
 | [A4](#api-a4) | GET | 내 정보 조회 | `/auth/me` | | 로그인 유지 | 앱 시작(A8로 토큰을 받은 다음), `AUTH_CHANGED` 뒤. 서버 시각용으로도: 창·탭으로 돌아올 때, 기록·달력을 열 때(1분에 한 번까지, 로그인 상태는 바꾸지 않음, ADR 0029) | 사용 |
 | [A5](#api-a5) | POST | 로그아웃 | `/auth/logout` | | 로그아웃 | 계정 메뉴 「로그아웃」 | 사용 |
-| [A6](#api-a6) | PUT | 비밀번호 변경 | `/auth/password` | | 비밀번호 변경 | 프로필 › 비밀번호 변경(뒤에는 모든 로그인이 끊기므로 로그인 화면으로) | 사용 |
+| [A6](#api-a6) | PUT | 비밀번호 변경 | `/auth/password` | | 비밀번호 변경 | 기존 API. 프로필의 비밀번호 변경은 A9·A20·A10으로 연결 | 프론트 호출 종료 |
 | [A7](#api-a7) | DELETE | 탈퇴 접수 | `/auth/account` | | 회원탈퇴 | 프로필 › 탈퇴 | 사용 |
 | [A8](#api-a8) | POST | 로그인 유지 | `/auth/refresh` | | 로그인 유지 | 만료 1분 30초 전, 401 뒤 한 번, 앱 시작 때(1장 「로그인 유지」) | 사용 |
 
@@ -92,10 +92,10 @@ BE 명세에 번호가 없어 FE가 A9~A24를 붙였다. 요청과 응답은 [�
 
 | ID | 메서드 | API 이름 | URI | Query Params | 기능명 | 앱이 부르는 때 | 앱 사용 |
 |---|---|---|---|---|---|---|---|
-| A9 | POST | 재설정 메일 요청 | `/auth/password-reset/requests` | | 비밀번호 찾기 | 로그인 › 「비밀번호 찾기」에서 이메일을 넣고 「비밀번호 찾기 메일 받기」 | 사용(빌드 변수) |
-| A20 | POST | 재설정 링크 확인 | `/auth/password-reset/validate` | | 비밀번호 찾기 | 메일 링크(`#password-reset?token=`)로 들어왔을 때, 「링크·코드 확인」. 링크를 쓰지 않고 유효한지만 본다 | 사용(빌드 변수) |
-| A10 | POST | 비밀번호 재설정 | `/auth/password-reset/confirm` | | 비밀번호 찾기 | 새 비밀번호 두 번 입력 뒤 「새 비밀번호 저장」. 기존 비밀번호와 같으면 400 `PASSWORD_REUSED` | 사용(빌드 변수) |
-| A18 | POST | 가입 인증 코드 요청 | `/auth/email-verification/requests` | | 회원가입 | 가입 2단계에서 인증하지 않은 이메일로 「다음」, 또는 「이메일 인증하기」. 6자리 코드 메일(15분), 인증 쿠키 | 사용(빌드 변수, 기본 꺼짐) |
+| A9 | POST | 재설정 메일 요청 | `/auth/password-reset/requests` | | 비밀번호 찾기 | 로그인 › 「비밀번호 찾기」에서 이메일 칸 옆 「코드 받기」·「재전송」. 6자리 코드 메일(5분, 11/30 BE 변경 뒤), 429면 `Retry-After`만큼 막음 | 사용(빌드 변수) |
+| A20 | POST | 재설정 코드 확인 | `/auth/password-reset/validate` | | 비밀번호 찾기 | 「코드 확인」. 본문 `{email, code}`(메일 링크·`{token}`은 11/30부터 안 씀). 코드를 쓰지 않고 맞는지만 본다. 410은 이유 구분 없음, 틀린 횟수는 화면이 센다 | 사용(빌드 변수) |
+| A10 | POST | 비밀번호 재설정 | `/auth/password-reset/confirm` | | 비밀번호 찾기 | 새 비밀번호 두 번 입력 뒤 「새 비밀번호 저장」. 본문 `{email, code, new_password}`. 기존 비밀번호와 같으면 400 `PASSWORD_REUSED` | 사용(빌드 변수) |
+| A18 | POST | 가입 인증 코드 요청 | `/auth/email-verification/requests` | | 회원가입 | 가입 2단계에서 인증하지 않은 이메일로 「다음」, 또는 「이메일 인증하기」 뒤 이메일 칸 옆 「코드 받기」. 메일 코드(대문자+숫자 6자리, 비밀번호 찾기와 같은 모양, 5분), 인증 쿠키 | 사용(빌드 변수, 기본 꺼짐) |
 | A19 | POST | 가입 인증 코드 확인 | `/auth/email-verification/confirm` | | 회원가입 | 「인증 코드 확인」. 성공하면 가입 2단계로 돌아가 A2 | 사용(빌드 변수, 기본 꺼짐) |
 | A11 | POST | Discord 로그인 시작 | `/auth/social/{provider}/login` | | Discord 로그인 | 로그인 화면 Discord 버튼. 받은 `authorize_url`로 이동한다 | 사용(빌드 변수) |
 | A12 | POST | Discord 연결 시작 | `/auth/social/{provider}/link` | | Discord 연결·해제 | 프로필 설정 「Discord 연결」 | 사용(빌드 변수) |
@@ -541,6 +541,8 @@ refresh 쿠키가 실리도록 앱은 `credentials: 'include'`로 보낸다.
 <a id="api-a6"></a>
 
 ### A6 · /auth/password
+
+프로필 설정의 비밀번호 변경은 기존 비밀번호 찾기와 같은 메일 코드 API(A9·A20·A10)를 사용한다. 이 절은 서버의 기존 API를 기록한다.
 
 - **API 이름:** 비밀번호 변경
 - **기능명:** 비밀번호 변경

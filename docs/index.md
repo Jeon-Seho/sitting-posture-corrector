@@ -4,8 +4,11 @@
 
 ## 현재 상태와 작업
 
+- [계정 메일 디자인과 공용 이메일 인증](plans/completed/0105-account-mail-presentation.md): 가입과 비밀번호 재설정의 5분 인증 코드, HTML 메일, 비밀번호 표시, Windows 패키징.
+
 - [개발자 전용 자세 수집 메뉴·오류 테마 일치](plans/completed/0087-collection-sidebar-and-fallback-theme.md): 왼쪽 자세 수집 → 실제 /dev 진입, CSV 도구 명칭 구분, 앱 로컬 연결 실패 테마 복원 검증.
 
+- [개발자 도구를 설정식 목록으로 정리](plans/completed/0102-developer-tools-settings-list.md): 탭·2열 카드 대신 주제별 카드 7개·한 줄 도구 18개, 계정 메일 흐름은 「계정」으로, 「실제」 표시.
 - [개발자 도구 탭·수집 진입·앱 관측 화면 크기 보정](plans/completed/0086-developer-tool-tabs-and-desktop-observation.md): 오류 다섯 상황 재현, /dev 연결, 앱 기본·최소 창 검수와 재패키징 기록.
 
 [/dev 관측 내보내기](../contracts/observation-export.v1.md) · [선택형 스트레칭 사이클](decisions/0044-optional-stretch-cycles.md) · [기준·이탈 판정 먼저](decisions/0045-base-deviation-first.md) · [동작 뒤 기준 측정·랜덤 측정 시간](decisions/0046-base-hold-and-random-hold-length.md) · [ML 연구 계획](ml/rebuild-plan.md) · [jisung 연구 기록](ml/jisung/README.md)
@@ -14,7 +17,11 @@
 - [이메일 인증·비밀번호 찾기 쉽게 읽는 인수인계](design/email-account-handoff.md)(2026-11-16, [계획 0089](plans/completed/0089-email-recovery-social-link.md)): 가입 코드 인증·찾기/재설정·Discord 충돌 연결 승인 FE/BE 구현, 기본 꺼짐. SMTP·Discord 운영 설정과 실제 발송 검증은 후속이다.
 - [Discord 로그인·비밀번호 재설정 인계](design/social-login-password-reset-handoff.md)(2026-11-11, [계획 0088](plans/active/0088-discord-login-and-password-reset.md)): BE·FE 구현(기본 꺼짐), DB 표 제안 V2.7과 DevOps 환경변수. 쉬운 설명: [소셜 로그인 쉽게 이해하기](design/social-login-eli5.md).
 - [같은 이메일 계정 연결과 가입 이메일 인증](plans/active/0096-account-email-link-and-verification.md)(계획 0096, 11/17, DB 반영·운영 적용 전, BE 1단계(비밀번호를 `local_credential`로)·2단계(가입 인증 대기를 DB로, 6자리 코드 유지 — 019 고침)는 PR #144, FE는 바꿀 것 없음): 같은 이메일의 Discord·이메일 계정은 기존 계정 확인과 승인 뒤 연결하고(#127), 가입 이메일 인증(6자리 코드)의 대기를 DB 표로 옮긴다. 운영 V2.7에서 migration 018·019(V2.8)로 `password_hash`를 `local_credential`로 옮기고 `email_verification_token`을 더한다.
+- [비밀번호 찾기를 메일의 6자리 코드로만](plans/active/0101-password-reset-short-code.md)(계획 0101, 11/29 방향 확정, **11/30 링크 폐기**, DB #152·BE #154·#155 병합, FE `feature/fe-password-reset-code-only` PR): 메일에는 대문자+숫자 6자리(`0 O 1 I L` 제외)만, 링크 없음. 틀린 코드 5번(맞은 확인은 세지 않음), 5분, 재전송 60초, 429 `Retry-After`. 화면은 한 화면에서 이메일 → 코드 → 새 비밀번호로 열린다. 파트별 할 일은 계획의 「누가 무엇을」. FE는 BE 운영 배포 뒤 병합.
 - [Kafka·처리 서비스 이름에서 버전 빼기](plans/active/0097-kafka-processing-remove-versions.md)(계획 0097, 11/18, 코드·문서 끝, 서버 전환 전): 토픽 `posture.*.v1` → `posture.*`, 그룹 `judge-v1` → `judge` 등, 처리 서비스 `/api/realtime/features`·`/judge/*`, Kafka 계약 파일 이름. 운영 kafka 모드를 켜기 전에 서버를 함께 바꾼다([infra](../infra/README.md)).
+
+- [프레임 RF 서비스 추론](plans/active/0104-frame-rf-service-inference.md)(계획 0104): RF 브랜치의 추론 설계와 검증 기록.
+- [Kafka 실시간 측정에 프레임 RF 연결](plans/active/0103-kafka-frame-rf-integration.md)(계획 0103): 공유 단일 프레임 계약, `local` 유지와 추론 앱·이미지 통합.
 
 웹캠 단일 앱, MySQL 이메일·비밀번호 계정, DB V2.6 저장과 API 안의 판정 엔진([ADR 0020](decisions/0020-single-api-decision-engine.md)), Compose·배포 자동화 설정의 코드가 있다.
 앱은 관절 좌표를 보내고 판정은 서버가 한다(아키텍처 v5.2, [ADR 0021](decisions/0021-app-sends-information-server-judges.md)). 앱(FE V3, 10/21)은 `/realtime`으로 측정한다([연동 명세](design/fe/api-ws-spec.md), ADR 0021 4절). 서버의 `/v1/realtime`은 develop에 합쳐진 뒤 BE가 정리한다.
@@ -23,9 +30,11 @@
 실제 참여자에 대한 모델 정확도·연구 효과·운영 배포 완료는 이 상태 설명에 포함되지 않는다.
 
 - 팀 서비스 요구사항: 기능·역할·수용 기준·협의 항목은 저장소 밖 팀 구글 시트(디스코드 공유)에서 관리한다. [문서 이동 안내](removed-docs.md#3-feklaod-tech-이-pr-작성자가-만든-문서-9개)는 이동 기록이며 요구사항 원문은 아니다. 실제 시트 주소는 저장소에 미기재다.
+- [데스크톱 앱에서 재설정 링크 이어 받기](plans/completed/0100-desktop-app-mail-link.md)(0100, FE, 11/29, **11/30 하지 않음**): 메일 링크를 없애기로 해서(계획 0101) 앱으로 넘길 링크가 없다. `posegood://` 처리는 지웠다. 11/29 설치판 시험 기록만 남긴다.
 - [kafka 모드에서 끝낸 측정이 「측정 중」으로 남는 문제](plans/active/0098-kafka-measurement-release.md)(0098, BE, 11/19, D-98): 같은 계정의 새 측정이 409로 막히던 것을 고침. 단위 시험 완료, 서버 kafka 모드 통신 시험 전.
 - [실시간 판정 Kafka 전환](plans/active/0031-realtime-kafka-transition.md)(0031, 아키텍처 v5.2): API 안 판정을 Kafka 경로로 옮기는 단계·담당·차이 목록. 지운 계획 0022를 대신한다.
 - [Spark 배치 J2 → J3 → J1](plans/active/0085-spark-batch-jobs.md)(0085, DevOps/BE, 11/01): 일별 통계 `daily_stat`(J2, 매일 00:10)·탈퇴 최종 삭제(J3, 04:00)·HDFS 적재(J1, 매시간). 실행·cron은 [bigdata/README.md](../bigdata/README.md).
+- [데스크톱 앱 사용자 시나리오 확인표](design/fe/desktop-app-scenario-check.md)(FE, 11/29): 가입·로그인·측정·기록·탈퇴 등 10가지(A~J). 11/29 로컬 시험 결과를 가설로 두고 11/30 운영·설치판·실제 카메라로 확인.
 - [FE 예외 처리 모음](design/fe/fe-exception-log.md)(FE, 11/13): 오류·예외 때 띄우는 화면과 문구를 사용자 입장으로 나눔(A 사용자가 해결, B 기다리거나 다시, C 알 수도 고칠 수도 없음, D 규칙 안내), 그 안을 그림 있는 오류 화면과 그림 없는 안내로.
 - [FE 예외 처리 방안](design/fe/fe-exception-handling-plan.md)(FE, 11/11~): 서버가 늦거나 결과를 잃었을 때의 앱 동작. 해결할 문제: 끝내 저장되지 않는 기록(S4 404는 오류 화면, 이 기기에는 남기지 않음). 지금 동작(종료 뒤 5초·`stalled`·저장 중 표시·늦은 결과 안내·강제 종료), D-57 회의에 낸 BE 요청·시험 항목.
 - [백엔드 재작성](plans/active/0026-backend-v2-rebuild.md): DB V2.2·프론트 계약 기준 단일 API. [서비스 DB 전환(V1.1)](removed-docs.md)은 이 계획으로 대체됐다.
@@ -43,7 +52,7 @@
   - FE: [ADR 0005 점수 방향과 화면 표시](decisions/0005-score-visuals.md), [ADR 0008 단일 앱](decisions/0008-single-app-entry.md), [ADR 0017 데스크톱 앱과 작은 카메라 창](decisions/0017-desktop-app-shell-and-redesign.md), [ADR 0027 오늘 기록](decisions/0027-today-records-from-collected-server-results.md)
   - 계약: [ADR 0049 주소·메시지·계약 파일 이름에 버전 번호를 붙이지 않는다](decisions/0049-no-version-in-names.md)(예외: 동의 문서·DB 스키마·모델·특징 버전, 저장된 파일 형식)
   - BE: [ADR 0020 판정은 API 하나 안에서(구조·시간 정책·특징·계정)](decisions/0020-single-api-decision-engine.md) / 서버 운영: [ADR 0015 Compose·배포](decisions/0015-compose-and-deployment.md)
-  - ML: [ADR 0007 추적 모델과 수집](decisions/0007-lite-pose-tracker.md), [ADR 0047 이탈 확률을 서버가 좋음/나쁨으로](decisions/0047-posture-from-deviation-probability.md)(채택 10/30 BE, 10/31 ADR 0045 2클래스에 맞춤) / 공통: [ADR 0001 하네스](decisions/0001-repository-harness.md), [ADR 0009 검증 진입점](decisions/0009-cross-platform-dev-entry.md)
+  - ML: [ADR 0007 추적 모델과 수집](decisions/0007-lite-pose-tracker.md), [ADR 0047 이탈 확률을 서버가 좋음/나쁨으로](decisions/0047-posture-from-deviation-probability.md)(채택 10/30 BE, 10/31 ADR 0045 2클래스에 맞춤), [ADR 0054 프레임 RF 서비스 추론](decisions/0054-frame-rf-service-inference.md) / 공통: [ADR 0001 하네스](decisions/0001-repository-harness.md), [ADR 0009 검증 진입점](decisions/0009-cross-platform-dev-entry.md)
 - **기능 명세:** [FE 기능 명세](design/fe/fe-feature-spec.md) — 앱 기능, 시작·종료 상태, 구현 상태.
 - **연동 명세:** [앱 ↔ 입출구 서버 연동 명세](design/fe/api-ws-spec.md) — 필드·본문은 [BE API 명세](design/api-spec.md), 이 문서는 앱이 언제 부르고 어떻게 움직이는지(10/22 정리). 로그인·설정·기록·자세 등록(B1)은 REST, 실시간 판정은 WebSocket `/realtime`.
 - **계약:** [WebSocket](../contracts/realtime/realtime-ws.schema.json)·[합성 예시](../contracts/realtime/examples-ws/), [좌표 구간](../contracts/realtime/frames/posture-frames.schema.json).

@@ -1,5 +1,7 @@
 package org.posegood.api.contract;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
@@ -13,6 +15,7 @@ import jakarta.validation.constraints.PositiveOrZero;
  *
  * 구간은 [startMs, endMs)이다(끝은 포함하지 않음).
  */
+@JsonIgnoreProperties("invalid_reason")
 public record Observation(
 	@NotNull @Pattern(regexp = "2\\.0") String schemaVersion,
 	@PositiveOrZero long sequence,

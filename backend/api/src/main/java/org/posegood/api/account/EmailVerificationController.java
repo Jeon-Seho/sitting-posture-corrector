@@ -34,7 +34,7 @@ public class EmailVerificationController {
 		@Valid @RequestBody AccountContracts.PasswordResetRequest body,
 		HttpServletRequest request, HttpServletResponse response) {
 		String id = verification.request(body.email(), client(request));
-		cookies.add(response, COOKIE, id, EmailVerificationService.LIFETIME);
+		cookies.add(response, COOKIE, id, verification.lifetime());
 		return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).build();
 	}
 

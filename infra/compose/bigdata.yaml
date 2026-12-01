@@ -16,7 +16,7 @@
 #   - HDFS: bde2020/hadoop-namenode, hadoop-datanode (커뮤니티 유지보수)
 #   - Redis: redis (Docker 공식 이미지)
 #   - api-server: infra/docker/java.Dockerfile target processing 로 로컬 빌드 (Spring Boot, Gradle — D-52)
-#   - inference-service: backend/inference/Dockerfile 로 로컬 빌드 (Python)
+#   - inference-service: infra/docker/inference.Dockerfile 로 로컬 빌드 (Python, 저장소 루트 context — 계획 0104)
 #   ※ 원래 Kafka·Spark는 bitnami/* 이미지를 썼으나, Bitnami가 2025년
 #     8월부터 무료 카탈로그 정책을 바꿔 버전 태그(예: bitnami/kafka:3.7)를
 #     전부 없애고 "latest"만 남겼다(구버전은 docker.io/bitnamilegacy로
@@ -65,7 +65,7 @@
 #   - name: platform 으로 프로젝트 이름을 옛 위치(platform/)와 같게 고정한다.
 #     폴더 이름(compose)으로 바뀌면 볼륨이 compose_* 로 새로 생겨 Kafka 토픽·HDFS 데이터가
 #     비어 보이므로, 기존 platform_* 볼륨과 컨테이너를 그대로 이어 쓰기 위한 것이다.
-#   - 빌드 위치: api-server → backend/processing, inference-service → backend/inference
+#   - 빌드 위치: api-server → backend/processing, inference-service → model/inference
 # ============================================================
 
 name: platform
@@ -339,33 +339,27 @@ services:
       retries: 10
       start_period: 40s
 
-  # ---------------- inference-service (Python / LSTM) ----------------
-  # v4 아키텍처 목표는 이 서비스를 외부 GPU PC로 옮기는 것이다(모델
-  # 담당자가 GPU PC에 같은 이미지를 빌드해 KAFKA_BOOTSTRAP_SERVERS를
-  # <SERVER_LAN_IP>:<KAFKA_EXTERNAL_PORT>로 맞추면 된다 — Dockerfile/requirements.txt는
-  # 이미 그대로 재사용 가능). 서버 PC의 이 사본은 제거하지 않고
-  # 남겨둔다 — v4 10장이 정의한 장애 대응("GPU PC 중단 시 서버 PC에서
-  # CPU 모드로 즉시 대체 실행")을 위한 폴백이다.
+  # Kafka 추론. 별도 추론 PC에서도 같은 이미지를 실행하고 외부 리스너로 Kafka에 접속한다.
   inference-service:
+    # (계획 0104) 저장소 루트에서 빌드 — model/inference 코드와 프레임 RF 가중치를 함께 넣는다
     build:
-      context: ../../backend/inference
+      context: ../..
+      dockerfile: infra/docker/inference.Dockerfile
+    image: ${POSEGOOD_INFERENCE_IMAGE:-posegood-inference:local}
     container_name: inference-service
     restart: unless-stopped
     logging: *default-logging
     mem_limit: 1g
     environment:
-      TZ: "Asia/Seoul"   # (D-20) 컨테이너 시각을 한국 시각으로
-      REDIS_HOST: ${REDIS_HOST:-redis}
-      REDIS_PORT: ${REDIS_PORT:-6379}
+      TZ: "Asia/Seoul"
+      REALTIME_ENABLED: "true"
+      POSEGOOD_INFERENCE_MODEL: frame-rf-100x
       KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:19092}
-      # (D-38·D-63) 실시간 컨슈머 하나 — posture.features → 규칙 점수 → posture.inference(토픽 이름은 기본값)
     ports:
       # (D-43) 서버 PC 안에서만. GPU PC는 Kafka 9094로 붙는다(이 포트를 쓰지 않음)
-      - "${INFERENCE_BIND:-127.0.0.1}:${INFERENCE_HOST_PORT:-8000}:8000"
+      - "${INFERENCE_BIND:-127.0.0.1}:${INFERENCE_HOST_PORT:-8000}:8092"
     depends_on:
       kafka:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     volumes:
       - /etc/localtime:/etc/localtime:ro            # (D-20) 호스트(서버 PC, KST) 시간대
@@ -373,7 +367,7 @@ services:
     networks:
       - app-network
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status==200 else 1)\" || exit 1"]
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8092/health').status==200 else 1)\" || exit 1"]
       interval: 15s
       timeout: 10s
       retries: 10
@@ -423,8 +417,7 @@ services:
       POSEGOOD_CORS_ALLOWED_ORIGINS: ${POSEGOOD_CORS_ALLOWED_ORIGINS:-}
       POSEGOOD_REALTIME_ALLOWED_ORIGINS: ${POSEGOOD_REALTIME_ALLOWED_ORIGINS:-}
       POSEGOOD_REALTIME_PIPELINE: ${POSEGOOD_REALTIME_PIPELINE:-local}
-      # (D-92) kafka 경로에서 좌표 구간을 posture.keypoints로도(J1 → HDFS keypoints.jsonl). 동의 범위 확인 전 기본 꺼짐
-      POSEGOOD_ARCHIVE_KEYPOINTS: ${POSEGOOD_ARCHIVE_KEYPOINTS:-false}
+      POSEGOOD_KAFKA_RECORD_MODEL_VERSION: ${POSEGOOD_KAFKA_RECORD_MODEL_VERSION:-frame-rf-100x-v1}
       KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:19092}
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
@@ -460,19 +453,22 @@ services:
 
   # io-api가 부르는 점수 계산(팀 model/inference, POST /infer). 포트를 열지 않는다(app-network 안에서만).
   # io-api는 이름이 "inference"인 내부 주소만 허용하므로 서비스 이름을 바꾸지 않는다.
-  # Kafka 추론(inference-service, backend/inference)과는 다른 것 — ws → Kafka 전환이 끝나면 뺀다.
+  # Kafka 추론과 같은 이미지에서 HTTP 모드로 기동한다.
   inference:
     profiles: ["io"]
     build:
       context: ../..
       dockerfile: infra/docker/inference.Dockerfile
-    image: posegood-inference:local
+    image: ${POSEGOOD_INFERENCE_IMAGE:-posegood-inference:local}
     container_name: io-inference
     restart: unless-stopped
     logging: *default-logging
     mem_limit: 256m
     environment:
       TZ: "Asia/Seoul"
+      REALTIME_ENABLED: "false"
+      POSEGOOD_INFERENCE_MODEL: rule
+      WEB_CONCURRENCY: ${POSEGOOD_INFERENCE_WORKERS:-2}
       POSEGOOD_REQUIRE_INTERNAL_TOKEN: "true"
       POSEGOOD_INTERNAL_TOKEN_FILE: /run/secrets/posegood.internal-token
     volumes:
@@ -497,6 +493,11 @@ services:
     build:
       context: ../..
       dockerfile: infra/docker/frontend.Dockerfile
+      # (D-107) 화면의 메일 기능 스위치를 서버 io-api 설정과 같게 — 서버가 끈 기능을 화면이 부르거나 그 반대가 없게.
+      # 빌드할 때 굳으므로 .env를 바꾸면 web도 다시 빌드한다. Discord는 콜백이 운영 앱으로 돌아가 이 화면에서는 끈다(기본값)
+      args:
+        VITE_PASSWORD_RESET_ENABLED: ${POSEGOOD_PASSWORD_RESET_ENABLED:-false}
+        VITE_EMAIL_VERIFICATION_ENABLED: ${POSEGOOD_EMAIL_VERIFICATION_ENABLED:-false}
     image: posegood-frontend:local
     container_name: web
     restart: unless-stopped

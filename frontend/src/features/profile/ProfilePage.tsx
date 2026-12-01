@@ -9,7 +9,6 @@ type Props = {
   profileFields: ReactNode
   canWrite: boolean
   measuring: boolean
-  onSettings: () => void
 }
 
 export function ProfilePage({
@@ -17,7 +16,6 @@ export function ProfilePage({
   profileFields,
   canWrite,
   measuring,
-  onSettings,
 }: Props) {
   const {
     saveProfile,
@@ -32,15 +30,7 @@ export function ProfilePage({
   } = form
   return (
     <div className="profile-page">
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">프로필 설정</h1>
-          <p className="page-desc">이름·나이·직업은 이 브라우저에만 저장됩니다.</p>
-        </div>
-        <button className="btn" onClick={onSettings}>
-          설정으로
-        </button>
-      </div>
+      <p className="profile-text">이름·나이·직업은 이 브라우저에만 저장됩니다.</p>
       <div className="grid g2">
         <Card title="기본 정보">
           <InlineForm

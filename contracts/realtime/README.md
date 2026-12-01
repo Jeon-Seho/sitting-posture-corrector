@@ -17,17 +17,15 @@
 
 | 토픽 | 생산 → 소비 | `kind` | 본문 | 스키마 |
 | --- | --- | --- | --- | --- |
-| `posture.features` | 입구 → 추론 | `session_started` / `features` / `session_ended` | 정책·기준 ID·화면 크기 / 특징 입력 / `end_ms` | [kafka-features](kafka-features.schema.json) |
+| `posture.features` | 입구 → 추론·Spark J1 | `session_started` / `features` / `session_ended` | 정책·기준 ID·화면 크기 / 프레임 좌표 9점과 기준 자세 9점 / `end_ms` | [kafka-features](kafka-features.schema.json) |
 | `posture.inference` | 추론 → 판정 | `session_started` / `observation` / `session_ended` | 시작·종료는 그대로 전달 / 관측 v2 | [kafka-inference](kafka-inference.schema.json) |
 | `posture.episodes` | 판정 → 게이트웨이 | `observation` / `decision` / `progress` | 구간마다 앱 관측 4.0 재료(good·bad·점수·`hold_ms`·`recovery_ms`, D-57) / 사건 + 그 시점 요약 + `last_sequence` / 약 1초마다 `last_sequence`와 요약 | [kafka-episodes](kafka-episodes.schema.json) |
 | `posture.alerts` | 판정 결과 저장 → 게이트웨이(`ws`) | `alert` | 표시할 알림만(세션 알림 켜짐·10초 안의 사건·재전송 제외, D-54) — `event_id`·`kind`·`deviation_type`·`timestamp_ms`·`onset_ms` | [kafka-alerts](kafka-alerts.schema.json) |
-| `posture.keypoints` | 게이트웨이(`ws`) → Spark J1(HDFS) | `keypoints` | 마지막 관측 한 장의 평탄화 본문. 단일 `keypoints.jsonl`에 원문 적재, 처리 서비스는 읽지 않음 | [kafka-keypoints](kafka-keypoints.schema.json) |
 | `posture.stored` | 판정 결과 저장 → 게이트웨이(`ws`) | `session_stored` | (D-67) `session_ended`의 종료 값을 DB에 쓴 뒤 — `end_ms`·`good_ms`. `ws`는 종료 사건을 이것이 올 때까지 쥐고 있다가 앱에 보낸다(재전송이면 다시 냄) | [kafka-stored](kafka-stored.schema.json) |
 
-좌표 생산자는 [posture.keypoints](kafka-keypoints.schema.json)에 평탄화 본문을 발행한다.
-J1은 기존 구독·체크포인트와 keypoints.jsonl을 그대로 사용한다. 별도 메시지 구분이나 파일 분리는 없다.
-내부 features/inference/episodes/stored 토픽 구조는 기존 규격이다. 세부 결정은
-[ADR 0053](../../docs/decisions/0053-realtime-flat-input-and-server-filter-removal.md)을 따른다.
+features 본문은 [HTTP와 공통인 평탄화 추론 요청](../inference-request.schema.json)이다.
+J1은 추론에 쓰인 `posture.features` 원문을 `features.jsonl`에 보관한다. 여기에 현재 프레임과 기준 자세 좌표가 함께 들어 있다.
+별도 좌표 발행·적재 경로의 전환 범위는 [계획 0103](../../docs/plans/active/0103-kafka-frame-rf-integration.md)을 따른다.
 
 공통 봉투: `schema_version`, `message_id`(UUID), `session_id`(UUID), `user_id`, `produced_at`(UTC), `kind`, `body`.
 

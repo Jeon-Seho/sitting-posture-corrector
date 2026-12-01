@@ -76,19 +76,6 @@ public class RealtimeTopicsConfig {
 		return realtime(name, partitions);
 	}
 
-	/**
-	 * (D-92) 좌표 구간 적재 — 입출구 서버 {@code ws} → Spark J1(HDFS 세션 폴더 {@code keypoints.jsonl}).
-	 * 처리 서비스는 읽지 않는다. 키 session_id. 사용자 폴더는 J3가 지운다.
-	 */
-	@Bean
-	public NewTopic postureKeypointsTopic(
-		@Value("${app.kafka.topic.posture-keypoints:posture.keypoints}")
-		String name,
-		@Value("${app.kafka.realtime-partitions:3}")
-		int partitions) {
-		return realtime(name, partitions);
-	}
-
 	/** (D-36) 처리 못 한 메시지 보관. 순서가 중요하지 않아 파티션 1개. 보존 7일. */
 	@Bean
 	public NewTopic postureDlqTopic(

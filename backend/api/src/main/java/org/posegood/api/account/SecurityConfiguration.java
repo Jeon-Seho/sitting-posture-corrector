@@ -6,6 +6,7 @@ import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -112,6 +113,8 @@ public class SecurityConfiguration {
 		config.setAllowCredentials(true);
 		config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE"));
 		config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-PoseGood-User-Id"));
+		// 429의 남은 초. 브라우저가 기본으로 보여 주지 않는 헤더라 다른 출처 화면(Vercel)이 읽으려면 열어야 한다(계획 0101).
+		config.setExposedHeaders(List.of(HttpHeaders.RETRY_AFTER));
 		config.setMaxAge(3600L);
 		source.registerCorsConfiguration("/**", config);
 		return source;

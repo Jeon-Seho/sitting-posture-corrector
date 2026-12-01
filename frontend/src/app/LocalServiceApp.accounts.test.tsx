@@ -11,6 +11,7 @@ import { setServerAuth } from '../features/platform/serverAuth'
 import { SettingsPage } from '../pages/SettingsPage'
 import { DEFAULT_RULES } from '../data/posture'
 import { accountMailApi } from '../features/auth/mailApi'
+import { forgetSentMail } from '../features/auth/MailAccessPage'
 import { AppErrorBoundary } from '../pages/ErrorPage'
 
 vi.mock('../hooks/useWriterLock', () => ({ useWriterLock: () => ({ state: 'ready', retry: vi.fn() }) }))
@@ -63,7 +64,8 @@ describe('sign-in with the account server (D-66, /auth)', () => {
   const submit = () => act(async () => renderer!.root.findByType(LoginPage).props.onSubmit())
   const click = (label: string) =>
     act(() => renderer!.root.findAllByType('button').find((b) => text(b) === label)!.props.onClick())
-  const selectWebError = (kind: string) => act(() => renderer!.root.findByProps({ 'data-error-kind': kind }).props.onClick())
+  const selectWebError = (kind: string) => act(() => renderer!.root.findByProps({ 'aria-label': '웹 오류 종류' }).props.onChange({ target: { value: kind } }))
+  const press = (label: string) => act(() => renderer!.root.findByProps({ 'aria-label': label }).props.onClick())
   const mount = () =>
     act(async () => {
       renderer = create(<LocalServiceApp camera={camera()} accounts={accounts as unknown as AccountClient} />)
@@ -93,14 +95,41 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('keeps a reset link open even when an earlier login cookie could restore an account', async () => {
-    vi.stubGlobal('window', { location: { hash: '#password-reset?token=synthetic-link', pathname: '/', search: '' }, history: { replaceState: vi.fn() }, addEventListener: vi.fn(), removeEventListener: vi.fn() })
+  it('opens nothing for an old reset link: the token leaves the address and the login cookie still signs in', async () => {
+    const replaceState = vi.fn()
+    vi.stubGlobal('window', { location: { hash: '#password-reset?token=synthetic-link', pathname: '/', search: '' }, history: { replaceState }, addEventListener: vi.fn(), removeEventListener: vi.fn() })
     accounts.me.mockResolvedValue(VIEW)
-    vi.spyOn(accountMailApi, 'validate').mockResolvedValue(undefined)
+    const validate = vi.spyOn(accountMailApi, 'confirmCode')
     await mount()
-    expect(accounts.me).not.toHaveBeenCalled()
-    expect(renderer!.root.findByType(LoginPage).props.title).toBe('비밀번호 재설정')
-    expect(input('new-password')).toBeTruthy()
+    // Mail links are gone (plan 0101, 11/30): no reset screen, no server check of the old token.
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/')
+    expect(validate).not.toHaveBeenCalled()
+    expect(accounts.me).toHaveBeenCalled()
+    expect(renderer!.root.findAll(node => node.type === 'input' && node.props.name === 'new-password')).toHaveLength(0)
+  })
+
+  it('wipes an old link that arrives while signed in without opening a reset screen', async () => {
+    const listeners: Array<() => void> = []
+    const location = { hash: '', pathname: '/', search: '' }
+    const replaceState = vi.fn()
+    vi.stubGlobal('window', {
+      location, history: { replaceState },
+      addEventListener: vi.fn((name: string, listener: () => void) => { if (name === 'hashchange') listeners.push(listener) }),
+      removeEventListener: vi.fn((name: string, listener: () => void) => {
+        const index = listeners.indexOf(listener)
+        if (name === 'hashchange' && index >= 0) listeners.splice(index, 1)
+      }),
+    })
+    await mount()
+    type('email', VIEW.email)
+    type('password', 'synthetic-password-12')
+    await submit()
+    expect(renderer!.root.findAllByType(LoginPage)).toHaveLength(0)
+    location.hash = '#password-reset?token=synthetic-link-token-0123456789'
+    act(() => [...listeners].forEach(listener => listener()))
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/')
+    expect(renderer!.root.findAllByType(LoginPage)).toHaveLength(0)
+    expect(text(renderer!.root)).not.toContain('재설정 링크')
   })
 
   it('checks the typed credentials on the server and keeps a profile copy on this device', async () => {
@@ -139,10 +168,8 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     const tabs = renderer!.root.findAllByProps({ className: 'nav-item' }).map(text)
     expect(tabs.slice(-3)).toEqual(['설정', '개발자 도구', '자세 수집'])
     click('개발자 도구')
-    click('카메라·인식')
-    expect(text(renderer!.root)).toContain('성능 안내 팝업')
-    expect(text(renderer!.root)).toContain('카메라 오류 화면')
-    click('기록·수집')
+    expect(text(renderer!.root)).toContain('그래픽 가속 안내')
+    expect(text(renderer!.root)).toContain('카메라 오류 안내')
     expect(renderer!.root.findAllByType('button').find(n => n.props['aria-label'] === '발표용 예시 기록 표시')?.props['aria-pressed']).toBe(false)
   })
   it('rejects a wrong developer password without sending it to the server', async () => {
@@ -170,7 +197,7 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     type('email', 'admin'); type('password', '1234'); await submit()
     click('개발자 도구')
     selectWebError('offline')
-    click('실제 오류 페이지 열기')
+    press('실제 오류 페이지로 이동')
     expect(assign).toHaveBeenCalledWith('/error/offline')
     expect(accounts.login).not.toHaveBeenCalled()
   })
@@ -180,7 +207,7 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     type('email', 'admin'); type('password', '1234'); await submit()
     click('개발자 도구')
     selectWebError('app')
-    click('앱 오류 재현')
+    press('앱 오류 실제 재현')
     expect(text(renderer!.root)).toContain('화면을 불러오지 못했어요')
     expect(text(renderer!.root)).toContain('새로 고침')
   })
@@ -197,10 +224,8 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     const tabs = renderer!.root.findAllByProps({ className: 'nav-item' }).map(text)
     expect(tabs.slice(-3)).toEqual(['설정', '개발자 도구', '자세 수집'])
     click('개발자 도구')
-    click('카메라·인식')
-    expect(text(renderer!.root)).toContain('성능 안내 팝업')
-    expect(text(renderer!.root)).toContain('카메라 오류 화면')
-    click('기록·수집')
+    expect(text(renderer!.root)).toContain('그래픽 가속 안내')
+    expect(text(renderer!.root)).toContain('카메라 오류 안내')
     expect(renderer!.root.findAllByType('button').find(n => n.props['aria-label'] === '발표용 예시 기록 표시')?.props['aria-pressed']).toBe(false)
   })
 
@@ -225,6 +250,7 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     click('회원가입')
     click('전체 동의')
     await submit()
+    expect(input('age').props.value).toBe('')
     type('email', VIEW.email)
     type('password', 'short-pw')
     type('name', '합성 서버')
@@ -240,6 +266,34 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     expect(body.profile).toEqual({ name: '합성 서버', age: 31, occupation: '합성 직업' })
     expect(body.consents.map((c: { type: string }) => c.type)).toContain('OPTIONAL_PROFILE')
     expect(renderer!.root.findByType(SetupPage).props.registerAgain).toBe(true)
+    expect(text(renderer!.root)).toContain('3/3 자세 등록')
+  })
+
+  it('submits the completed signup as soon as the email code is confirmed', async () => {
+    forgetSentMail()
+    vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn(), setInterval: vi.fn(), clearInterval: vi.fn() })
+    vi.spyOn(accountMailApi, 'enabledFor').mockReturnValue(true)
+    vi.spyOn(accountMailApi, 'request').mockResolvedValue(undefined)
+    const confirmation = vi.spyOn(accountMailApi, 'confirmCode').mockResolvedValue(undefined)
+    data.set(KEYS.profile, JSON.stringify({ name: '기존 프로필', age: 31 }))
+    await mount()
+    click('회원가입')
+    click('전체 동의')
+    await submit()
+    expect(input('age').props.value).toBe('')
+    type('email', VIEW.email)
+    type('password', 'synthetic-password-12')
+    type('name', '합성 서버')
+    type('age', 24)
+    type('occupation', '합성 직업')
+    await submit()
+    expect(accounts.register).not.toHaveBeenCalled()
+    await click('코드 받기')
+    type('mail-code', 'n6p-8ay')
+    await submit()
+    expect(confirmation).toHaveBeenCalledWith('verify', { email: VIEW.email, code: 'N6P8AY' }, expect.any(AbortSignal))
+    expect(accounts.register).toHaveBeenCalledOnce()
+    expect(accounts.register.mock.calls[0][0].profile.age).toBe(24)
     expect(text(renderer!.root)).toContain('3/3 자세 등록')
   })
 
@@ -376,6 +430,7 @@ describe('sign-in with the account server (D-66, /auth)', () => {
       expect(workspaceCalls('GET')).toBe(afterSignIn)
 
       click('설정')
+      click('알림')
       await act(async () => {})
       const slider = () => renderer!.root.find((node) => node.type === 'input' && node.props['aria-label'] === '재알림 간격')
       for (const value of [55, 45, 35, 25, 20]) act(() => slider().props.onChange({ target: { value: String(value) } }))

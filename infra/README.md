@@ -110,7 +110,7 @@ python tools/deploy_restore.py --project posegood-recovery --input .cache/backup
 
 ## 빅데이터 플랫폼 (서버 PC)
 
-Kafka·Redis·HDFS·Spark와 판정 서비스(`backend/processing`)·추론 서비스(`backend/inference`)는
+Kafka·Redis·HDFS·Spark와 판정 서비스(`backend/processing`)·추론 서비스(`model/inference`)는
 [compose/bigdata.yaml](compose/bigdata.yaml)로 따로 띄운다(DevOps, 아키텍처 v5.2). MySQL은 컨테이너가 아닌 외부 서버다.
 프로젝트 이름은 파일 안의 `name: platform`으로 고정해 옛 `platform/` 위치의 볼륨(`platform_*`)을 그대로 쓴다.
 
@@ -124,6 +124,17 @@ cp infra/compose/hadoop.env.example infra/compose/hadoop.env
 docker compose -f infra/compose/bigdata.yaml up -d --build
 tools/platform/integration_test.sh --quick
 ```
+
+### 추론 이미지와 실행 모드
+
+루트 Compose와 플랫폼은 [같은 Dockerfile](docker/inference.Dockerfile)과 `POSEGOOD_INFERENCE_IMAGE` 태그를 쓴다.
+플랫폼의 `inference`는 local의 `POST /infer`를 기존 내부 인증으로 제공한다(`REALTIME_ENABLED=false`, `POSEGOOD_INFERENCE_MODEL=rule`).
+`inference-service`는 같은 이미지에서 Kafka 구독을 켜고 RF를 로드한다(`REALTIME_ENABLED=true`, `POSEGOOD_INFERENCE_MODEL=frame-rf-100x`).
+Kafka 모드의 HTTP는 상태 점검용이다. 컨테이너 내 포트는 8092, 서버 PC의 기본 헬스 확인 주소는 `127.0.0.1:8000/health`이다.
+
+별도 추론 PC에서는 같은 이미지를 Kafka 모드로 실행하고 `KAFKA_BOOTSTRAP_SERVERS`에 `<SERVER_LAN_IP>:9094`를 지정한다.
+컨테이너당 Uvicorn 프로세스 하나로 구독하며 추론 HTTP 포트 매핑은 생략한다. 서버 PC의 Kafka 추론 컨테이너를 중지하면 별도 PC의 소비자가 같은 그룹으로 이어 받는다.
+API는 `POSEGOOD_REALTIME_PIPELINE=kafka`로 켜고 `POSEGOOD_KAFKA_RECORD_MODEL_VERSION`을 배포한 RF 식별자에 맞춘다.
 
 ### FE ↔ BE 서버 안 연동 시험 (T-13)
 
@@ -157,7 +168,7 @@ docker exec hdfs-namenode hdfs dfsadmin -report | grep 'Under replicated'   # 0
 
 팀 `backend/api`([API 명세](../docs/design/api-spec.md)의 REST와 WebSocket `/realtime`)를 같은 compose의 프로필 `io`로 띄운다.
 DB는 외부 MySQL의 서비스 DB(V2.8 — 운영은 V2.7이라 이 API를 배포할 때 migration 018·019를 함께 적용한다, `.env`의 `SERVICE_DB_SCHEMA` — API가 시작할 때 버전을 확인한다)이고 접속 정보는 위 `.env`의 `DB_*`를 쓴다(다르면 `IO_DB_USER`·`IO_DB_PASSWORD`·`IO_DB_NAME`).
-점수는 같은 프로필의 `inference`(팀 `model/inference`, 포트 없음)를 내부 토큰으로 부른다.
+local 점수는 같은 프로필의 `inference`에 내부 토큰으로 요청한다. Kafka 점수는 `inference-service`가 토픽을 통해 계산한다.
 로그인은 access·refresh 토큰([ADR 0031](../docs/decisions/0031-jwt-access-refresh-login.md))이고 서명 키가 필요하다(D-71).
 처음 한 번 두 비밀값 파일을 만든다(Git 제외, 값은 화면·문서·채팅에 남기지 않는다).
 
@@ -254,7 +265,7 @@ $K --delete --group api-server-cep-v1          # 옛 그룹(멤버 없을 때만
 
 옛 `posture.summary` 경로 — `/api/v1/posture/summary` → `posture.summary` → 추론 옛 컨슈머(그룹 `inference-service`) → `posture.inference`
 → 처리 서비스 `cep` 패키지(그룹 `api-server-cep`, Redis `posture:state:*`, 테스트용 DB `posture_app`) → posture-sink(HDFS `/posture/features/stream`) —
-를 코드에서 지웠다. 추론 서비스는 실시간 컨슈머 하나(규칙 점수, D-63)이고 처리 서비스 연결 풀의 기본 DB는 `SERVICE_DB_SCHEMA`다.
+를 코드에서 지웠다. 추론 서비스는 실시간 컨슈머 하나(D-63)이고 RF 통합 브랜치에서는 좌표 구간을 받아 프레임 RF를 실행한다([계획 0103](../docs/plans/active/0103-kafka-frame-rf-integration.md)). 판정·저장을 맡는 처리 서비스 연결 풀의 기본 DB는 `SERVICE_DB_SCHEMA`다.
 새 이미지로 바꾼 뒤 서버에 남은 것을 한 번 지운다(쓰는 서비스가 없어 지워도 영향 없음).
 
 ```bash
@@ -308,14 +319,17 @@ tools/platform/integration_test.sh                                           # 7
 - 며칠 지켜본 뒤 정리(2026-11-23 서버 정리, D-82): 옛 토픽 6개(`kafka-topics.sh --delete --topic posture.<이름>.v1`), 옛 그룹 3개(`kafka-consumer-groups.sh --delete --group <이름>-v1`),
   HDFS `hdfs dfs -rm -r -skipTrash /data/staging/realtime-v1 /data/staging/keypoints-v1 /data/checkpoints/j1-realtime-v1 /data/checkpoints/j1-keypoints-v1`.
   Redis `posture:v1:judge:*`는 1시간 뒤 저절로 사라진다.
+- **좌표 적재 토픽 정리(D-114, #153 배포 뒤)**: #153이 `posture.keypoints`와 J1 좌표 쿼리를 없앴다(좌표는 `posture.features` 본문으로 J1 `features.jsonl`에).
+  새 J1이 한 번 돈 뒤 — 토픽 `kafka-topics.sh --delete --topic posture.keypoints`, HDFS 체크포인트 `hdfs dfs -rm -r -skipTrash /data/checkpoints/j1-keypoints`.
+  옛 좌표 임시 폴더(`/data/staging/keypoints/topic=posture.keypoints`)는 J1이 보존 일수(7일)대로 지운다. `.env`의 `POSEGOOD_ARCHIVE_KEYPOINTS`는 지운다(통합 테스트 0단계 옛 키).
 
 ### Kafka 토픽 보존 설정 (D-82)
 
-실시간 토픽 6개(`posture.features`·`inference`·`episodes`·`alerts`·`stored`·`keypoints`)는 보존 3일, `posture.dlq`는 7일, 세그먼트는 모두 1일이다([Kafka 명세](../docs/design/kafka-spec.md) 2장). 처리 서비스(`RealtimeTopicsConfig`)는 토픽을 **새로 만들 때만** 이 값을 넣으므로, 이미 있는 토픽은 한 번 맞춘다. 세그먼트를 줄이지 않으면 브로커 기본값(7일)이라 보존 3일이어도 최대 약 10일 남는다.
+실시간 토픽 5개(`posture.features`·`inference`·`episodes`·`alerts`·`stored`)는 보존 3일, `posture.dlq`는 7일, 세그먼트는 모두 1일이다([Kafka 명세](../docs/design/kafka-spec.md) 2장). 처리 서비스(`RealtimeTopicsConfig`)는 토픽을 **새로 만들 때만** 이 값을 넣으므로, 이미 있는 토픽은 한 번 맞춘다. 세그먼트를 줄이지 않으면 브로커 기본값(7일)이라 보존 3일이어도 최대 약 10일 남는다.
 
 ```bash
 KC="docker exec kafka /opt/kafka/bin/kafka-configs.sh --bootstrap-server localhost:9092"
-for t in posture.features posture.inference posture.episodes posture.alerts posture.stored posture.keypoints; do
+for t in posture.features posture.inference posture.episodes posture.alerts posture.stored; do
   $KC --alter --entity-type topics --entity-name $t --add-config retention.ms=259200000,segment.ms=86400000
 done
 $KC --alter --entity-type topics --entity-name posture.dlq --add-config retention.ms=604800000,segment.ms=86400000
@@ -336,3 +350,8 @@ api-server가 `posture.episodes`을 따로 구독해(그룹 `report-store`) `pos
   (기본 0.7·3·3·60 — 입출구 서버 `posegood.default-policy.*`와 같아야 한다).
 - 시험 서버에서만 `.env`에 `REPORT_TEST_FIXTURES_ENABLED=true` — 통합 테스트 11단계가 시험 계정·기준 자세·세션 행
   (`test-*@example.invalid`, 합성 좌표)을 만들어 저장·재전송 멱등·제외 구간(휴식·끝 공백)을 확인하고 지운다. 운영에서는 켜지 않는다.
+
+## 모델 서버 (D-31, Win 10 WSL2 우분투 192.168.0.117)
+
+추론 서비스만 따로 띄우는 서버. WSL 안 Docker Engine + `infra/compose/model-server.yaml`, 메인 서버와는 Kafka 9094로만 통신한다.
+설치·전환·되돌리기 절차는 [`infra/model-server/README.md`](model-server/README.md).

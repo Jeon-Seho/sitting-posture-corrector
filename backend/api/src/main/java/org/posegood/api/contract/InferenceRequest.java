@@ -1,38 +1,61 @@
 package org.posegood.api.contract;
 
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Positive;
-import jakarta.validation.constraints.PositiveOrZero;
-
-/**
- * 특징 입력 한 구간(v2): 서버가 앱의 좌표 구간({@link FrameInterval})에서 계산해 FastAPI 추론에 보낸다.
- *
- * 계약: contracts/inference-request.schema.json(FastAPI와 공유).
- */
+/** Single-frame request shared by HTTP /infer and Kafka posture.features. */
 public record InferenceRequest(
-	@NotNull @Pattern(regexp = "2\\.0") String schemaVersion,
-	@NotNull @Pattern(regexp = "shoulder-relative-deltas-v1") String featureVersion,
-	@NotNull UUID baselineId,
-	@PositiveOrZero long sequence,
-	@PositiveOrZero @Max(86400000) long startMs,
-	@Positive @Max(86400000) long endMs,
-	@NotNull Observation.Phase phase,
-	@NotNull MeasurementQuality measurementQuality,
-	@Valid FeatureDeltas features) {
+	UUID baselineId, long sequence, long startMs, long endMs, Phase phase, Long tMs,
+	List<List<Double>> p, List<List<Double>> baseline) {
 
-	public enum MeasurementQuality {
-		good,
-		poor
+	public enum Phase {
+		running,
+		unmeasurable,
+		rest,
+		away
 	}
 
-	public InferenceRequest {
-		if (endMs <= startMs || endMs - startMs > 1500) {
-			throw new IllegalArgumentException("interval must be 1..1500ms");
+	public static InferenceRequest from(UUID baselineId, FrameInterval interval, SessionRequests.Landmarks baseline) {
+		var phase = Phase.valueOf(interval.phase().name());
+		Long time = null;
+		List<List<Double>> points = null;
+		if (phase == Phase.running) {
+			var frame = interval.lastFrame();
+			if (frame != null && frame.tMs() >= interval.startMs() && frame.tMs() < interval.endMs()) {
+				time = frame.tMs();
+				if (frame.tracked()) {
+					points = frame.p();
+				}
+			}
+			if (points == null) {
+				phase = Phase.unmeasurable;
+			}
 		}
+		return new InferenceRequest(baselineId, interval.sequence(), interval.startMs(), interval.endMs(),
+			phase, time, points, baseline.points().stream().map(point -> List.of(point.x(), point.y())).toList());
+	}
+
+	public Observation.Phase observationPhase() {
+		return phase == Phase.unmeasurable ? Observation.Phase.running : Observation.Phase.valueOf(phase.name());
+	}
+
+	/** A captured miss includes null p, while rest and away omit both frame fields. */
+	public Map<String, Object> body() {
+		var body = new LinkedHashMap<String, Object>();
+		body.put("baseline_id", baselineId);
+		body.put("sequence", sequence);
+		body.put("start_ms", startMs);
+		body.put("end_ms", endMs);
+		body.put("phase", phase.name());
+		body.put("baseline", baseline);
+		if (tMs != null) {
+			body.put("t_ms", tMs);
+		}
+		if (phase == Phase.running || phase == Phase.unmeasurable) {
+			body.put("p", p);
+		}
+		return body;
 	}
 }

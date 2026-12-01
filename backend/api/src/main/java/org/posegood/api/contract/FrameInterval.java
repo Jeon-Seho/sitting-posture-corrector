@@ -54,7 +54,7 @@ public record FrameInterval(
 		return frames.isEmpty() ? null : frames.get(frames.size() - 1);
 	}
 
-	/** 평탄화 WS 입력. 내부 추론 계약의 phase와 품질 표현은 유지한다. */
+	/** 평탄화 WS 입력을 구형 WS와 공통으로 쓰는 구간 표현으로 읽는다. */
 	public static FrameInterval readFlat(JsonNode node) {
 		var allowed = Set.of("type", "sequence", "start_ms", "end_ms", "phase", "t_ms", "p");
 		for (String name : node.propertyNames()) {
@@ -103,14 +103,17 @@ public record FrameInterval(
 
 	/**
 	 * 자정 넘김 뒤: 앱이 연결 기준으로 보낸 시간·순번에서 {@code ms}·{@code sequences}를 빼 새 세션 기준으로 옮긴다.
-	 * 프레임 {@code t_ms}는 판정에 쓰지 않아 그대로 둔다.
+	 * 프레임의 {@code t_ms}도 구간과 같은 시계로 옮긴다.
 	 */
 	public FrameInterval shifted(long ms, long sequences) {
 		if (ms == 0 && sequences == 0) {
 			return this;
 		}
+		var last = lastFrame();
+		var shiftedFrames = last == null || last.tMs() < ms ? List.<Frame>of()
+			: List.of(new Frame(last.tMs() - ms, last.p(), last.valid()));
 		return new FrameInterval(
-			schemaVersion, featureVersion, sequence - sequences, startMs - ms, endMs - ms, phase, frames);
+			schemaVersion, featureVersion, sequence - sequences, startMs - ms, endMs - ms, phase, shiftedFrames);
 	}
 
 	/**

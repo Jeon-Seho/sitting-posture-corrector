@@ -1,0 +1,47 @@
+# (D-31) 모델 서버 — Win 10 WSL2 우분투(192.168.0.117)에서 추론 서비스만 띄운다.
+#
+# 메인 서버(192.168.0.104)의 Kafka EXTERNAL 리스너(9094)로 나가는 연결만 한다. 모델 서버로 들어오는 포트는 없다
+# (WSL2 NAT 안이어도 그대로 동작, 메인 서버는 모델 서버로 연결하지 않음). /health는 모델 서버 안(127.0.0.1:8000 → 컨테이너 8092)에서만.
+# ※ 모델 서버에서는 이 파일만 쓴다. infra/compose/bigdata.yaml은 메인 서버 전용 — 모델 서버에서 띄우면 io-api 등 메인 서비스가 잘못 뜬다.
+#
+# 실행(저장소 루트, WSL 안):
+#   docker compose -f infra/compose/model-server.yaml --env-file infra/compose/model-server.env up -d --build
+# 값은 infra/compose/model-server.env(Git 제외) — 예시는 model-server.env.example. 설치·전환 절차는 infra/model-server/README.md.
+#
+# 컨슈머 그룹은 메인 서버와 같은 inference-service다. 메인 서버 inference-service와 함께 켜 두면 파티션을 나눠 받는다
+# (결과는 같은 코드라 같음). 전환 전에는 REALTIME_ENABLED=false로 그룹에 들어가지 않는다 — 이때 /health는 Kafka를 보지 않으므로
+# 메인 서버 9094 연결은 setup_wsl.sh check로 확인한다.
+name: model-server
+
+services:
+  inference-service:
+    # (#153, 계획 0104) 메인 서버와 같은 공용 추론 이미지 — 저장소 루트에서 빌드(model/inference + 프레임 RF 가중치)
+    build:
+      context: ../..
+      dockerfile: infra/docker/inference.Dockerfile
+    image: ${POSEGOOD_INFERENCE_IMAGE:-posegood-inference:local}
+    container_name: inference-service
+    restart: unless-stopped
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      TZ: "Asia/Seoul"
+      KAFKA_BOOTSTRAP_SERVERS: "${MAIN_SERVER_LAN_IP:?MAIN_SERVER_LAN_IP(메인 서버 LAN IP)를 infra/compose/model-server.env에 넣으세요}:${KAFKA_EXTERNAL_PORT:-9094}"
+      REALTIME_ENABLED: "${REALTIME_ENABLED:-false}"   # false: 그룹에 안 들어감(준비 단계), 전환 때 true
+      POSEGOOD_INFERENCE_MODEL: frame-rf-100x          # 메인 서버 inference-service와 같은 모델(false일 때도 RF를 올려 둠)
+      WEB_CONCURRENCY: "1"                             # Kafka 컨슈머는 컨테이너당 하나
+    ports:
+      - "127.0.0.1:${INFERENCE_HOST_PORT:-8000}:8092"
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /usr/share/zoneinfo:/usr/share/zoneinfo:ro
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8092/health').status==200 else 1)\" || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 20s

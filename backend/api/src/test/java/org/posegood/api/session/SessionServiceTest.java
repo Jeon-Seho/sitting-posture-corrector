@@ -76,8 +76,8 @@ class SessionServiceTest {
 		when(tx.execute(any())).thenAnswer(call -> ((TransactionCallback<?>)call.getArgument(0)).doInTransaction(null));
 		when(inference.infer(any(InferenceRequest.class))).thenAnswer(call -> {
 			InferenceRequest request = call.getArgument(0);
-			boolean valid = request.measurementQuality() == InferenceRequest.MeasurementQuality.good;
-			return new Observation("2.0", request.sequence(), request.startMs(), request.endMs(), request.phase(),
+			boolean valid = request.p() != null;
+			return new Observation("2.0", request.sequence(), request.startMs(), request.endMs(), request.observationPhase(),
 				valid, valid ? 0.1 : 0, Observation.DeviationType.none,
 				"synthetic-v1");
 		});
@@ -98,7 +98,7 @@ class SessionServiceTest {
 		{0.51234, 0.40211}, {0.53011, 0.3712}, {0.49012, 0.372}, {0.56021, 0.39012}, {0.46011, 0.391},
 		{0.52, 0.44}, {0.5, 0.44}, {0.66011, 0.62}, {0.36012, 0.62}
 	};
-	private static final FrameFeatures.Features STANDARD = FrameFeatures.baseline(landmarks());
+	private static final SessionRequests.Landmarks STANDARD = landmarks();
 
 	private static SessionRequests.Landmarks landmarks() {
 		var points = new SessionRequests.Point[9];
@@ -159,9 +159,9 @@ class SessionServiceTest {
 		var service = service(Duration.ZERO);
 		when(inference.infer(any(InferenceRequest.class))).thenAnswer(call -> {
 			InferenceRequest request = call.getArgument(0);
-			boolean valid = request.features() != null;
-			double score = valid && request.features().headGapDelta() < -0.2 ? 0.8 : 0;
-			return new Observation("2.0", request.sequence(), request.startMs(), request.endMs(), request.phase(),
+			boolean valid = request.p() != null;
+			double score = valid && request.p().get(0).get(1) - request.baseline().get(0).get(1) > 0.05 ? 0.8 : 0;
+			return new Observation("2.0", request.sequence(), request.startMs(), request.endMs(), request.observationPhase(),
 				valid, score, score > 0 ? Observation.DeviationType.forward_slouch : Observation.DeviationType.none,
 				"synthetic-v1");
 		});
@@ -276,6 +276,26 @@ class SessionServiceTest {
 		// 이미 끝난 세션은 다시 넘기지 않는다.
 		assertEquals("SESSION_ENDED", assertThrows(ApiError.class,
 			() -> service.rollover(OWNER, ID, midnight, 1000)).code());
+	}
+
+	@Test
+	void kafkaMidnightRolloverOnlyMarksThePreviousEndedAndCreatesTheFollowingRow() {
+		// (D-104) kafka: 이전 세션 판정·저장은 처리 서비스 몫 — 이 서버 엔진을 끝내거나 결과 테이블에 쓰지 않는다
+		var service = service(Duration.ZERO);
+		var latest = new SessionView.Summary(1500, 1500, 1500, 0, 0, 0, 0, 0, 0, 0, 0, 1.0, 0.0, null, null);
+		service.useResults(id -> Optional.of(new SessionResults.Snapshot(2, latest, List.of(), false)));
+		var midnight = Instant.parse("2026-10-26T15:00:00Z");
+		when(repository.find(any(UUID.class))).thenAnswer(call -> new SessionRepository.Stored(2, call.getArgument(0),
+			OWNER, POLICY, BASELINE, true, midnight, null, null, 0, 0));
+
+		var result = service.followFromKafka(OWNER, ID, midnight, 1000, 2000);
+		assertEquals(latest, result.ended()); // kafka로 받은 마지막 요약
+		assertEquals(Instant.parse("2026-10-26T01:00:02Z"), result.endedAt()); // 시작 + 이전 세션 종료 위치
+		verify(repository, never()).close(any(), any());
+		verify(repository).insertFollowing(row(), result.sessionId(), KstTime.of(midnight));
+		assertEquals(midnight, result.startedAt());
+		assertFalse(service.get(OWNER, result.sessionId()).ended());
+		assertEquals(POLICY, service.get(OWNER, result.sessionId()).policy());
 	}
 
 	@Test

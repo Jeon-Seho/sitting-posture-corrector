@@ -21,10 +21,8 @@ public final class RealtimeEnvelopeValidator {
 		"produced_at", "kind", "body");
 	static final Set<String> FEATURE_KINDS = Set.of("session_started", "features", "session_ended");
 
-	private static final Set<String> FEATURES_BODY_FIELDS = Set.of("schema_version", "feature_version",
-		"baseline_id", "sequence", "start_ms", "end_ms", "phase", "measurement_quality", "features");
-	private static final Set<String> DELTA_FIELDS = Set.of("head_gap_delta", "lateral_offset_delta",
-		"shoulder_tilt_delta", "current_quality", "baseline_quality");
+	private static final Set<String> FEATURES_BODY_FIELDS = Set.of(
+		"baseline_id", "baseline", "sequence", "start_ms", "end_ms", "phase", "t_ms", "p");
 	private static final Set<String> STARTED_BODY_FIELDS = Set.of("policy", "baseline_id", "frame");
 	private static final Set<String> POLICY_FIELDS = Set.of("hold_ms", "recovery_ms", "reminder_ms", "threshold");
 	private static final Pattern UUID = Pattern.compile(
@@ -78,12 +76,6 @@ public final class RealtimeEnvelopeValidator {
 
 	private static void validateFeaturesBody(Map<String, Object> body, List<String> errors) {
 		unknownFields(body, FEATURES_BODY_FIELDS, "body.", errors);
-		if (!"2.0".equals(body.get("schema_version"))) {
-			errors.add("body.schema_version은 \"2.0\"이어야 함");
-		}
-		if (!"shoulder-relative-deltas-v1".equals(body.get("feature_version"))) {
-			errors.add("body.feature_version은 \"shoulder-relative-deltas-v1\"이어야 함");
-		}
 		uuid(body.get("baseline_id"), "body.baseline_id", errors);
 		range(body.get("sequence"), 0, Long.MAX_VALUE, "body.sequence", errors);
 		Long start = range(body.get("start_ms"), 0, MAX_MS, "body.start_ms", errors);
@@ -91,30 +83,51 @@ public final class RealtimeEnvelopeValidator {
 		if (start != null && end != null && (end - start <= 0 || end - start > MAX_SEGMENT_MS)) {
 			errors.add("구간 길이(end_ms - start_ms)는 0 초과 1500 이하여야 함");
 		}
-		if (!Set.of("running", "rest", "away").contains(body.get("phase"))) {
-			errors.add("body.phase는 running / rest / away 중 하나여야 함");
+		if (!points(body.get("baseline"), 2, 0)) {
+			errors.add("body.baseline은 0~1 범위의 [x, y] 9점이어야 함");
 		}
-		if (!Set.of("good", "poor").contains(body.get("measurement_quality"))) {
-			errors.add("body.measurement_quality는 good / poor 중 하나여야 함");
-		}
-		if (!body.containsKey("features")) {
-			errors.add("body.features가 없음(판정 불가면 null)");
-		} else if (body.get("features") != null) {
-			if (!(body.get("features") instanceof Map<?, ?> f)) {
-				errors.add("body.features는 객체 또는 null이어야 함");
-				return;
+		if (body.containsKey("t_ms")) {
+			Long time = range(body.get("t_ms"), 0, MAX_MS, "body.t_ms", errors);
+			if (time != null && start != null && end != null && (time < start || time >= end)) {
+				errors.add("body.t_ms가 구간 밖에 있음");
 			}
-			@SuppressWarnings("unchecked") Map<String, Object> features = (Map<String, Object>)f;
-			unknownFields(features, DELTA_FIELDS, "body.features.", errors);
-			for (String name : DELTA_FIELDS) {
-				Object value = features.get(name);
-				if (!(value instanceof Number n) || !Double.isFinite(n.doubleValue())) {
-					errors.add("body.features." + name + "는 유한한 숫자여야 함");
-				} else if (name.endsWith("_quality") && (n.doubleValue() < 0 || n.doubleValue() > 1)) {
-					errors.add("body.features." + name + "는 0~1이어야 함");
+		}
+		Object phase = body.get("phase");
+		if ("running".equals(phase)) {
+			if (!body.containsKey("t_ms") || !points(body.get("p"), 3, -1)) {
+				errors.add("running은 t_ms와 body.p 9점이 필요함");
+			}
+		} else if ("unmeasurable".equals(phase)) {
+			if (!body.containsKey("p") || body.get("p") != null) {
+				errors.add("unmeasurable은 body.p가 null이어야 함");
+			}
+		} else if ("rest".equals(phase) || "away".equals(phase)) {
+			if (body.containsKey("p") || body.containsKey("t_ms")) {
+				errors.add("rest와 away는 프레임 필드를 생략해야 함");
+			}
+		} else {
+			errors.add("body.phase는 running / unmeasurable / rest / away 중 하나여야 함");
+		}
+	}
+
+	private static boolean points(Object value, int dimensions, int xyMinimum) {
+		if (!(value instanceof List<?> points) || points.size() != 9) {
+			return false;
+		}
+		for (Object point : points) {
+			if (!(point instanceof List<?> coordinates) || coordinates.size() != dimensions) {
+				return false;
+			}
+			for (int i = 0; i < dimensions; i++) {
+				int min = i == 2 ? 0 : xyMinimum;
+				int max = i == 2 ? 1 : 1 - xyMinimum;
+				if (!(coordinates.get(i) instanceof Number n)
+					|| !(n.doubleValue() >= min && n.doubleValue() <= max)) {
+					return false;
 				}
 			}
 		}
+		return true;
 	}
 
 	private static void validateStartedBody(Map<String, Object> body, List<String> errors) {

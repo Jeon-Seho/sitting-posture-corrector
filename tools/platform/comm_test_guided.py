@@ -39,12 +39,11 @@ from typing import Callable, Dict, List, Optional, Tuple
 TOPICS = {
     "posture.features": "FEAT", "posture.inference": "INFR", "posture.episodes": "EPIS",
     "posture.alerts": "ALRT", "posture.stored": "STOR", "posture.dlq": "DLQ",
-    "posture.keypoints": "KEYP",
 }
 WATCHED_TOPICS = ["posture.features", "posture.episodes", "posture.alerts",
                   "posture.stored", "posture.dlq"]
 GROUPS = ["inference-service", "judge", "report-store", "io-ws-io-api"]
-PER_INTERVAL = {"features", "observation", "keypoints", "progress"}
+PER_INTERVAL = {"features", "observation", "progress"}
 
 UUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 REQUEST_RE = re.compile(r'"([A-Z]+) (\S+) HTTP/[0-9.]+" (\d{3})')
@@ -111,7 +110,7 @@ def parse_kafka(topic: str, value: str) -> Optional[Event]:
     ev.sid = str(m.get("session_id") or "")
     ev.kind = str(m.get("kind") or "?")
     b = m.get("body") or {}
-    if ev.kind in ("features", "observation", "keypoints"):
+    if ev.kind in ("features", "observation"):
         ev.extra = f"seq={b.get('sequence')}"
     elif ev.kind == "decision":
         e = b.get("event") or {}
@@ -374,7 +373,6 @@ class Ops:
             return 0, ""
         env = dict(os.environ)
         env.pop("POSEGOOD_REALTIME_PIPELINE", None)
-        env.pop("POSEGOOD_ARCHIVE_KEYPOINTS", None)
         env.update(env_extra or {})
         r = subprocess.run(args, cwd=self.repo, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT,
@@ -960,8 +958,6 @@ def step_s12(c: Ctx) -> None:
         c.note("오프셋 " + " ".join(f"{TOPICS[t]}+{d}" for t, d in diff.items()))
         if diff.get("posture.dlq", 0) != 0:
             raise Fail(f"DLQ +{diff['posture.dlq']}")
-        if diff.get("posture.keypoints", 0) != 0:
-            raise Fail(f"keypoints +{diff['posture.keypoints']} — 좌표 적재 스위치가 켜져 있음")
         for _ in range(4):  # 마지막 메시지를 처리하는 중이면 잠깐 lag가 남는다 — 최대 15초 다시 봄
             lags = {g: ops.lag(g) for g in GROUPS}
             if not any(v for v in lags.values()):

@@ -3,7 +3,7 @@
 - 담당: DevOps/BE (토픽·봉투·컨슈머 그룹·DLQ·보존). 본문 형식(입력·관측·사건)은 [계약](../../contracts/README.md)의 기존 버전을 그대로 쓴다.
 - 기준: [실시간 Kafka 계약 스키마](../../contracts/realtime/) `kafka-*.schema.json`, [아키텍처 v5.5 스택별 역할](architecture_v5.5_stack_roles.md),
   [실시간 판정 Kafka 전환 계획 0031](../plans/active/0031-realtime-kafka-transition.md).
-- 갱신: 2026-11-22 (평탄화 좌표 본문·단일 적재 경로 반영)
+- 갱신: 2026-11-30 (계획 0103의 RF 추론·좌표 적재·DLQ 반영)
 
 > **이름에 버전이 없다(2026-11-18, [ADR 0049](../decisions/0049-no-version-in-names.md)).** 토픽(`posture.features` 등), 컨슈머 그룹(`judge`·`report-store`·`inference-service`),
 > 계약 파일(`kafka-*.schema.json`), 처리 서비스 주소(`POST /api/realtime/features`, `/judge/*`), Redis 키(`posture:judge:*`)에서 `v1`을 뺐다.
@@ -13,7 +13,7 @@
 ## 1. 흐름
 
 ```
-앱 ─WebSocket /realtime─▶ 입출구 서버 ws ─▶ posture.features ─▶ 추론(backend/inference) ─▶ posture.inference
+앱 ─WebSocket /realtime─▶ 입출구 서버 ws ─▶ posture.features ─▶ 추론(model/inference) ─▶ posture.inference
                                                                                                       │
 앱 ◀─WebSocket─ 입출구 서버 ws ◀── posture.episodes ◀── 판정(backend/processing) ◀────────────────┘
                                           │
@@ -30,16 +30,15 @@
 
 | 토픽 | 파티션 | 키 | 생산 → 소비(컨슈머 그룹) | `kind` | 스키마 |
 | --- | --- | --- | --- | --- | --- |
-| `posture.features` | 3 | `session_id` | 입출구 `ws`(Kafka 경로)·시험용 입구 → 추론(`inference-service`) | `session_started` / `features` / `session_ended` | [kafka-features](../../contracts/realtime/kafka-features.schema.json) |
+| `posture.features` | 3 | `session_id` | 입출구 `ws`(Kafka 경로)·시험용 입구 → 추론(`inference-service`)·Spark J1 | `session_started` / `features` / `session_ended` | [kafka-features](../../contracts/realtime/kafka-features.schema.json) |
 | `posture.inference` | 3 | `session_id` | 추론 → 판정(`judge`) | `session_started` / `observation` / `session_ended` | [kafka-inference](../../contracts/realtime/kafka-inference.schema.json) |
 | `posture.episodes` | 3 | `session_id` | 판정 → 판정 결과 저장(`report-store`), 입출구 `ws`(Kafka 경로) | `observation` / `decision` / `progress` | [kafka-episodes](../../contracts/realtime/kafka-episodes.schema.json) |
-| `posture.dlq` | 1 | 원래 키 | 추론·판정·저장 컨슈머 → 사람이 확인 | — | 5장 |
+| `posture.dlq` | 1 | 추론은 키 없음, Java는 원래 키 | 추론·판정·저장 컨슈머 → 사람이 확인 | — | 5장 |
 | `posture.alerts` | 3 | `session_id` | 판정 결과 저장(`report-store` 안에서 발행) → 입출구 `ws`(Kafka 경로) | `alert` | [kafka-alerts](../../contracts/realtime/kafka-alerts.schema.json) |
 | `posture.stored` | 3 | `session_id` | 판정 결과 저장(`report-store` 안에서 발행) → 입출구 `ws`(D-67) | `session_stored` | [kafka-stored](../../contracts/realtime/kafka-stored.schema.json) |
-| `posture.keypoints` | 3 | `session_id` | 입출구 `ws`(kafka 경로·적재 스위치 켬) → Spark J1(HDFS `keypoints.jsonl`). 처리 서비스는 읽지 않음 | `keypoints` | [kafka-keypoints](../../contracts/realtime/kafka-keypoints.schema.json) |
 
 - 토픽은 처리 서비스가 시작할 때 없으면 만든다(복제 1, 단일 브로커). 브로커 기본 파티션도 3이다.
-- 보존(D-82): 실시간 토픽 6개 3일, `posture.dlq` 7일, 세그먼트(`segment.ms`)는 모두 1일 — 탈퇴 30일 삭제보다 짧게. Kafka는 닫힌 세그먼트 단위로만 지우므로 세그먼트를 줄이지 않으면(브로커 기본 7일) 보존 3일이어도 최대 약 10일 남는다. 처리 서비스가 토픽을 만들 때 넣고, 이미 있는 토픽은 [infra](../../infra/README.md) 「Kafka 토픽 보존 설정」으로 맞춘다. 통합 테스트 2단계가 7개 토픽을 확인한다.
+- 보존(D-82): 실시간 토픽 5개 3일, `posture.dlq` 7일, 세그먼트(`segment.ms`)는 모두 1일 — 탈퇴 30일 삭제보다 짧게. Kafka는 닫힌 세그먼트 단위로만 지우므로 세그먼트를 줄이지 않으면(브로커 기본 7일) 보존 3일이어도 최대 약 10일 남는다. 처리 서비스가 토픽을 만들 때 넣고, 이미 있는 토픽은 [infra](../../infra/README.md) 「Kafka 토픽 보존 설정」으로 맞춘다. 통합 테스트 2단계가 6개 토픽을 확인한다.
 - 컨슈머는 처리한 뒤 커밋한다. 처리 서비스가 다시 시작하면 마지막 커밋 다음부터 읽는다.
 - 옛 경로 토픽 `posture.summary`·`posture.inference`(그룹 `inference-service`·`api-server-cep`)는 쓰는 코드를 지웠다(D-38, 10/21). 서버에 남은 것은 [infra](../../infra/README.md) "옛 경로 정리"로 지운다.
   **이 옛 `posture.inference` 토픽·`inference-service` 그룹은 2026-11-18부터 쓰는 새 이름과 같다.** 서버에 남아 있으면 새 이름으로 배포하기 **전에** 지운다(남은 옛 메시지·읽은 위치가 섞이지 않게).
@@ -65,7 +64,7 @@
 | 토픽 | `kind` | 본문 |
 | --- | --- | --- |
 | features | `session_started` | `policy`(hold·recovery·reminder ms, threshold), `baseline_id`, 화면 크기 |
-| features | `features` | 0.5초 구간 1개 — 지금은 [특징 입력](../../contracts/inference-request.schema.json)(특징 변화량). 좌표 구간(본문 v3)은 D-34 |
+| features | `features` | 구간당 프레임 한 장과 기준 자세 9점([평탄화 추론 요청](../../contracts/inference-request.schema.json), HTTP `/infer`와 같은 본문). 추론 서비스가 특징과 RF 점수를 계산한다 |
 | features | `session_ended` | `end_ms` |
 | inference | `session_started`·`session_ended` | features에서 받은 것을 **바꾸지 않고** 넘긴다(판정이 한 토픽만 읽도록) |
 | inference | `observation` | [관측](../../contracts/posture-observation.schema.json)(`sequence`, `start_ms`·`end_ms`, 점수, `valid`, `phase`) |
@@ -73,14 +72,13 @@
 | episodes | `decision` | [사건](../../contracts/posture-event.schema.json) + 그 시점 요약 + `last_sequence` |
 | episodes | `progress` | 약 1초(메시지 시각 기준)마다 요약 + `last_sequence` |
 | alerts | `alert` | 알림을 낸 사건의 `event_id`·`kind`(`collapse_confirmed`·`reminder`)·`deviation_type`·`timestamp_ms`·`onset_ms`. `ws`는 받은 그대로 앱에 WebSocket `alert`로 보낸다(걸러내지 않음) |
-| keypoints | `keypoints` | 마지막 관측 한 장의 [평탄화 본문](../../contracts/realtime/frames/posture-frame.schema.json)(sequence·start_ms·end_ms·phase·t_ms·p). WS 전용 type은 넣지 않는다. `ws`가 `features`를 보낸 뒤 같은 키·순번으로 보내되 브로커 확인을 기다리지 않는다(실패하면 그 구간 좌표만 적재에서 빠짐). 스위치 `POSEGOOD_ARCHIVE_KEYPOINTS`(기본 꺼짐 — 좌표 활용 동의 범위 확인 전). 로그·콘솔에 본문을 남기지 않는다 |
 | stored | `session_stored` | (D-67) 종료 사건을 DB에 쓴 뒤 `end_ms`·`good_ms`. 재전송된 `session_ended`면 다시 낸다. `ws`는 `session_ended` 사건과 이것이 다 와야(순서 무관) 앱에 종료 사건·`closed`를 보낸다 — 앱이 닫힌 뒤 조회하면 종료 값이 있다. 세션 행이 없으면(SESSION_NOT_FOUND) 내지 않아 앱은 `stalled`를 받는다 |
 
 좌표 본문은 running·unmeasurable·rest·away를 보존한다. running은 관절 9개 `[x,y,visibility]`와 t_ms,
 unmeasurable은 p: null과 관측이 있을 때만 t_ms, rest·away는 p/t_ms 생략이다.
-구형 WS 입력도 마지막 한 장의 같은 평탄화 본문으로 발행한다. posture.keypoints 하나와 기존 J1 구독·체크포인트·
-임시 폴더·keypoints.jsonl을 유지하며, 별도 메시지 식별·형식별 분기·파일·체크포인트를 추가하지 않는다.
-이미 저장된 파일은 변환하거나 덮어쓰지 않는다([ADR 0053](../decisions/0053-realtime-flat-input-and-server-filter-removal.md)).
+구형 WS 입력도 마지막 한 장을 같은 `posture.features` 본문으로 발행한다.
+J1은 기존 실시간 체크포인트를 이어 사용하며 `features.jsonl`에 현재 프레임과 기준 자세가 들어 있는 원문을 저장한다.
+계획 0103에서 별도 `posture.keypoints` 발행·수신과 새 `keypoints.jsonl` 작성을 종료한다. 기존 세션 파일은 보존한다.
 
 사건 종류(`decision.event.kind`): `collapse_confirmed`·`reminder`·`recovery_confirmed`·`interrupted`·`session_ended`·`excluded_started`·`excluded_ended`.
 `interrupted`·제외 구간의 `reason`: `rest`·`away`·`unmeasurable`·`missing`(·`missing_sequence`), 세션 종료로 끊기면 `ended`.
@@ -113,11 +111,15 @@ decision의 `produced_at`이 저장 시각보다 10초(`REPORT_ALERTS_MAX_AGE_MS
 처리하지 못한 메시지(JSON 파싱 실패, 스키마·`kind` 불일치, DB 제약 위반)는 버리지 않고 DLQ로 넘긴 뒤 다음 메시지를 계속 처리한다.
 DB 연결 장애는 DLQ가 아니라 같은 메시지를 재시도한다(판정 결과 저장, 5초 간격).
 
+**추론 워커**는 `reason`·`source_topic`·`source_partition`·`source_offset` 네 필드만 발행한다. 메시지 키는 비운다. 정상 `unmeasurable`은 미채점 관측으로 발행한다.
+
+**Java 판정·저장 서비스**의 기존 형식은 다음과 같다.
+
 | 필드 | 값 |
 | --- | --- |
 | `schema_version` | `"1.0"` |
 | `failed_at` | 넘긴 시각 |
-| `consumer` | 컨슈머 그룹(예: `inference-service`) |
+| `consumer` | 컨슈머 그룹(예: `report-store`) |
 | `source_topic`·`source_partition`·`source_offset`·`key` | 원래 위치 |
 | `reason` | 이유(예: `JSON 파싱 실패: …`) |
 | `payload` | 원문 문자열(256KB 넘으면 자르고 `payload_truncated: true`) |
