@@ -1,6 +1,6 @@
 """DB 무결성 검사 — 키·CHECK·FK 삭제 동작과 DB-04 삭제 시나리오를 실제로 실행해 확인한다.
 
-대상: 최신 스키마(schema_V2_x.sql)와 시드만 적용한 **빈 DB** (명세서 V2.8 기준). 테스트 계정(test-*@example.invalid)으로 행을 넣고 지우므로
+대상: 최신 스키마(schema_V*.sql)와 시드만 적용한 **빈 DB** (명세서 V3.0 기준). 테스트 계정(test-*@example.invalid)으로 행을 넣고 지우므로
 운영·개발 DB에서 실행하지 않는다. 사용자 행이 이미 있으면 시작하지 않는다.
 
 실행 (DB CI가 실행한다):
@@ -254,7 +254,7 @@ fails("좌표 범위 밖 (1 초과) 거부", "UPDATE baseline_posture SET nose_x
 fails("좌표 범위 밖 (음수) 거부", "UPDATE baseline_posture SET right_shoulder_y=-0.1 WHERE baseline_posture_id=%s", (BA1,), "ck_baseline_posture_right_shoulder_y")
 fails("FK-04 없는 사용자의 기준 자세", ins_base, (999999, U(), T0), "fk_baseline_posture_user_account")
 
-# 세션 시작: 현재 기준(가장 큰 ID)·정책·알림 설정(sound_alert_enabled → alert_enabled)을 세션에 넣는다
+# 세션 시작 (V2.9용 API 흐름 — 021 뒤에도 동작해야 한다): 현재 기준(가장 큰 ID)·정책·알림 설정(sound_alert_enabled → alert_enabled)을 세션에 넣는다
 ins_ses = ("INSERT INTO monitor_session (client_session_uuid,user_account_id,baseline_posture_id,threshold_policy_id,alert_enabled,started_at) "
            "SELECT %s, u.user_account_id, (SELECT MAX(b.baseline_posture_id) FROM baseline_posture b WHERE b.user_account_id=u.user_account_id), "
            "u.threshold_policy_id, u.sound_alert_enabled, %s FROM user_account u WHERE u.user_account_id=%s")
@@ -268,9 +268,12 @@ check("끈 사용자의 세션은 alert_enabled 거짓", one("SELECT alert_enabl
 cur.execute("DELETE FROM monitor_session WHERE monitor_session_id=%s", (SB0,))
 fails("UK-05 같은 클라이언트 세션 식별자 재전송", ins_ses, (cu, T0, A), "ux_monitor_session_client_uuid")
 fails("UUID 길이가 아닌 세션 식별자", ins_ses, ("short", T0, A), "ck_monitor_session_client_session_uuid")
-fails("FK-27 다른 사용자의 기준 자세로 세션 시작",
-      "INSERT INTO monitor_session (client_session_uuid,user_account_id,baseline_posture_id,threshold_policy_id,started_at) VALUES (%s,%s,%s,%s,%s)",
-      (U(), A, BB, pol, T0), "fk_monitor_session_baseline_posture")
+# V3.0 (계획 0107): 기준 좌표는 API 메모리에만 있고 세션 행은 기준 자세를 가리키지 않는다 — 기준 칸 없이 넣는다
+ins_ses_v3 = ("INSERT INTO monitor_session (client_session_uuid,user_account_id,threshold_policy_id,alert_enabled,started_at) "
+              "SELECT %s, u.user_account_id, u.threshold_policy_id, u.sound_alert_enabled, %s FROM user_account u WHERE u.user_account_id=%s")
+ok("V3.0 기준 자세 없이 세션 시작 (기준 칸 없이 INSERT)", ins_ses_v3, (U(), T0, A)); SV3 = cur.lastrowid
+check("V3.0 세션의 baseline_posture_id는 NULL", one("SELECT baseline_posture_id IS NULL FROM monitor_session WHERE monitor_session_id=%s", (SV3,)) == 1)
+cur.execute("DELETE FROM monitor_session WHERE monitor_session_id=%s", (SV3,))
 fails("종료 시각만 있고 바른 자세 시간 없음", "UPDATE monitor_session SET ended_at='2026-10-02 02:00:00' WHERE monitor_session_id=%s", (SA,), "ck_monitor_session_end")
 ok("세션 종료 (종료 시각·바른 자세 시간 함께)", "UPDATE monitor_session SET ended_at='2026-10-02 02:00:00', good_sec=3000.0 WHERE monitor_session_id=%s", (SA,))
 
@@ -284,9 +287,19 @@ check("새 세션은 새 기준 — 기준이 바뀐 시점 구분", one("SELECT
 # 등록 시각이 예전 행보다 앞서도(서버 시계 조정 등) 나중에 저장한 행이 현재 기준이다 (등록 시각으로 고르지 않는다)
 ok("다시 촬영 — 등록 시각이 예전 행보다 앞섬", ins_base, (A, U(), "2026-10-01 23:00:00")); BA3 = cur.lastrowid
 check("현재 기준 = 나중에 저장한 행 (등록 시각과 무관)", one(cur_base, (A,)) == BA3)
-fails("FK-27 세션이 쓴 기준 자세 삭제 거부", "DELETE FROM baseline_posture WHERE baseline_posture_id=%s", (BA1,), "fk_monitor_session_baseline_posture")
-fails("FK-27 기준 자세 ID 변경 거부", "UPDATE baseline_posture SET baseline_posture_id=999999 WHERE baseline_posture_id=%s", (BA1,), "foreign key constraint fails")
 cur.execute("DELETE FROM monitor_session WHERE monitor_session_id=%s", (SA_NEW,))
+# V3.0: FK-27과 그 자동 인덱스가 없다 — 세션이 쓴 기준 자세도 지울 수 있고, 세션 행은 그대로 남는다(값은 검사하지 않음)
+check("V3.0 FK-27(fk_monitor_session_baseline_posture) 없음",
+      one("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() "
+          "AND CONSTRAINT_NAME='fk_monitor_session_baseline_posture'") == 0)
+check("V3.0 FK-27 자동 인덱스 없음",
+      one("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() "
+          "AND INDEX_NAME='fk_monitor_session_baseline_posture'") == 0)
+ok("V3.0 준비: 기준 자세와 그 기준을 쓴 세션 (V2.9용 API 흐름)", ins_base, (A, U(), "2026-10-02 04:00:00")); BX = cur.lastrowid
+ok("V3.0 준비: 세션", ins_ses, (U(), "2026-10-02 04:10:00", A)); SX = cur.lastrowid
+ok("V3.0 세션이 쓴 기준 자세도 삭제 가능 (FK-27 없음)", "DELETE FROM baseline_posture WHERE baseline_posture_id=%s", (BX,))
+check("V3.0 기준 자세를 지워도 세션 행은 남음", one("SELECT COUNT(*) FROM monitor_session WHERE monitor_session_id=%s", (SX,)) == 1)
+cur.execute("DELETE FROM monitor_session WHERE monitor_session_id=%s", (SX,))
 
 # ===================================================================== 세션 하위 기록
 ok("제외 구간 PAUSE (일시정지)", "INSERT INTO excluded_interval VALUES (%s,'2026-10-02 01:10:00','2026-10-02 01:11:00','PAUSE')", (SA,))
@@ -485,6 +498,9 @@ check("V2.2·V2.3·V2.5~V2.8 추가 컬럼 있음 (기준 자세 ID 2개, 붕괴
        ("local_credential", "password_hash"), ("email_verification_token", "code_hash"),
        ("email_verification_token", "attempt_count"), ("email_verification_token", "verified_at"),
        ("email_verification_token", "consumed_at")} <= cols)
+check("V3.0 monitor_session.baseline_posture_id는 NULL 허용 (022에서 칼럼 삭제 예정)",
+      one("SELECT IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() "
+          "AND TABLE_NAME='monitor_session' AND COLUMN_NAME='baseline_posture_id'") == "YES")
 check("V2.5 UK-14(사용자, 등록 시각) 인덱스 없음 — 재전송은 UK-16이 막는다",
       one("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND INDEX_NAME='ux_baseline_posture_registered'") == 0)
 
