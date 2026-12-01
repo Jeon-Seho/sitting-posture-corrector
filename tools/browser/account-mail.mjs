@@ -23,7 +23,7 @@ c.on('Fetch.requestPaused',async({requestId,request})=>{
  let code=200,value={}
  if(path.endsWith('/refresh')){code=401;value={code:'UNAUTHENTICATED',message:'authentication required'}}
  else if(path.endsWith('/email-verification/requests'))code=202
- else if(path.endsWith('/email-verification/confirm')){code=body.token==='123456'?204:410;verified=code===204}
+ else if(path.endsWith('/email-verification/confirm')){code=body.token==='P3W9KD'?204:410;verified=code===204}
  else if(path.endsWith('/password-reset/requests'))code=202
  // Codes only since 11/30 (plan 0101): a link token in the body is a contract error.
  else if(path.endsWith('/password-reset/validate')){code='token' in body?400:body.email===view.email&&body.code==='K7M4QX'?204:410;resetChecked=code===204}
@@ -55,8 +55,8 @@ try{
  await fill('email',view.email);await fill('password','synthetic-new-password');await fill('name',view.profile.name);await fill('age','30');await fill('occupation','합성 시험');await submit()
  await wait('회원가입 · 이메일 인증');assert.equal(registerCount,0)
  await browser.screenshot('signup-email-request')
- await click('코드 받기');await wait('메일의 6자리 코드');await fill('mail-code','000000');await submit();await wait('남은 횟수 4번')
- await fill('mail-code','123456');await submit();await wait('이메일 인증이 완료');assert.equal(registerCount,0)
+ await click('코드 받기');await wait('메일의 6자리 코드');await fill('mail-code','222222');await submit();await wait('남은 횟수 4번')
+ await fill('mail-code','p3w-9kd');await submit();await wait('이메일 인증이 완료');assert.equal(registerCount,0)
  await click('회원가입 계속하기');await wait('계정 정보');await submit();await wait('자세 등록');assert.equal(registerCount,1)
  console.log('PASS browser: registration waits for email verification; failed code cannot continue')
  // An old mail link opens nothing and only loses its token (plan 0101, 11/30).

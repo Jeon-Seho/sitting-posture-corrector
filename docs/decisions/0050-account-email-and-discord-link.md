@@ -6,6 +6,7 @@
 - 고침: 2026-11-24 유진(DB/BE) — 결정 4(Discord 전용 계정에 비밀번호를 붙이지 않음)를 더하고, 가입 인증 대기 저장 위치를 메모리에서 DB로 고침([계획 0096](../plans/active/0096-account-email-link-and-verification.md) 11/18·11/23 결정, PR #144). 새 번호 ADR을 쓰지 않고 이 문서를 고쳤다(같은 결정을 다루므로).
 - 고침: 2026-11-30 유진(BE) — 결정 5(비밀번호 찾기에 손으로 입력하는 6자리 코드 추가)를 더함([계획 0101](../plans/active/0101-password-reset-short-code.md) 11/29 결정, DB PR #152, BE `feature/backend-password-reset-code`). 같은 이유로 이 문서를 고쳤다.
 - 고침: 2026-11-30 유진(BE) — 결정 5를 「링크 삭제, 코드만, 틀린 것만 5번, 5분, 429 `Retry-After`」로 바꿈(FE 동욱 요청, BE `feature/backend-password-reset-code-only`). 같은 날 #154로 넣은 링크+코드를 FE 화면과 맞추려고 바꿨다.
+- 고침: 2026-11-30 유진(BE) — 결정 1의 가입 인증 코드를 숫자 6자리에서 결정 5와 같은 대문자+숫자 6자리로 맞춤(FE 요청, [계획 0101](../plans/active/0101-password-reset-short-code.md), `feature/repo-signup-code-alphanumeric`).
 - 근거: 우진(lellon0403) PR #127(11/18 develop 병합), [계획 0089](../plans/completed/0089-email-recovery-social-link.md), [계획 0088](../plans/active/0088-discord-login-and-password-reset.md), [계획 0096](../plans/active/0096-account-email-link-and-verification.md)·PR #144(11/24 develop 병합), [계획 0101](../plans/active/0101-password-reset-short-code.md)(PR #149)·DB PR #152(11/30 develop 병합)
 - 관련: [ADR 0031](0031-jwt-access-refresh-login.md)(access·refresh 토큰 로그인), [계정 계약](../../contracts/accounts.md), [이메일 인계](../design/email-account-handoff.md), [FE 기능 명세](../design/fe/fe-feature-spec.md) 회원가입·Discord 로그인·비밀번호 찾기, [연동 명세](../design/fe/api-ws-spec.md) A9~A24
 
@@ -22,7 +23,7 @@
    2. 기존 계정 비밀번호로 본인임을 확인한다(A22). 이 단계에서는 연결하지 않는다.
    3. 「연결 승인하고 로그인」을 눌러야 연결하고 로그인한다(A23). 「로그인으로 돌아가기」는 아무것도 연결하지 않는다(A24).
 2. **메일은 서버가 보낸다.** 앱은 발송·확인을 요청만 하고 코드를 저장하지 않는다. 재설정 메일은 2026-11-30부터 링크 없이 코드만 담는다(결정 5).
-   - 가입 인증: 6자리 코드, 15분, 5번까지(A18·A19). 서버도 가입(A2) 때 인증 쿠키와 이메일을 다시 맞춰 봐서 앱을 거치지 않는 가입을 막는다.
+   - 가입 인증: 6자리 코드(2026-11-30부터 결정 5와 같은 대문자+숫자 31자 글자), 15분, 5번까지(A18·A19). 서버도 가입(A2) 때 인증 쿠키와 이메일을 다시 맞춰 봐서 앱을 거치지 않는 가입을 막는다.
      인증 대기는 DB `email_verification_token`(V2.8, migration 019)에 두고, 요청 번호와 코드는 SHA-256만 저장한다(2026-11-23 결정, 계획 0096). 비밀번호 재설정 토큰(`password_reset_token`)과 표는 따로 둔다.
    - 비밀번호 찾기: 이메일과 코드(결정 5)가 유효한지 먼저 확인하고(A20, 소비하지 않음) 새 비밀번호를 두 번 받는다. 기존 비밀번호와 같으면 400 `PASSWORD_REUSED`.
 3. **서버와 앱 둘 다 켜야 동작한다(기본 꺼짐).** 서버 `POSEGOOD_EMAIL_VERIFICATION_ENABLED`·`POSEGOOD_PASSWORD_RESET_ENABLED`와 앱 `VITE_EMAIL_VERIFICATION_ENABLED`·`VITE_PASSWORD_RESET_ENABLED`·`VITE_DISCORD_LOGIN_ENABLED`. 꺼진 기능은 성공한 척하지 않고 아직 쓸 수 없다고 안내한다.

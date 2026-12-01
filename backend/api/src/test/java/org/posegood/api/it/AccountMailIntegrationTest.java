@@ -114,7 +114,7 @@ class AccountMailIntegrationTest {
 		assertEquals(202, second.post("/auth/email-verification/requests", Map.of("email", email)).status());
 		verify(mailer, times(2)).sendVerification(eq(email), codes.capture(), eq(15L));
 		String code = codes.getValue();
-		String wrong = code.equals("000000") ? "000001" : "000000";
+		String wrong = code.equals("222222") ? "333333" : "222222";
 		assertEquals(410, second.post("/auth/email-verification/confirm", Map.of("token", wrong)).status());
 		var row = jdbc.queryForMap("SELECT code_hash,attempt_count,verified_at,consumed_at"
 			+ " FROM email_verification_token WHERE login_email=? AND consumed_at IS NULL", email);

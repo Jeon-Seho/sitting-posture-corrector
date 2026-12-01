@@ -74,8 +74,8 @@ V2.2 기존 계정의 과거 동의 시각은 만들어 넣지 않는다. 개정
 
 | 경로 | 요청과 결과 |
 | --- | --- |
-| `POST /auth/email-verification/requests` | `{email}` → 202 + HttpOnly `posegood_email_verification`. 서버가 6자리 코드를 생성해 SMTP로 발송. 15분, 주소당 60초 재발송(같은 주소 동시 요청도 하나만 발송), 출처당 15분 5회. 발송 요청 실패 503(그 코드는 무효, 재발송 간격에는 들어감), 제한 429 + `Retry-After`(같은 주소면 남은 재발송 시간, 출처 한도면 가장 오래된 요청이 15분 창을 벗어날 때까지) |
-| `POST /auth/email-verification/confirm` | 같은 쿠키 + `{token}` → 204. 최대 5회 확인. 잘못된 코드/만료/대기 없음/이미 확인함은 410 `EMAIL_VERIFICATION_REQUIRED` |
+| `POST /auth/email-verification/requests` | `{email}` → 202 + HttpOnly `posegood_email_verification`. 서버가 6자리 코드(재설정과 같은 31자 글자, 메일에는 `K7M-4QX`처럼 표시)를 생성해 SMTP로 발송. 15분, 주소당 60초 재발송(같은 주소 동시 요청도 하나만 발송), 출처당 15분 5회. 발송 요청 실패 503(그 코드는 무효, 재발송 간격에는 들어감), 제한 429 + `Retry-After`(같은 주소면 남은 재발송 시간, 출처 한도면 가장 오래된 요청이 15분 창을 벗어날 때까지) |
+| `POST /auth/email-verification/confirm` | 같은 쿠키 + `{token}` → 204. `token`은 재설정 코드와 같이 대문자로 바꾸고 공백·`-`를 뺀 뒤 비교한다. 정리한 값이 31자 글자 6자가 아니면 410이고 횟수로 세지 않는다(2026-11-30, 숫자 6자리에서 바꿈). 최대 5회 확인. 잘못된 코드/만료/대기 없음/이미 확인함은 410 `EMAIL_VERIFICATION_REQUIRED` |
 | `POST /auth/register` | 기능이 켜졌으면 같은 이메일의 인증 쿠키를 검사하고 가입 성공 때 한 번 소비(가입이 실패하면 소비하지 않아 같은 쿠키로 다시 시도). 미인증·이메일 변경·소비됨·만료는 410 `EMAIL_VERIFICATION_REQUIRED` |
 | `POST /auth/password-reset/validate` | `{email,code}` → 204. 코드와 활성 계정 확인만 하며 최종 저장 전에는 소비하지 않음(맞으면 틀린 횟수도 쓰지 않음). 무효 410 `RESET_TOKEN_INVALID`, 본문이 틀리면 400 `INVALID_CONTRACT`(위 「재설정 6자리 코드」) |
 | `GET /auth/social/pending-link` | 충돌 대기 쿠키 → `{provider,email,verified}`. 확인된 OAuth 대기가 없거나 만료되면 410 |

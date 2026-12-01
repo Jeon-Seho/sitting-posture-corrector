@@ -2,11 +2,9 @@ package org.posegood.api.account;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Locale;
 import java.util.function.Supplier;
 
 import org.posegood.api.common.ApiError;
@@ -17,7 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 가입 전 이메일 소유 확인(6자리 코드).
+ * 가입 전 이메일 소유 확인(6자리 코드, 비밀번호 찾기와 같은 대문자+숫자 31자 글자 — {@link PasswordResetService#newCode}).
  *
  * <ul>
  * <li>요청: 메일로 6자리 코드를 보내고, 브라우저에는 무작위 요청 번호를 준다(컨트롤러가 HttpOnly 쿠키로). 같은 이메일은
@@ -27,8 +25,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 증명은 무효다. 발송에 실패하면 새 요청도 무효로 하고 503이다(재발송 간격에는 들어간다).</li>
  * <li>저장: {@code email_verification_token}(V2.8 migration 019)에 요청 번호와 「요청 번호:코드」의 SHA-256만 둔다. 서버를
  * 재시작하거나 배포해도 진행 중인 인증이 이어진다(계획 0096, 2026-11-23 결정).</li>
- * <li>확인: 같은 브라우저(요청 번호)에서 코드를 맞히면 확인 시각을 남긴다. 시도는 요청마다 {@link #MAX_ATTEMPTS}번이고,
- * 넘으면 맞는 코드도 받지 않는다.</li>
+ * <li>확인: 같은 브라우저(요청 번호)에서 코드를 맞히면 확인 시각을 남긴다. 입력은 재설정과 같이 대문자로 바꾸고 공백·{@code -}를
+ * 뺀다({@link PasswordResetService#normalizeCode}). 형식이 틀린 입력은 410이지만 시도로 세지 않는다. 시도는 요청마다
+ * {@link #MAX_ATTEMPTS}번이고, 넘으면 맞는 코드도 받지 않는다.</li>
  * <li>가입: 확인한 이메일과 가입 이메일이 같을 때, 증명 소비와 계정 생성을 한 트랜잭션으로 한다. 가입이 실패하면 소비도 되돌려
  * 같은 증명으로 다시 시도할 수 있다.</li>
  * </ul>
@@ -41,7 +40,6 @@ public class EmailVerificationService {
 	static final Duration LIFETIME = Duration.ofMinutes(15);
 	static final Duration RESEND = Duration.ofSeconds(60);
 	static final int MAX_ATTEMPTS = 5;
-	private static final SecureRandom RANDOM = new SecureRandom();
 	private final boolean enabled;
 	private final EmailVerificationRepository verifications;
 	private final PasswordResetMailer mailer;
@@ -84,7 +82,7 @@ public class EmailVerificationService {
 			throw ApiError.rateLimited("retry later", wait);
 		}
 		String id = SocialPending.random();
-		String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
+		String code = PasswordResetService.newCode();
 		// 재발송 간격 확인과 이전 코드·인증 증명 무효화, 새 요청 저장을 메일보다 먼저 한다.
 		var reserved = verifications.reserve(email, hash(id), codeHash(id, code), now, now.plus(LIFETIME),
 			now.minus(RESEND));
@@ -113,9 +111,16 @@ public class EmailVerificationService {
 		return last == null ? RESEND : Duration.between(now, last.plus(RESEND));
 	}
 
-	/** 같은 브라우저(요청 번호)에서 코드를 확인한다. 없거나·만료·확인됨·사용됨·시도 초과·틀린 코드는 모두 410. */
-	public void confirm(String id, String code) {
+	/**
+	 * 같은 브라우저(요청 번호)에서 코드를 확인한다. 없거나·만료·확인됨·사용됨·시도 초과·틀린 코드·형식이 틀린 입력은 모두 410.
+	 * 형식이 틀린 입력은 시도로 세지 않는다(FE도 보내지 않는다).
+	 */
+	public void confirm(String id, String rawCode) {
 		requireEnabled();
+		String code = PasswordResetService.normalizeCode(rawCode);
+		if (code == null) {
+			throw invalid();
+		}
 		var stored = find(id);
 		Instant now = clock.instant();
 		if (verifications.attempt(stored.id(), now, MAX_ATTEMPTS) != 1) {
