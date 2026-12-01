@@ -1,4 +1,5 @@
 import { CAMERA_ERRORS } from './errors'
+import { record, recordingOn, trackInfo } from '../judgementRecord/recorder'
 
 /** Width ÷ height of every picture the app measures: 4:3 like the training data and baselines (ADR 0048). */
 export const CAMERA_ASPECT = 4 / 3
@@ -42,10 +43,13 @@ export function requestCamera(selectedId?: string, acquire?: MediaDevices['getUs
 export async function requestFourByThreeCamera(selectedId?: string, acquire?: MediaDevices['getUserMedia']): Promise<MediaStream> {
   const first = await requestCamera(selectedId, acquire)
   const opened = first.getVideoTracks()[0]?.getSettings()
+  // 판정 기록 (test only): which path opened the camera and what the browser really gave.
+  if (recordingOn()) record('camera_open', { path: 'plain', settings: trackInfo(first) })
   // No size reported yet: the picture size is checked again once the video plays.
   if (!opened?.width || !opened.height || isFourByThree(opened.width, opened.height)) return first
   stopCameraTracks(first)
   const cropped = await requestCamera(selectedId || opened.deviceId || undefined, acquire, true)
+  if (recordingOn()) record('camera_open', { path: 'cropped', settings: trackInfo(cropped) })
   const again = cropped.getVideoTracks()[0]?.getSettings()
   if (again?.width && again.height && !isFourByThree(again.width, again.height)) {
     stopCameraTracks(cropped)

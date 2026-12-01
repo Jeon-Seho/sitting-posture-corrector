@@ -14,6 +14,7 @@ import { modelLoadError } from '../features/camera/modelFailure'
 import { ModelDownloadStalled, type DownloadProgress } from '../features/camera/modelFiles'
 import { cameraPermission } from '../features/camera/devices'
 import type { CameraMetrics, CameraState, Observation, ShoulderState } from '../features/camera/types'
+import { record, trackInfo } from '../features/judgementRecord/recorder'
 
 export type { Observation } from '../features/camera/types'
 export type CameraRuntimeOptions = PoseTrackerOptions & { pacing?: 'legacy' | 'responsive' }
@@ -98,6 +99,7 @@ export function useCamera(options: { baselineMode?: 'server' | 'local' } = {}) {
   }, [])
 
   const release = useCallback(() => {
+    if (stream.current) record('camera_closed', {})
     generation.current++
     stopFrameLoop.current?.()
     stopFrameLoop.current = null
@@ -262,6 +264,7 @@ export function useCamera(options: { baselineMode?: 'server' | 'local' } = {}) {
         // A browser that reported no size before playing (ADR 0048): never measure or register with it.
         if (video.videoWidth && video.videoHeight && !isFourByThree(video.videoWidth, video.videoHeight))
           throw new Error(CAMERA_ERRORS.aspectUnsupported)
+        record('camera_playing', { video_width: video.videoWidth, video_height: video.videoHeight, settings: trackInfo(incoming) })
 
         clearLoadingTimer()
         setState('on')
