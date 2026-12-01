@@ -39,7 +39,6 @@ import { DEFAULT_RULES } from '../data/posture'
 import type { Rules } from '../lib/engine'
 import { StorageNotice } from './StorageNotice'
 import { CAMERA_PAGES, type Page } from './navigation'
-import { SignupPostureStep } from '../features/auth/SignupPostureStep'
 import { MailAccessPage } from '../features/auth/MailAccessPage'
 import { PasswordField } from '../features/auth/PasswordField'
 import { fetchWorkspace, saveWorkspaceRules } from '../features/storage/serverWorkspace'
@@ -55,7 +54,7 @@ import { ServerAccountPage } from '../features/profile/ServerAccountPage'
 import type { SettingsSection } from '../pages/SettingsPage'
 import { clearPageError, reportPageError } from '../features/connection/pageError'
 
-type AuthView = 'login' | 'consent' | 'account' | 'posture' | 'mail' | 'social-link' | 'password-change'
+type AuthView = 'login' | 'consent' | 'account' | 'mail' | 'social-link' | 'password-change'
 
 /**
  * The app always signs in on the account server `/auth` (D-66; no switch since 2026-10-22,
@@ -498,19 +497,10 @@ export function LocalServiceApp({
     setEmail(nextAccount.email)
     setPassword('')
     setError('')
-    setAuthView('posture')
-  }
-
-  /** Step 3 is optional: a registered posture goes straight to 측정하기, a skip goes home. */
-  function finishSignup(registered: boolean) {
-    // The camera was attached to step 3's capture element, which unmounts now: reconnect so
-    // tracking follows the app shell's element (otherwise the skeleton stops until a restart).
-    // connect() awaits the camera before it reads the element, by then the shell is mounted.
-    if (camera.state === 'on' || camera.state === 'loading') void camera.connect()
+    // Sign-up is two steps (ADR 0055): the posture is registered at each measurement, not here.
     setAuthed(true)
     setAuthView('login')
-    setError('')
-    setPage(registered ? 'setup' : 'home')
+    setPage('home')
   }
 
   function openAuth(next: AuthView) {
@@ -671,7 +661,7 @@ export function LocalServiceApp({
   if (!authed && authView === 'consent') {
     return (
       <LoginPage
-        title={socialSignup ? 'Discord로 회원가입 · 1/3 약관 동의' : '회원가입 · 1/3 약관 동의'}
+        title={socialSignup ? 'Discord로 회원가입 · 1/2 약관 동의' : '회원가입 · 1/2 약관 동의'}
         lead="필수 항목에는 모두 동의하고, 선택 항목은 동의 여부를 골라 주세요."
         submitLabel="다음"
         submitDisabled={!consentsComplete(consents)}
@@ -690,16 +680,10 @@ export function LocalServiceApp({
     )
   }
 
-  if (!authed && authView === 'posture') {
-    return (
-      <SignupPostureStep camera={camera} onFinish={finishSignup} />
-    )
-  }
-
   if (!authed && authView === 'account') {
     return (
       <LoginPage
-        title="회원가입 · 2/3 계정 정보"
+        title="회원가입 · 2/2 계정 정보"
         lead={
           socialSignup
             ? 'Discord에서 확인된 이메일로 가입해요. 비밀번호 없이 Discord로만 로그인해요.'

@@ -209,20 +209,13 @@ export function ServiceScreens({
             <CollectionPage camera={camera} collection={collection} />
           </>
         )}
-        {(shown === 'setup' || shown === 'posture') && (
+        {shown === 'setup' && (
           <SetupPage
-            key={view}
             camera={camera}
             onStart={persistence.start}
             onCollect={openCollection}
             measuring={measuring}
-            registerAgain={view === 'posture'}
-            startWhenReady={measureAgain && view === 'setup'}
-            onBack={view === 'posture' ? () => {
-              camera.cancelCalibration()
-              go('setup')
-              onSettingsSection('camera')
-            } : undefined}
+            startWhenReady={measureAgain}
             onOpenSession={() => go('session')}
           />
         )}
@@ -265,7 +258,6 @@ export function ServiceScreens({
         onAlerts={onAlerts}
         account={{ name: profile?.name ?? '', onLogout: logout }}
         profile={profilePage}
-        onRegisterAgain={measuring ? undefined : () => go('posture')}
         camera={camera}
         disabled={settingsDisabled}
         error={error}

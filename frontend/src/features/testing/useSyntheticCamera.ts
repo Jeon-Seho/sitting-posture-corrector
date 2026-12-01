@@ -49,8 +49,8 @@ export function useCamera(options: { baselineMode?: 'server' | 'local' } = {}): 
   const [shoulders, setShoulders] = useState<ShoulderState | null>(null)
   const [framing, setFraming] = useState<'ok' | 'low' | null>(null)
   const {
-    baseline, registering, registrationError, baselineLoading, baselineError,
-    progress, reloadBaseline, observe: observeBaseline, begin: beginBaseline,
+    baseline, registering, registrationError,
+    progress, forget: forgetBaseline, observe: observeBaseline, begin: beginBaseline,
     cancel: cancelCalibration,
   } = useServerBaseline(options.baselineMode !== 'local')
   const [visual, setVisual] = useState<VisualOptions>({
@@ -210,7 +210,6 @@ export function useCamera(options: { baselineMode?: 'server' | 'local' } = {}): 
     deviceId: state === 'on' ? 'explicit-synthetic-device' : '',
     mainDeviceId: '',
     mainMissing: false,
-    baselineInfo: null,
     trackingFps: null,
     setTrackingFps: () => {},
     tryTrackingFps: () => {},
@@ -226,9 +225,7 @@ export function useCamera(options: { baselineMode?: 'server' | 'local' } = {}): 
     progress,
     registering,
     registrationError,
-    baselineLoading,
-    baselineError,
-    reloadBaseline,
+    forgetBaseline,
     lastFrame,
     connect,
     stop,

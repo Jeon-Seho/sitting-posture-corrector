@@ -245,7 +245,7 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     expect(renderer!.root.findAllByType(LoginPage)).toHaveLength(0)
   })
 
-  it('signs up on the server with 12+ character passwords and the agreed consents, then offers posture step 3', async () => {
+  it('signs up on the server with 12+ character passwords and the agreed consents, then enters the app without a posture step (ADR 0055)', async () => {
     await mount()
     click('회원가입')
     click('전체 동의')
@@ -265,8 +265,9 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     const body = accounts.register.mock.calls[0][0]
     expect(body.profile).toEqual({ name: '합성 서버', age: 31, occupation: '합성 직업' })
     expect(body.consents.map((c: { type: string }) => c.type)).toContain('OPTIONAL_PROFILE')
-    expect(renderer!.root.findByType(SetupPage).props.registerAgain).toBe(true)
-    expect(text(renderer!.root)).toContain('3/3 자세 등록')
+    // Two steps (ADR 0055): signed in on 측정하기, which registers the posture when measuring starts.
+    expect(renderer!.root.findAllByType(SetupPage)).toHaveLength(1)
+    expect(text(renderer!.root)).not.toContain('자세 등록 (선택)')
   })
 
   it('submits the completed signup as soon as the email code is confirmed', async () => {
@@ -294,7 +295,7 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     expect(confirmation).toHaveBeenCalledWith('verify', { email: VIEW.email, code: 'N6P8AY' }, expect.any(AbortSignal))
     expect(accounts.register).toHaveBeenCalledOnce()
     expect(accounts.register.mock.calls[0][0].profile.age).toBe(24)
-    expect(text(renderer!.root)).toContain('3/3 자세 등록')
+    expect(renderer!.root.findAllByType(SetupPage)).toHaveLength(1)
   })
 
   it('asks the server day again on opening 기록·달력, at most once a minute (ADR 0029)', async () => {

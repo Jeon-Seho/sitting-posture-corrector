@@ -4,7 +4,6 @@ import { CalendarDots, ChartBar, DeveloperCode, GearSix, Pulse, type Icon } from
 export type Page =
   | 'home'
   | 'setup'
-  | 'posture'
   | 'session'
   | 'collection'
   | 'dashboard'
@@ -17,8 +16,8 @@ export type Tab = 'measure' | 'records' | 'calendar' | 'settings' | 'developer'
 
 /**
  * Preparation, posture registration, live measurement and results live in "측정하기"
- * (2026-10-13: one flow again). Without a registered posture it registers first and then
- * measures; with one it measures at once. `posture` is the "register again" route.
+ * (2026-10-13: one flow again). Every measurement registers its posture first and then
+ * measures (ADR 0055, 2026-12-01).
  * 기록 shows today; 달력 picks any other day (2026-10-13 split).
  */
 export const NAV_TABS: { tab: Tab; label: string; icon: Icon }[] = [
@@ -46,4 +45,4 @@ export function resolvePage(page: Page, measuring: boolean): Page {
   return page
 }
 
-export const CAMERA_PAGES: Page[] = ['setup', 'posture', 'session', 'collection']
+export const CAMERA_PAGES: Page[] = ['setup', 'session', 'collection']

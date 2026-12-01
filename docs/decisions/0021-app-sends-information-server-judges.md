@@ -67,8 +67,8 @@
 4. 결과를 **B1 `POST /baselines`** `{registration_id, calibration_ms, sample_count, landmarks}`로 보낸다.
    `registration_id`는 촬영 한 번마다 앱이 만드는 UUID이고, 502·503·응답 없음은 같은 본문으로 1·2·4초 뒤 최대 3번 다시 보낸다(B1은 같은 `registration_id`·좌표에 같은 행을 돌려준다).
    등록 시각은 서버가 정한다([ADR 0028](0028-server-time-for-baseline-registration.md), DB V2.5).
-5. 응답의 `baseline_id`가 현재 기준이고 S1에 쓴다. 앱을 켜거나 로그인하면 **B2 `GET /baselines/current`**로 받는다.
-   B2를 받기 전에는 등록을 시작하지 않는다(서버에 이미 기준이 있을 수 있음). 404면 등록부터.
+5. 응답의 `baseline_id`를 S1에 쓴다. **12/01부터 측정할 때마다 등록하고 바로 측정하며, 측정이 끝나면 앱은 그 기준을 다시 쓰지 않는다**([ADR 0055](0055-baseline-per-measurement.md)).
+   그래서 B2 `GET /baselines/current`는 부르지 않는다. (이전: 앱을 켜거나 로그인하면 B2로 받고, 받기 전에는 등록을 시작하지 않았다.)
 6. 이 PC에는 기준 자세를 저장하지 않는다. WS 등록(`purpose:"calibration"`)은 쓰지 않는다(BE 구현을 남길지는 BE가 정한다).
 7. 이유: 평균 계산을 FE 몫으로 정했고(10/20 회의), 단순 평균은 서버 WS 등록(BE 명세 11.4)이 하던 계산과 같아 어느 쪽으로 등록해도 기준의 뜻이 같다.
 

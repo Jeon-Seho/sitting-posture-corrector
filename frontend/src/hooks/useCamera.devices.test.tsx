@@ -224,9 +224,10 @@ describe('several cameras (synthetic devices only)', () => {
     expect(camera.state).toBe('error')
   })
 
-  it('keeps the one posture when switching cameras, without asking to register again (plan 0053)', async () => {
+  it('does not take a posture from the server when the camera opens or changes (ADR 0055)', async () => {
     const calibrationId = '22222222-2222-4222-8222-222222222222'
     const joint = { x: 0.5, y: 0.5 }
+    // A posture an earlier measurement registered stays on the server; the app does not reuse it.
     installFakeBaselineServer(
       baselineResponse(
         {
@@ -246,10 +247,8 @@ describe('several cameras (synthetic devices only)', () => {
     )
     mount()
     await connect()
-    // Registered on the server (no camera kept), used as is on either camera.
     expect(camera.deviceId).toBe(BUILT_IN)
-    expect(camera.calibrationId).toBe(calibrationId)
-    expect(camera.baseline).not.toBeNull()
+    expect(camera.calibrationId).toBeNull()
     await act(async () => {
       camera.chooseMainCamera(USB)
     })
@@ -257,6 +256,6 @@ describe('several cameras (synthetic devices only)', () => {
       vi.advanceTimersByTime(100)
     })
     expect(camera.deviceId).toBe(USB)
-    expect(camera.calibrationId).toBe(calibrationId)
+    expect(camera.calibrationId).toBeNull()
   })
 })

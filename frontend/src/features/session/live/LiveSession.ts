@@ -132,7 +132,7 @@ const CLOSED: Record<string, { message: string; failed: boolean; lost?: boolean 
   unauthorized: { message: '로그인이 만료됐어요. 다시 로그인해 주세요.', failed: true },
   not_owner: { message: '측정을 이어갈 수 없어요. 다시 시작해 주세요.', failed: true },
   bad_message: { message: '측정을 이어갈 수 없어요. 다시 시작해 주세요.', failed: true },
-  no_baseline: { message: '기준 자세가 없어요. 설정에서 자세를 등록해 주세요.', failed: true },
+  no_baseline: { message: '기준 자세가 없어요. 측정하기에서 다시 시작하면 먼저 등록해요.', failed: true },
   session_lost: { message: '서버에서 측정이 끝났어요. 저장이 확인되면 기록에 나와요.', failed: false, lost: true },
   server_shutdown: { message: '서버 연결이 끊겨 측정을 마쳤어요. 저장이 확인되면 기록에 나와요.', failed: false, lost: true },
   limit_reached: { message: '한 번에 측정할 수 있는 시간을 넘어 측정을 마쳤어요.', failed: false },
@@ -260,7 +260,7 @@ export class LiveSession {
       const error = cause instanceof ApiError ? cause : new ApiError('server', MESSAGES.server)
       const message =
         error.code === 'BASELINE_REQUIRED'
-          ? '기준 자세가 없어요. 설정에서 자세를 등록해 주세요.'
+          ? '기준 자세가 없어요. 측정하기에서 다시 시작하면 먼저 등록해요.'
           : error.code === 'MEASUREMENT_IN_PROGRESS'
             ? MEASURING_ELSEWHERE
             : error.message

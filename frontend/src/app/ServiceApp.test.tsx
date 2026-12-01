@@ -90,8 +90,6 @@ describe('service recovery and saving with synthetic storage only', () => {
       progress: null,
       registering: false,
       registrationError: null,
-      baselineLoading: false,
-      baselineError: null,
       quality: false,
       error: '',
       devices: [],
@@ -106,7 +104,7 @@ describe('service recovery and saving with synthetic storage only', () => {
       connect: vi.fn(),
       calibrate: vi.fn(),
       cancelCalibration: vi.fn(),
-      reloadBaseline: vi.fn(),
+    forgetBaseline: vi.fn(),
       setOverlayEnabled: vi.fn(),
       setVisualMode: vi.fn(),
       reassemble: vi.fn(),
@@ -408,38 +406,6 @@ describe('service recovery and saving with synthetic storage only', () => {
     expect(renderer!.root.findByType(LiveSessionPage).props.session.baselineId).toBe(BASELINE_ID)
     expect(controls.camera.calibrate).toHaveBeenCalledOnce()
   })
-  it('waits for the server posture before asking to register (B2 on start)', () => {
-    controls.camera.state = 'on'
-    controls.camera.quality = true
-    controls.camera.baselineLoading = true
-    mount()
-    login()
-    click('측정하기')
-    advance(5000)
-    expect(controls.camera.calibrate).not.toHaveBeenCalled()
-    controls.camera.baseline = { ...BASELINE }
-    controls.camera.calibrationId = BASELINE_ID
-    controls.camera.baselineLoading = false
-    rerender()
-    advance(5000)
-    expect(controls.camera.calibrate).not.toHaveBeenCalled()
-  })
-  it('lets the user load again or register when B2 failed, without registering by itself', () => {
-    controls.camera.state = 'on'
-    controls.camera.quality = true
-    controls.camera.baselineError = '서버에 연결하지 못했어요. 연결을 확인한 뒤 다시 불러와 주세요.'
-    mount()
-    login()
-    click('측정하기')
-    advance(5000)
-    expect(controls.camera.calibrate).not.toHaveBeenCalled()
-    expect(text(renderer!.root.findByType(SetupPage))).toContain('등록한 기준 자세를 불러오지 못했어요')
-    click('다시 불러오기')
-    expect(controls.camera.reloadBaseline).toHaveBeenCalledOnce()
-    click('새로 등록')
-    advance(3500)
-    expect(controls.camera.calibrate).toHaveBeenCalledOnce()
-  })
   it('starts at once from the camera view when a posture is registered', () => {
     controls.camera.state = 'on'
     controls.camera.quality = true
@@ -511,16 +477,12 @@ describe('service recovery and saving with synthetic storage only', () => {
     advance(5000)
     expect(renderer!.root.findAllByType(LiveSessionPage)).toHaveLength(0)
   })
-  it('turns the camera on from the camera view, with a posture or not', () => {
+  it('turns the camera on from the camera view and says the posture is registered first (ADR 0055)', () => {
     mount()
     login()
     click('측정하기')
     expect(renderer!.root.findAllByType('button').some((b) => text(b) === '카메라 켜기')).toBe(true)
-    controls.camera.baseline = { ...BASELINE }
-    controls.camera.calibrationId = BASELINE_ID
-    rerender()
-    expect(text(renderer!.root.findByType(SetupPage))).toContain('등록한 기준 자세로 바로')
-    expect(renderer!.root.findAllByType('button').some((b) => text(b) === '카메라 켜기')).toBe(true)
+    expect(text(renderer!.root.findByType(SetupPage))).toContain('기준 자세를 등록하고 바로 측정을 시작해요')
   })
   it('asks to sit back and waits while the shoulders are at the bottom edge (F7)', () => {
     controls.camera.state = 'on'
@@ -579,33 +541,14 @@ describe('service recovery and saving with synthetic storage only', () => {
     expect(controls.camera.cancelCalibration).toHaveBeenCalled()
     expect(text(renderer!.root.findByType(SetupPage))).toContain('자세를 알아보기 어려워요')
   })
-  it('registers again from 설정 and ends with a choice instead of measuring', () => {
-    controls.camera.state = 'on'
-    controls.camera.quality = true
-    controls.camera.baseline = { ...BASELINE }
-    controls.camera.calibrationId = BASELINE_ID
+  it('says in 설정 that the posture is registered at each measurement, with no register button (ADR 0055)', () => {
     mount()
     login()
     click('설정')
-    act(() => renderer!.root.findByType(SettingsPage).props.onRegisterAgain())
-    const setup = renderer!.root.findByType(SetupPage)
-    expect(setup.props.registerAgain).toBe(true)
-    expect(text(setup)).toContain('설정으로')
-    advance(3100)
-    expect(controls.camera.calibrate).toHaveBeenCalledOnce()
-    controls.camera.registering = true
-    rerender()
-    advance(100)
-    controls.camera.baseline = { ...BASELINE, baselineId: '33333333-3333-4333-8333-333333333333' }
-    controls.camera.calibrationId = '33333333-3333-4333-8333-333333333333'
-    controls.camera.registering = false
-    rerender()
-    advance(100)
-    // From settings it ends with a choice instead of measuring by itself.
-    expect(text(renderer!.root.findByType(SetupPage))).toContain('새 기준 자세를 등록했어요')
-    expect(renderer!.root.findAllByType(LiveSessionPage)).toHaveLength(0)
-    click('설정으로')
-    expect(renderer!.root.findAllByType(SettingsPage)).toHaveLength(1)
+    act(() => renderer!.root.findByType(SettingsPage).props.onSection('camera'))
+    const settings = text(renderer!.root.findByType(SettingsPage))
+    expect(settings).toContain('기준 자세는 측정할 때마다 등록해요')
+    expect(settings).not.toContain('기준 자세 다시 등록')
   })
 
   describe('local sign-up before the account server exists', () => {
@@ -668,36 +611,9 @@ describe('service recovery and saving with synthetic storage only', () => {
       expect(account.email).toBe('synthetic@example.com')
       expect(account.consents.agreed).toEqual({ C1: true, C2: true, C3: false, C4: true, C5: true, C6: true })
       expect([...data.values()].some((value) => value.includes('synthetic-password-1'))).toBe(false)
-      // Step 3 (optional posture registration) is shown before entering the app.
-      // It reuses the 측정하기 registration in its 다시 등록 mode (never starts a measurement).
-      expect(renderer!.root.findByType(SetupPage).props.registerAgain).toBe(true)
-      expect(text(renderer!.root)).toContain('3/3 자세 등록 (선택)')
-      // Without the hidden capture element the camera cannot connect before the app shell exists.
-      expect(renderer!.root.findAll((node) => node.type === 'video' && node.props.className === 'capture-source')).toHaveLength(1)
-      // The camera is off in this test, so skipping is offered as the main action.
-      click('카메라 없이 넘어가기')
-      expect(text(renderer!.root)).not.toContain('3/3 자세 등록')
-      expect(renderer!.root.findByType(SetupPage).props.registerAgain).toBeFalsy()
-    })
-
-    it('enters 측정하기 after registering the posture in step 3', () => {
-      data.delete(KEYS.profile)
-      mount()
-      click('회원가입')
-      click('전체 동의')
-      act(() => renderer!.root.findByType(LoginPage).props.onSubmit())
-      type('email', 'synthetic@example.com')
-      type('password', 'pw')
-      type('name', '합성 가입')
-      type('age', 31)
-      type('occupation', '합성 직업')
-      act(() => renderer!.root.findByType(LoginPage).props.onSubmit())
-      // The camera turned on in step 3 must be reconnected to the app shell's capture element.
-      controls.camera.state = 'on'
-      act(() => renderer!.root.findByType(SetupPage).props.onStart())
-      expect(controls.camera.connect).toHaveBeenCalledOnce()
-      expect(text(renderer!.root)).not.toContain('3/3 자세 등록')
-      expect(renderer!.root.findByType(SetupPage).props.registerAgain).toBeFalsy()
+      // Two steps (ADR 0055): no posture step; the app opens on 측정하기.
+      expect(text(renderer!.root)).not.toContain('자세 등록 (선택)')
+      expect(renderer!.root.findAllByType(SetupPage)).toHaveLength(1)
     })
 
     it('keeps age and occupation when C3 is agreed and rejects an empty password', () => {

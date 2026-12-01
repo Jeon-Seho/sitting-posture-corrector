@@ -77,8 +77,7 @@ describe('posture registration with the real camera hook', () => {
     await act(async () => {
       await camera.connect()
     })
-    // The registration page arms the flow once B2 said nothing is registered (SetupPage).
-    expect(camera.baselineLoading).toBe(false)
+    // Every measurement registers its own posture (ADR 0055): the app holds none at start.
     expect(camera.baseline).toBeNull()
     act(() => flow.start())
   })

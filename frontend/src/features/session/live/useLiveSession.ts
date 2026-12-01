@@ -120,6 +120,8 @@ export function useLiveSession({ session, camera, service, alertsOn = true, open
       onEnded: (ended) => {
         record('session_ended', { phase: ended.phase, message: ended.message, lost: !!ended.lost, summary: ended.summary ?? null })
         latest.current.camera.stop()
+        // The posture belonged to this measurement: the next 「측정하기」 registers again (ADR 0055).
+        latest.current.camera.forgetBaseline()
         if (ended.lost) reportConnectionLost({ reason: 'realtime', session: latest.current.service.sessionLabel })
         latest.current.service.onEnded(ended, noteRef.current || ended.message)
       },

@@ -467,7 +467,7 @@ describe('server measurement over /realtime (synthetic server only)', () => {
     fetch.mockResolvedValueOnce(reply(409, { code: 'BASELINE_REQUIRED' }))
     const noBaseline = make()
     await noBaseline.start()
-    expect(noBaseline.state).toMatchObject({ phase: 'failed', message: '기준 자세가 없어요. 설정에서 자세를 등록해 주세요.', busy: false })
+    expect(noBaseline.state).toMatchObject({ phase: 'failed', message: '기준 자세가 없어요. 측정하기에서 다시 시작하면 먼저 등록해요.', busy: false })
 
     // Signed in on two devices: only one measures at a time (S1 409 MEASUREMENT_IN_PROGRESS).
     fetch.mockResolvedValueOnce(reply(409, { code: 'MEASUREMENT_IN_PROGRESS' }))

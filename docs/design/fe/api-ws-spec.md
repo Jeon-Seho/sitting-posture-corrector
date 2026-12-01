@@ -55,8 +55,8 @@
 | 404 | `BASELINE_NOT_FOUND` | 측정하기에서 자세 등록부터 |
 | 409 | `AUTH_CHANGED` | A4로 계정을 다시 받고 화면을 새로 그린다 |
 | 409 | `ACCOUNT_EXISTS` | 가입 2단계 이메일 칸 아래 안내 |
-| 409 | `BASELINE_REQUIRED` | 「기준 자세가 없어요. 설정에서 자세를 등록해 주세요」 |
-| 409 | `CONFLICT` | S1이면 설정·기준이 바뀐 것이라 W1·B2를 다시 받고 사용자가 다시 시작 |
+| 409 | `BASELINE_REQUIRED` | 「기준 자세가 없어요. 측정하기에서 다시 시작하면 먼저 등록해요.」 |
+| 409 | `CONFLICT` | S1이면 설정·기준이 바뀐 것이라 W1을 다시 받고 사용자가 다시 시작(기준은 측정하기에서 새로 등록) |
 | 409 | `MEASUREMENT_IN_PROGRESS` | S1(또는 `hello`)에서 같은 계정이 다른 기기에서 측정 중(그 기기의 측정 연결이 열려 있거나 그 기기 S1 뒤 30초 안). 「다른 기기에서 측정 중이에요. 그 기기에서 측정을 끝낸 뒤 다시 시작해 주세요.」 로그인은 여러 기기에서 그대로 된다 |
 | 410 | `EMAIL_VERIFICATION_REQUIRED` | 가입 이메일 인증을 켰을 때: 인증 안 함·만료·이메일 바꿈(A2), 코드 틀림·만료·5번 초과(A19). 메일 화면으로 보내 다시 인증 |
 | 429 | `LIMIT_REACHED` | S1이면 서버가 받을 수 있는 측정 수(진행 중 512개)를 넘은 것. 측정 실패 화면 「사람이 몰려 지금은 측정을 시작할 수 없어요…」와 「다시 시도」(바로 새 측정). 측정 중 시간 상한은 `closed(limit_reached)`로 온다 |
@@ -123,7 +123,7 @@ BE 명세에 번호가 없어 FE가 A9~A24를 붙였다. 요청과 응답은 [�
 | ID | 메서드 | API 이름 | URI | Query Params | 기능명 | 앱이 부르는 때 | 앱 사용 |
 |---|---|---|---|---|---|---|---|
 | [B1](#api-b1) | POST | 기준 자세 등록 | `/baselines` | | 기준 자세 등록 | 자세 등록 촬영이 끝났을 때(앱이 낸 관절 9개 평균, 5.4) | 사용 |
-| [B2](#api-b2) | GET | 현재 기준 자세 조회 | `/baselines/current` | | 기준 자세 등록 | 앱 시작·로그인 뒤 | 사용 |
+| [B2](#api-b2) | GET | 현재 기준 자세 조회 | `/baselines/current` | | 기준 자세 등록 | 12/01부터 부르지 않음(측정마다 새로 등록, ADR 0055) | 안 씀 |
 
 ### sessions | 측정 세션
 
@@ -160,11 +160,11 @@ S3(세션 종료 `POST /sessions/{id}/end`)·R3(기록 삭제 `DELETE /records/{
 
 요청과 응답은 7장이다.
 
-- **A2 가입:** 회원가입은 3단계다(① 약관 동의 ② 계정 정보, 여기서 A2 ③ 자세 등록 선택). 필수 동의 5종(`AGE_14_OVER`·`TERMS`·`ACCOUNT_INFO`·`POSE_COORDINATES`·`MEASUREMENT_RECORD`, `document_version` `service-v2`)은 항상 보낸다. 선택 정보(`OPTIONAL_PROFILE`)에 동의했으면 목록에 더하고 `age`·`occupation`을 채우고, 비동의면 둘 다 `null`. 목록은 `features/auth/consents.ts`의 `consentPayload()`. 200이면 로그인된 상태라 3단계로 간다.
-- **A3·A4 로그인:** A3 200의 `access_token`을 메모리에 두고 홈으로 간다. B2와 R1을 받는다. 앱 시작 때는 A8 200 → A4로 로그인 화면을 건너뛴다. 측정 중 비밀번호 변경·탈퇴를 하면 서버가 WS를 `closed(unauthorized)`로 닫는다. `hello`에는 `access_token`이 필수다.
+- **A2 가입:** 회원가입은 2단계다(① 약관 동의 ② 계정 정보, 여기서 A2). 자세 등록 단계는 12/01에 없앴다(ADR 0055). 필수 동의 5종(`AGE_14_OVER`·`TERMS`·`ACCOUNT_INFO`·`POSE_COORDINATES`·`MEASUREMENT_RECORD`, `document_version` `service-v2`)은 항상 보낸다. 선택 정보(`OPTIONAL_PROFILE`)에 동의했으면 목록에 더하고 `age`·`occupation`을 채우고, 비동의면 둘 다 `null`. 목록은 `features/auth/consents.ts`의 `consentPayload()`. 200이면 로그인된 상태라 홈(측정하기)으로 간다.
+- **A3·A4 로그인:** A3 200의 `access_token`을 메모리에 두고 홈으로 간다. R1을 받는다(기준 자세는 받지 않는다). 앱 시작 때는 A8 200 → A4로 로그인 화면을 건너뛴다. 측정 중 비밀번호 변경·탈퇴를 하면 서버가 WS를 `closed(unauthorized)`로 닫는다. `hello`에는 `access_token`이 필수다.
 - **W1·W2:** 프로필 화면은 저장 직전에 W1을 다시 받아 다른 화면에서 바뀌지 않았는지 확인하고, `profile`만 바꿔 W2로 보낸다. 설정 화면은 판정 기준을 바꿀 때마다 W1으로 최신 `profile`·`preferences`를 받아 그대로 두고 `rules`만 바꿔 W2로 보낸다(`features/storage/serverWorkspace.ts`). 연달아 바꾸면 마지막 요청의 결과만 쓴다. 저장에 실패하면 W1을 다시 받아 화면 값을 서버 값으로 되돌린다. 자세 알림(`alerts_on`)은 설정 화면에서 바꾸지 않는다. W2는 `{profile, rules, preferences}` 세 개를 모두 보내고 다음 측정부터 적용된다. W1 응답의 `records`는 읽지 않는다(기록은 R1). 서버가 이 칸을 빼기로 했다(FE 제안서 요구 11).
-- **B1·B2:** 5.4.
-- **S1:** `{policy, baseline_id}`. `policy`는 W1에서 받은 판정 기준을 ms로(1장), `baseline_id`는 B2(또는 방금 B1) 값. 응답을 받은 순간이 `t_ms` 0이다. 알림 여부는 서버가 계정 값을 세션에 고정해 `alert` 전송으로 정한다. 응답을 못 받으면 같은 UUID·같은 본문으로 다시 보낸다.
+- **B1:** 5.4. B2는 12/01부터 부르지 않는다(ADR 0055).
+- **S1:** `{policy, baseline_id}`. `policy`는 W1에서 받은 판정 기준을 ms로(1장), `baseline_id`는 이번 측정 직전에 받은 B1 값. 응답을 받은 순간이 `t_ms` 0이다. 알림 여부는 서버가 계정 값을 세션에 고정해 `alert` 전송으로 정한다. 응답을 못 받으면 같은 UUID·같은 본문으로 다시 보낸다.
 - **S4:** 측정 중 WS가 끊기면 서버가 마지막으로 받은 구간 끝에서 세션을 끝내고(BE `RealtimeHandler.afterConnectionClosed`), `ready` 5초를 넘기면 서버가 끝낸다. 세션은 WS로만 끝난다(REST 종료 S3는 지웠다, D-88). 남는 틈: S1은 됐는데 WS가 열리지 않았거나 `hello` 전에 끊기면 서버가 그 세션을 모른 채 열어 둔다(메모리에서만 6시간 뒤 빼고 DB 행은 `ended_at` NULL, `LiveSessions.evict`). 닫는 규칙은 아키텍처 v5.4에 BE 일로 남아 있지만, FE는 드문 경우라 요청하지 않기로 했다(11/16, 앱은 시작 실패를 오류 화면으로 처리). S4는 `end` 뒤 5초 안에 `closed`가 없을 때, 또는 `end` 뒤 WS가 먼저 닫혔을 때 바로 한 번.
 - **R1·R1b·T1:** 아래 4.5.
 
@@ -265,16 +265,16 @@ DB 규칙(V2.3)에 맞춰 앱이 지킬 것:
 | 분석 멈춤 | 연결 상태 칸에 안내 | `stalled` |
 | 마무리 | 측정을 마무리하고 있어요 | `end` 뒤 `closed` 전 |
 
-### 5.4 자세 등록 (B1·B2, ADR 0021)
+### 5.4 자세 등록 (B1)
 
-**3초 동안의 자세 평균은 앱(FE)이 내서 B1로 보낸다.** WS 등록은 쓰지 않는다. 앱은 측정하기(등록한 자세가 없을 때), 설정의 「다시 등록」, 회원가입 3단계(선택)에서 등록한다.
+**3초 동안의 자세 평균은 앱(FE)이 내서 B1로 보낸다.** WS 등록은 쓰지 않는다. **측정할 때마다** 측정하기에서 등록하고 바로 측정한다. 측정이 끝나면 앱은 그 기준을 버린다(12/01, [ADR 0055](../../decisions/0055-baseline-per-measurement.md)). 회원가입·설정에서는 등록하지 않는다.
 
 | 단계 | 앱 | 서버 |
 |---|---|---|
 | 1 | 얼굴·어깨가 보이면 3·2·1 뒤 촬영. 판정 가능 프레임(코·양 어깨 visibility 0.65 이상, 화면 2% 안쪽, 어깨 폭이 화면 너비 10% 이상, 양 귀 좌표 있음)만 쓰고, 쓸 수 없는 프레임이나 1초 넘는 빈틈이 있으면 처음부터 다시 센다 | — |
 | 2 | 3초가 지나고 20장 이상이면 관절 9개 x·y를 **쓴 프레임 수로 나눈 단순 평균**(소수 5자리). 평균이 0~1 밖이면 보내지 않고 「화면 안으로」 안내 | — |
 | 3 | B1 `{registration_id(촬영마다 새 UUID), calibration_ms, sample_count, landmarks}`. 502·503·응답 없음은 같은 본문(같은 `registration_id`)으로 재시도. `registered_at`은 보내지 않는다(보내면 400) | 새 행 저장(다시 등록할 때마다 새 행, 이력 보존), `baseline_id`와 **서버가 받은 시각** `registered_at` 응답. 같은 `registration_id`에 같은 좌표면 그 행, 다른 좌표면 409 |
-| 4 | 응답의 `baseline_id`가 현재 기준. 앱을 켜거나 로그인하면 B2로 받는다(받기 전에는 등록을 시작하지 않음). 404면 등록부터. B2가 실패하면(연결·서버 오류) 서버에 기준이 있을 수 있어 등록을 자동으로 시작하지 않고 「다시 불러오기」·「새로 등록」을 고르게 한다 | — |
+| 4 | 응답의 `baseline_id`로 바로 S1을 보낸다. 측정이 끝나면(종료·끊김·실패) 앱은 이 기준을 버리고, 다음 측정은 1부터 한다. B2(서버의 예전 기준)는 부르지 않는다 | 행은 지우지 않는다(세션이 FK-27로 가리킴) |
 
 기준 특징값은 저장하지 않고 판정 때 서버가 좌표에서 계산한다. 이 PC에는 기준을 저장하지 않는다.
 
@@ -284,8 +284,8 @@ DB 규칙(V2.3)에 맞춰 앱이 지킬 것:
 
 | 단계 | 앱 | 서버 |
 |---|---|---|
-| 1 | (앱 시작 때) B2 | 200 기준 / 404 → 자세 등록 |
-| 2 | 「측정 시작」 → S1 `PUT /sessions/{id}` `{policy, baseline_id}` | 200 `SessionView` (= `t_ms` 0) |
+| 1 | 측정하기에서 자세 등록(5.4) → B1 | 201 `baseline_id` |
+| 2 | 등록이 끝나면 바로 S1 `PUT /sessions/{id}` `{policy, baseline_id}` | 200 `SessionView` (= `t_ms` 0) |
 | 3 | WS 연결 → `hello {purpose:"measure", session_id}` | `ready` (5초 안) |
 | 4 | 프레임마다 `features {items:[구간 1개]}`(밀린 구간부터) | 구간마다 `observation` → (사건이 있으면 `decision` → `alert`) → `ack` → `progress` |
 | 5 | 「측정 종료」 → `end {end_ms}` | `decision(session_ended)` → `closed(ended)` (5초 안) |
@@ -314,8 +314,8 @@ sequenceDiagram
 | 단계 | 앱 | 서버 |
 |---|---|---|
 | 1 | 가입: A2(4장) / 로그인: A3 | 200 사용자 + access 토큰(본문)·refresh 쿠키 / 409 `ACCOUNT_EXISTS` / 401 / 403 `ACCOUNT_CLOSED` |
-| 2 | W1, B2, R1 | 판정 기준, 기준, 기록 |
-| 3 | 가입이면 3단계 자세 등록(5.4, 선택), 로그인이면 홈 | — |
+| 2 | W1, R1 | 판정 기준, 기록 |
+| 3 | 가입·로그인 모두 홈(측정하기). 자세는 측정할 때 등록(5.4) | — |
 
 ### 6.3 측정 중 끊김
 
@@ -784,7 +784,7 @@ refresh 쿠키로 새 access 토큰과 새 refresh 토큰을 받아 로그인을
 
 #### 요구사항
 
-앱이 3초 동안 판정 가능 프레임으로 낸 관절 9개 평균을 기준 자세로 저장한다. 앱 쪽 절차는 [5.4](#54-자세-등록-b1b2-adr-0021)다.
+앱이 3초 동안 판정 가능 프레임으로 낸 관절 9개 평균을 기준 자세로 저장한다. 앱 쪽 절차는 [5.4](#54-자세-등록-b1)다.
 
 #### Request
 
@@ -859,12 +859,12 @@ refresh 쿠키로 새 access 토큰과 새 refresh 토큰을 받아 로그인을
 - **API 이름:** 현재 기준 자세 조회
 - **기능명:** 기준 자세 등록
 - **메서드:** GET
-- **완성도 체크:** 구현됨
+- **완성도 체크:** 구현됨(서버). **앱은 12/01부터 부르지 않는다**([ADR 0055](../../decisions/0055-baseline-per-measurement.md): 측정마다 새로 등록)
 - **인증:** 로그인 필요, 계정 헤더
 
 #### 요구사항
 
-앱을 켜거나 로그인할 때 등록한 기준 자세가 있는지 확인한다.
+사용자의 가장 최근 기준 자세를 돌려준다. 앱은 쓰지 않으며, 서버 API는 그대로 둔다(정리는 서버 몫).
 
 #### Request
 
@@ -907,7 +907,7 @@ refresh 쿠키로 새 access 토큰과 새 refresh 토큰을 받아 로그인을
 | `policy.recovery_ms` | long | 필수 | 500ms 단위 |
 | `policy.reminder_ms` | long | 필수 | 1,000ms 단위 |
 | `policy.threshold` | number | 필수 | 0 초과 1 이하 |
-| `baseline_id` | UUID | 필수 | B2의 `baseline_id` |
+| `baseline_id` | UUID | 필수 | 이번 측정 직전 B1의 `baseline_id` |
 
 ```json
 {

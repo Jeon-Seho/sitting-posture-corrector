@@ -165,7 +165,6 @@ describe('camera lifecycle with fake tracks and synthetic landmarks only', () =>
     Object.assign(camera.videoRef, { current: video })
     await connect()
     await calibrate()
-    await act(async () => { await camera.reloadBaseline() })
     expect(camera.baseline).toBeNull()
     expect(camera.progress).toBeNull()
     expect(server.posts).toHaveLength(0)
@@ -243,37 +242,23 @@ describe('camera lifecycle with fake tracks and synthetic landmarks only', () =>
     expect(server.posts).toHaveLength(before)
     expect(camera.progress).toBeNull()
   })
-  it('loads the registered posture from the server instead of this PC', async () => {
+  it('never loads an earlier posture from the server; each measurement registers its own (ADR 0055)', async () => {
     await connect()
     await calibrate()
-    const id = camera.calibrationId
-    act(() => renderer?.unmount())
-    act(() => {
-      renderer = create(<Probe />)
-    })
-    expect(camera.calibrationId).toBeNull()
-    await settle()
-    expect(camera.calibrationId).toBe(id)
-    expect(camera.baseline).not.toBeNull()
-  })
-  it('says when the registered posture could not be loaded and clears it on a successful reload', async () => {
-    await connect()
-    await calibrate()
-    const id = camera.calibrationId
-    act(() => renderer?.unmount())
-    server.failCurrent.push(0)
-    act(() => {
-      renderer = create(<Probe />)
-    })
-    await settle()
-    expect(camera.baselineLoading).toBe(false)
+    expect(camera.calibrationId).not.toBeNull()
+    expect(server.posts).toHaveLength(1)
+    // The measurement ended: the app forgets it and the next one has to register again.
+    act(() => camera.forgetBaseline())
     expect(camera.baseline).toBeNull()
-    expect(camera.baselineError).toBe('서버에 연결하지 못했어요. 연결을 확인한 뒤 다시 불러와 주세요.')
-    await act(async () => {
-      await camera.reloadBaseline()
+    expect(camera.calibrationId).toBeNull()
+    // A new app start does not ask the server (no B2) either.
+    act(() => renderer?.unmount())
+    act(() => {
+      renderer = create(<Probe />)
     })
-    expect(camera.baselineError).toBeNull()
-    expect(camera.calibrationId).toBe(id)
+    await settle()
+    expect(camera.baseline).toBeNull()
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/baselines/current'))).toBe(false)
   })
   it('cancels pending permission requests and stops late-arriving tracks', async () => {
     const request = defer<MediaStream>()

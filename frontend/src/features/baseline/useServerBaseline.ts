@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { beginCapture, observeCapture, type LandmarkCapture } from './landmarkCapture'
-import { fetchCurrentBaseline, registerBaseline, type ServerBaseline } from './client'
+import { registerBaseline, type ServerBaseline } from './client'
 import { ApiError } from '../platform/api'
-import { getServerAuth, subscribeServerAuth } from '../platform/serverAuth'
+import { subscribeServerAuth } from '../platform/serverAuth'
 import type { Observation } from '../camera/types'
 import { baselinePoints, nineJoints, record, recordingOn } from '../judgementRecord/recorder'
 
 const OUT_OF_FRAME = '얼굴과 양쪽 어깨가 화면 안에 들어오게 앉은 뒤 다시 등록해 주세요.'
-const BASELINE_LOAD_FAILED = '서버에 연결하지 못했어요. 연결을 확인한 뒤 다시 불러와 주세요.'
 
-/** Server registration is optional: /dev consumes the same camera frames locally. */
+/**
+ * The posture of this measurement (ADR 0055, 2026-12-01): registered right before each
+ * measurement (B1) and forgotten when it ends, so the next one registers again in the same seat
+ * and camera state. The server's earlier postures are never loaded (no B2); they stay in the DB
+ * because past sessions point at them. /dev consumes the same camera frames locally.
+ */
 export function useServerBaseline(enabled: boolean) {
   const capture = useRef<LandmarkCapture | null>(null)
   const saving = useRef(false)
@@ -17,46 +21,22 @@ export function useServerBaseline(enabled: boolean) {
   const [baseline, setBaseline] = useState<ServerBaseline | null>(null)
   const [registering, setRegistering] = useState(false)
   const [registrationError, setRegistrationError] = useState<string | null>(null)
-  const [baselineLoading, setBaselineLoading] = useState(() => enabled && !!getServerAuth())
-  const [baselineError, setBaselineError] = useState<string | null>(null)
   const [progress, setProgress] = useState<number | null>(null)
 
   const applyBaseline = useCallback((saved: ServerBaseline | null) => {
     setBaseline(saved)
-    setBaselineError(null)
   }, [])
-
-  const reloadBaseline = useCallback(async () => {
-    if (!enabled) return
-    if (!getServerAuth()) {
-      applyBaseline(null)
-      setBaselineLoading(false)
-      return
-    }
-    setBaselineLoading(true)
-    setBaselineError(null)
-    try {
-      const saved = await fetchCurrentBaseline()
-      if (mounted.current) applyBaseline(saved)
-    } catch (cause) {
-      console.error('[hooks/useCamera.ts:reloadBaseline] Operation failed', cause)
-      if (mounted.current)
-        setBaselineError(cause instanceof ApiError && cause.kind === 'signed_out' ? cause.message : BASELINE_LOAD_FAILED)
-    } finally {
-      if (mounted.current) setBaselineLoading(false)
-    }
-  }, [applyBaseline, enabled])
+  /** The measurement is over (or another account signed in): the next one registers again. */
+  const forget = useCallback(() => setBaseline(null), [])
 
   useEffect(() => {
     mounted.current = true
-    if (!enabled) return () => { mounted.current = false }
-    void reloadBaseline()
-    const unsubscribe = subscribeServerAuth(() => void reloadBaseline())
+    const unsubscribe = enabled ? subscribeServerAuth(forget) : () => {}
     return () => {
       mounted.current = false
       unsubscribe()
     }
-  }, [enabled, reloadBaseline])
+  }, [enabled, forget])
 
   const save = useCallback((captured: Parameters<typeof registerBaseline>[0]) => {
     saving.current = true
@@ -125,6 +105,6 @@ export function useServerBaseline(enabled: boolean) {
   const cancel = useCallback(() => { clearCapture(); setProgress(null) }, [clearCapture])
   const resetProgress = useCallback(() => setProgress(null), [])
 
-  return { baseline, registering, registrationError, baselineLoading, baselineError, progress,
-    reloadBaseline, observe, begin, clearCapture, interruptCapture, cancel, resetProgress }
+  return { baseline, registering, registrationError, progress,
+    forget, observe, begin, clearCapture, interruptCapture, cancel, resetProgress }
 }

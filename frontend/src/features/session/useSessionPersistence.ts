@@ -109,8 +109,10 @@ export function useSessionPersistence({ session, setSession, ended, workspace, c
       setError('카메라 연결과 기준 등록을 완료한 뒤 시작해 주세요.')
       return false
     }
+    // Every measurement registers its own posture first (ADR 0055): 측정하기 (`home` while not
+    // measuring) does it, then starts.
     if (!camera.calibrationId) {
-      setError('기준 자세가 없어요. 설정에서 자세를 등록해 주세요.')
+      go('home')
       return false
     }
     const baselineId = camera.calibrationId
