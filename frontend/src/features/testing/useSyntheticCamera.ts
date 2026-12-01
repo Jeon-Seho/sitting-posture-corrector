@@ -49,8 +49,8 @@ export function useCamera(options: { baselineMode?: 'server' | 'local' } = {}): 
   const [shoulders, setShoulders] = useState<ShoulderState | null>(null)
   const [framing, setFraming] = useState<'ok' | 'low' | null>(null)
   const {
-    baseline, registering, registrationError, baselineLoading, baselineError,
-    progress, reloadBaseline, observe: observeBaseline, begin: beginBaseline,
+    baseline, registrationError,
+    progress, forget: forgetBaseline, observe: observeBaseline, begin: beginBaseline,
     cancel: cancelCalibration,
   } = useServerBaseline(options.baselineMode !== 'local')
   const [visual, setVisual] = useState<VisualOptions>({
@@ -80,8 +80,10 @@ export function useCamera(options: { baselineMode?: 'server' | 'local' } = {}): 
       setShoulders(null)
       setFraming(null)
       cancelCalibration()
+      // Same as the real camera: a posture belongs to one camera opening (ADR 0055).
+      forgetBaseline()
     },
-    [releasePreview, cancelCalibration]
+    [releasePreview, cancelCalibration, forgetBaseline]
   )
   useEffect(
     () => {
@@ -210,7 +212,6 @@ export function useCamera(options: { baselineMode?: 'server' | 'local' } = {}): 
     deviceId: state === 'on' ? 'explicit-synthetic-device' : '',
     mainDeviceId: '',
     mainMissing: false,
-    baselineInfo: null,
     trackingFps: null,
     setTrackingFps: () => {},
     tryTrackingFps: () => {},
@@ -224,11 +225,8 @@ export function useCamera(options: { baselineMode?: 'server' | 'local' } = {}): 
     baseline,
     calibrationId: baseline?.baselineId ?? null,
     progress,
-    registering,
     registrationError,
-    baselineLoading,
-    baselineError,
-    reloadBaseline,
+    forgetBaseline,
     lastFrame,
     connect,
     stop,

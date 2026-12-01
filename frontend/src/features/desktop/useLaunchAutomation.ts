@@ -7,10 +7,8 @@ import { desktopBridge } from './bridge'
  * connect the camera once the signed-in measure screen is showing. It runs at most once
  * per app start, so turning the camera off afterwards is respected.
  *
- * The personal baseline is not persisted yet, so the user still confirms it before
- * measuring. Once the platform stores baselines (POST /api/baselines, see
- * docs/design/frontend-platform-seams.md), this is the place to restore the saved
- * baseline and start measuring without a click.
+ * Turning the camera on is all it does: 측정하기 then registers this measurement's posture and
+ * starts measuring by itself (ADR 0055), the same as a click on 「카메라 켜기」 on the web.
  */
 export function useLaunchAutomation({ camera, ready }: { camera: CameraController; ready: boolean }) {
   const settled = useRef(false)

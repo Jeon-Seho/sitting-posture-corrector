@@ -42,8 +42,6 @@ export type ComparisonConditions = {
   sources: { source: RecordSource; sessions: number }[]
   settings: { rules: Rules; sessions: number }[]
   missingSettings: number
-  baselineIds: string[]
-  missingBaselineIds: number
   unconfirmedServerSessions: number
 }
 
@@ -78,8 +76,6 @@ export function comparisonConditions(records: RecordItem[]): ComparisonCondition
     sources: [],
     settings: [],
     missingSettings: 0,
-    baselineIds: [],
-    missingBaselineIds: 0,
     unconfirmedServerSessions: 0,
   }
   for (const record of records) {
@@ -95,13 +91,9 @@ export function comparisonConditions(records: RecordItem[]): ComparisonCondition
       else conditions.settings.push({ rules: { ...rules }, sessions: 1 })
     } else conditions.missingSettings += 1
 
+    // No baseline grouping (12/01, ADR 0055): every measurement has its own posture, and the
+    // server's `baseline_id` is derived from the session id, so comparing them says nothing.
     const server = record.server
-    if (record.mode === 'camera') {
-      if (!server) conditions.missingBaselineIds += 1
-      else if (!conditions.baselineIds.includes(server.baselineId)) {
-        conditions.baselineIds.push(server.baselineId)
-      }
-    }
     if (server && !server.confirmed) conditions.unconfirmedServerSessions += 1
   }
   return conditions
@@ -117,16 +109,6 @@ export function comparisonWarnings(conditions: ComparisonConditions): string[] {
   if (conditions.settings.length > 1) {
     warnings.push(
       '적용 설정이 다릅니다. 이탈 확정·복귀 확인·재알림 시간과 변화 기준의 차이가 결과에 영향을 줄 수 있습니다.',
-    )
-  }
-  if (conditions.baselineIds.length > 1) {
-    warnings.push(
-      '개인 기준 ID가 서로 다릅니다. 다시 등록한 기준으로 측정한 기록이 함께 포함됩니다.',
-    )
-  }
-  if (conditions.missingBaselineIds > 0) {
-    warnings.push(
-      '일부 웹캠 기록에 개인 기준 ID가 없어 같은 기준으로 측정했는지 확인할 수 없습니다.',
     )
   }
   if (conditions.missingSettings > 0) warnings.push('일부 기록에 적용 설정이 남아 있지 않습니다.')
