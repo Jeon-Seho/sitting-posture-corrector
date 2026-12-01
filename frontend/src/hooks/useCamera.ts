@@ -114,7 +114,10 @@ export function useCamera(options: { baselineMode?: 'server' | 'local' } = {}) {
     canvas?.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height)
     lastFrame.current = 0
     clearCapture()
-  }, [clearLoadingTimer, clearCapture])
+    // A posture belongs to one camera opening (ADR 0055): turned off, reopened or switched, the
+    // seat or the picture may differ, so the next measurement registers again.
+    forgetBaseline()
+  }, [clearLoadingTimer, clearCapture, forgetBaseline])
 
   const stop = useCallback(() => {
     release()

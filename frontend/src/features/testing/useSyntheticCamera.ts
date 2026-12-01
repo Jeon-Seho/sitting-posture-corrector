@@ -80,8 +80,10 @@ export function useCamera(options: { baselineMode?: 'server' | 'local' } = {}): 
       setShoulders(null)
       setFraming(null)
       cancelCalibration()
+      // Same as the real camera: a posture belongs to one camera opening (ADR 0055).
+      forgetBaseline()
     },
-    [releasePreview, cancelCalibration]
+    [releasePreview, cancelCalibration, forgetBaseline]
   )
   useEffect(
     () => {

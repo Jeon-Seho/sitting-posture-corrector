@@ -251,6 +251,11 @@ describe('camera lifecycle with fake tracks and synthetic landmarks only', () =>
     act(() => camera.forgetBaseline())
     expect(camera.baseline).toBeNull()
     expect(camera.calibrationId).toBeNull()
+    // Registered but never measured, then the camera went off: not kept for a later start either.
+    await calibrate()
+    expect(camera.calibrationId).not.toBeNull()
+    act(() => camera.stop())
+    expect(camera.calibrationId).toBeNull()
     // A new app start does not ask the server (no B2) either.
     act(() => renderer?.unmount())
     act(() => {
@@ -353,19 +358,18 @@ describe('camera lifecycle with fake tracks and synthetic landmarks only', () =>
     expect(track.stop).toHaveBeenCalledOnce()
     expect(detect).not.toHaveBeenCalled()
   })
-  it('keeps the registered baseline when the camera is turned off and on again', async () => {
+  it('forgets the posture when the camera is turned off and on again, so it is registered again (ADR 0055)', async () => {
     await connect()
     await calibrate()
-    const registered = camera.baseline,
-      id = camera.calibrationId
-    expect(registered).not.toBeNull()
+    expect(camera.baseline).not.toBeNull()
     act(() => camera.stop())
     expect(camera.state).toBe('off')
+    expect(camera.baseline).toBeNull()
     await connect()
-    expect(camera.baseline).toBe(registered)
-    expect(camera.calibrationId).toBe(id)
+    expect(camera.baseline).toBeNull()
+    expect(camera.calibrationId).toBeNull()
   })
-  it('falls back to CPU and keeps the registered baseline on disconnection', async () => {
+  it('falls back to CPU, and forgets the posture when the camera is disconnected (ADR 0055)', async () => {
     vision.create.mockRejectedValueOnce(new Error('Synthetic GPU unavailable'))
     await connect()
     await calibrate()
@@ -373,8 +377,8 @@ describe('camera lifecycle with fake tracks and synthetic landmarks only', () =>
     act(() => track.onended?.())
     expect(camera.state).toBe('error')
     expect(camera.quality).toBe(false)
-    expect(camera.baseline).not.toBeNull()
-    expect(camera.calibrationId).not.toBeNull()
+    expect(camera.baseline).toBeNull()
+    expect(camera.calibrationId).toBeNull()
     expect(close).toHaveBeenCalledOnce()
   })
   it('recovers from the first GPU inference failure using CPU without reopening the camera', async () => {
