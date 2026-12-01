@@ -2,6 +2,7 @@ package org.posegood.api.account;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +29,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** 합성 주소·코드만 사용. 표의 조건부 UPDATE는 아래 가짜 저장소가 흉내 내고, 실제 표는 MySQL 통합 시험 대상이다. */
 class EmailVerificationServiceTest {
 	private static final Instant NOW = Instant.parse("2026-11-16T01:00:00Z");
+	/** 운영 기본값과 같게(계획 0101, 2026-12-01 — 찾기와 같은 5분). */
+	private static final Duration LIFETIME = Duration.ofMinutes(5);
+	private static final Duration RESEND = Duration.ofSeconds(60);
+	private static final EmailVerificationService.Settings SETTINGS =
+		new EmailVerificationService.Settings(true, LIFETIME, RESEND);
 	private PasswordResetMailer mailer;
 	private Clock clock;
 	private Rows rows;
@@ -111,13 +118,17 @@ class EmailVerificationServiceTest {
 			return row.consumed == null && at.isBefore(row.expires) ? row : null;
 		}
 
+		/** 실제 SQL과 같게: 틀린 것만 하나 세고, {@code limit}번째면 그 행을 끝낸다(consumed). */
 		@Override
-		public int attempt(long id, Instant at, int limit) {
+		public int miss(long id, Instant at, int limit) {
 			var row = open(id, at);
 			if (row == null || row.verified != null || row.attempts >= limit) {
 				return 0;
 			}
 			row.attempts++;
+			if (row.attempts >= limit) {
+				row.consumed = at;
+			}
 			return 1;
 		}
 
@@ -168,12 +179,12 @@ class EmailVerificationServiceTest {
 				}
 			}
 		};
-		service = new EmailVerificationService(true, rows, mailer, new RequestLimiter(clock), tx, clock);
+		service = new EmailVerificationService(SETTINGS, rows, mailer, new RequestLimiter(clock), tx, clock);
 	}
 
 	private String code() {
 		var code = ArgumentCaptor.forClass(String.class);
-		verify(mailer).sendVerification(eq("new@example.test"), code.capture(), eq(15L));
+		verify(mailer).sendVerification(eq("new@example.test"), code.capture(), eq(5L));
 		return code.getValue();
 	}
 
@@ -186,7 +197,7 @@ class EmailVerificationServiceTest {
 	void normalizedEmailAndSixCharacterCodeAreBoundToTheBrowserAndConsumedOnce() {
 		String id = service.request(" New@Example.test ", "client");
 		String code = code();
-		assertEquals(true, code.matches("[" + PasswordResetService.CODE_ALPHABET + "]{6}"));
+		assertEquals(true, code.matches("[" + MailCode.ALPHABET + "]{6}"));
 		assertThrows(ApiError.class, () -> service.confirm("another-browser", code));
 		service.confirm(id, code);
 		assertThrows(ApiError.class, () -> service.register(id, "other@example.test", () -> "bad"));
@@ -213,15 +224,57 @@ class EmailVerificationServiceTest {
 		assertThrows(ApiError.class, () -> service.register(null, "new@example.test", () -> "bad"));
 	}
 
+	/** 5번째로 틀리면 그 요청이 끝나(consumed) 맞는 코드도 410이다(계획 0101, 2026-12-01 찾기와 같게). */
 	@Test
-	void fiveWrongAttemptsInvalidateEvenTheCorrectCode() {
+	void fiveWrongCodesEndTheRequestEvenForTheCorrectCode() {
 		String id = service.request("new@example.test", "client");
 		String code = code();
+		for (int i = 0; i < 4; i++) {
+			assertThrows(ApiError.class, () -> service.confirm(id, wrong(code)));
+		}
+		assertNull(rows.rows.get(0).consumed);
+		assertThrows(ApiError.class, () -> service.confirm(id, wrong(code)));
+		assertEquals(5, rows.rows.get(0).attempts);
+		assertEquals(NOW, rows.rows.get(0).consumed);
+		assertThrows(ApiError.class, () -> service.confirm(id, code));
+		assertThrows(ApiError.class, () -> service.confirm(id, wrong(code)));
+		assertEquals(5, rows.rows.get(0).attempts);
+		assertNull(rows.rows.get(0).verified);
+	}
+
+	/** 맞은 확인은 세지 않는다 — 횟수는 틀린 코드의 수다. */
+	@Test
+	void correctCodeIsNotCounted() {
+		String id = service.request("new@example.test", "client");
+		service.confirm(id, code());
+		assertEquals(0, rows.rows.get(0).attempts);
+	}
+
+	/** 4번 틀린 뒤 5번째에 맞히면 통과하고 가입도 된다. */
+	@Test
+	void fourWrongCodesThenTheCorrectOnePasses() {
+		String id = service.request("new@example.test", "client");
+		String code = code();
+		for (int i = 0; i < 4; i++) {
+			assertThrows(ApiError.class, () -> service.confirm(id, wrong(code)));
+		}
+		service.confirm(id, code);
+		assertEquals(4, rows.rows.get(0).attempts);
+		assertEquals("created", service.register(id, "new@example.test", () -> "created"));
+	}
+
+	/** 인증을 마친 뒤 들어온 틀린 코드는 세지 않고 확인 증명도 그대로다. */
+	@Test
+	void wrongCodeAfterVerificationKeepsTheProof() {
+		String id = service.request("new@example.test", "client");
+		String code = code();
+		service.confirm(id, code);
 		for (int i = 0; i < 5; i++) {
 			assertThrows(ApiError.class, () -> service.confirm(id, wrong(code)));
 		}
-		assertEquals(5, rows.rows.get(0).attempts);
-		assertThrows(ApiError.class, () -> service.confirm(id, code));
+		assertEquals(0, rows.rows.get(0).attempts);
+		assertNull(rows.rows.get(0).consumed);
+		assertEquals("created", service.register(id, "new@example.test", () -> "created"));
 	}
 
 	@Test
@@ -240,7 +293,8 @@ class EmailVerificationServiceTest {
 	void codeIsAcceptedInLowerCaseWithSpacesOrDash() {
 		String id = service.request("new@example.test", "client");
 		String code = code();
-		service.confirm(id, " " + code.substring(0, 3).toLowerCase(java.util.Locale.ROOT) + "-" + code.substring(3) + " ");
+		String typed = code.substring(0, 3).toLowerCase(java.util.Locale.ROOT) + "-" + code.substring(3);
+		service.confirm(id, " " + typed + " ");
 		assertEquals("created", service.register(id, "new@example.test", () -> "created"));
 	}
 
@@ -272,9 +326,9 @@ class EmailVerificationServiceTest {
 	void serverRestartKeepsThePendingCodeButExpiryDoesNot() {
 		String id = service.request("new@example.test", "client");
 		String code = code();
-		var restarted = new EmailVerificationService(true, rows, mailer, new RequestLimiter(clock), tx, clock);
+		var restarted = new EmailVerificationService(SETTINGS, rows, mailer, new RequestLimiter(clock), tx, clock);
 		restarted.confirm(id, code);
-		when(clock.instant()).thenReturn(NOW.plusSeconds(900));
+		when(clock.instant()).thenReturn(NOW.plus(LIFETIME));
 		assertThrows(ApiError.class, () -> restarted.register(id, "new@example.test", () -> "late"));
 	}
 
@@ -282,8 +336,27 @@ class EmailVerificationServiceTest {
 	void expiredCodeIsRejected() {
 		String id = service.request("new@example.test", "client");
 		String code = code();
-		when(clock.instant()).thenReturn(NOW.plusSeconds(900));
+		when(clock.instant()).thenReturn(NOW.plus(LIFETIME));
 		assertThrows(ApiError.class, () -> service.confirm(id, code));
+	}
+
+	/** 확인 증명은 코드와 같은 수명이다(계획 0101, 2026-12-01 (가)): 받은 때부터 5분 안에 가입까지 끝내야 한다. */
+	@Test
+	void verifiedProofExpiresWithTheCode() {
+		String id = service.request("new@example.test", "client");
+		String code = code();
+		when(clock.instant()).thenReturn(NOW.plus(LIFETIME).minusSeconds(1));
+		service.confirm(id, code);
+		assertEquals("created", service.register(id, "new@example.test", () -> "created"));
+
+		when(clock.instant()).thenReturn(NOW.plus(RESEND));
+		String late = service.request("late@example.test", "client");
+		var codes = ArgumentCaptor.forClass(String.class);
+		verify(mailer).sendVerification(eq("late@example.test"), codes.capture(), eq(5L));
+		when(clock.instant()).thenReturn(NOW.plus(RESEND).plus(LIFETIME).minusSeconds(1));
+		service.confirm(late, codes.getValue());
+		when(clock.instant()).thenReturn(NOW.plus(RESEND).plus(LIFETIME));
+		assertThrows(ApiError.class, () -> service.register(late, "late@example.test", () -> "late"));
 	}
 
 	@Test
@@ -362,17 +435,19 @@ class EmailVerificationServiceTest {
 	@Test
 	void dailyPurgeRemovesRowsExpiredForADay() {
 		service.request("new@example.test", "client");
-		when(clock.instant()).thenReturn(NOW.plusSeconds(900).plusSeconds(86_400));
+		when(clock.instant()).thenReturn(NOW.plus(LIFETIME).plusSeconds(86_400));
 		service.purgeExpired();
 		assertEquals(1, rows.rows.size());
-		when(clock.instant()).thenReturn(NOW.plusSeconds(901).plusSeconds(86_400));
+		when(clock.instant()).thenReturn(NOW.plus(LIFETIME).plusSeconds(86_401));
 		service.purgeExpired();
 		assertTrue(rows.rows.isEmpty());
 	}
 
 	@Test
 	void disabledVerificationRegistersWithoutProofAndRejectsRequests() {
-		var disabled = new EmailVerificationService(false, rows, mailer, new RequestLimiter(clock), tx, clock);
+		var disabled = new EmailVerificationService(
+			new EmailVerificationService.Settings(false, LIFETIME, RESEND), rows, mailer, new RequestLimiter(clock), tx,
+			clock);
 		assertEquals("created", disabled.register(null, "new@example.test", () -> "created"));
 		assertEquals(404, assertThrows(ApiError.class,
 			() -> disabled.request("new@example.test", "client")).status());

@@ -40,7 +40,7 @@
 | 틀렸을 때 응답 | **410 `RESET_TOKEN_INVALID`** 하나. 없는 이메일·틀린 코드·만료·5번 초과·사용됨을 구분하지 않는다(가입 여부 노출 방지). 5번째 실패는 화면이 직접 센다 |
 | 429 | 응답에 `Retry-After`(초). 화면은 그만큼 「코드 받기」를 막고 남은 초를 보인다 |
 | DB | `password_reset_token`의 `code_hash`, `attempt_count`(migration 020, V2.9, **develop 병합됨 #152**). `attempt_count` = 틀린 횟수 |
-| 가입 인증 | 원래 코드만 썼다(15분). 화면은 같은 부품으로 바뀜. **11/30 코드 글자도 찾기와 같은 대문자+숫자 6자리로 맞춤**(아래 결정 기록) |
+| 가입 인증 | 원래 코드만 썼다(15분). 화면은 같은 부품으로 바뀜. **11/30 코드 글자도 찾기와 같은 대문자+숫자 6자리로 맞춤, 12/01 유효 시간도 찾기와 같은 5분**(아래 결정 기록) |
 
 ## 문제와 완료 기준
 
@@ -59,7 +59,7 @@
 | FE | `features/auth/mailApi.ts`, `MailAccessPage.tsx`, `AccountFlowPreview.tsx`, `app/LocalServiceApp.tsx`, `styles/login.css`, Electron 링크 처리 삭제, 시험 |
 | 문서 | `contracts/accounts.md`, ADR 0050 결정 5, ADR 0017 결정 10, 계획 0100, FE 예외 처리 모음·기능 명세·제안서·시나리오 확인표, 인계 문서 |
 
-**제외:** 가입 인증 코드의 유효 시간(15분 그대로), 출처별 요청 제한 수치(15분에 5번). 가입 코드의 글자·길이는 11/30 찾기와 같게 맞췄다(결정 기록).
+**제외:** 출처별 요청 제한 수치(15분에 5번). 가입 코드의 글자·길이는 11/30, 유효 시간은 12/01 찾기와 같게 맞췄다(결정 기록).
 
 ## 누가 무엇을 (순서대로, 앞 단계가 끝나야 다음 단계를 배포)
 
@@ -158,8 +158,17 @@ PR #148(우진)의 메일 화면 위에서 11/30 변경을 반영했다. #148 �
   - BE: `EmailVerificationService`가 `PasswordResetService.newCode()`로 만들고, 확인 때 `normalizeCode()`로 정리(대문자, 공백·`-` 빼기)한다. 정리한 값이 31자 글자 6자가 아니면 410이고 시도로 세지 않는다(찾기와 같음. 전에는 형식이 틀려도 셌다). 메일에는 `K7M-4QX`처럼 가운데 `-`. 저장은 해시뿐이라 DB·migration은 바꾸지 않는다. 유효 시간 15분·5번·재발송 60초는 그대로.
   - FE: `mailCode()`가 두 용도 모두 같은 규칙(`MAIL_CODE_ALPHABET`, `normalizeMailCode`로 이름 바꿈). 가입 코드 칸도 `input-code`·최대 12자·`inputMode="text"`·예시 `K7M-4QX`, 안내는 「메일의 6자리 코드를 확인해 주세요.」 하나. 개발자 도구 합성 가입 코드는 `P3W-9KD`.
   - 배포: 새 BE와 옛 FE는 영문이 섞인 코드를 화면이 보내지 않고, 옛 BE와 새 FE는 0·1이 든 숫자 코드를 화면이 거른다. **운영에서 가입 인증을 켠 상태라면 BE·FE를 같은 때 배포한다**(꺼져 있으면 순서 무관). 배포 순간 이미 받은 숫자 코드는 0·1이 있으면 거절되니 재전송하면 된다.
+- **2026-12-01 가입 인증 규칙을 찾기에 맞추기(FE 동욱 요청서 「가입 인증을 비밀번호 찾기에 맞추기」, 유진, `feature/repo-mail-code-rules`).** 두 서비스는 그대로 둔다 — 누구의 코드인지(쿠키 요청 번호 / 이메일 계정)와 맞힌 뒤 할 일(가입 증명 / 비밀번호 변경)이 근본적으로 달라 합치면 분기만 는다. 같아야 하는 규칙만 한곳에 모은다.
+  - 코드 규칙을 `MailCode` 한 클래스로(요청 1): 글자 31자·길이 6·틀릴 수 있는 5번·만들기·입력 정리·메일 표시(`K7M-4QX`)·해시 `SHA-256(키 + ":" + 코드)`. 전에는 가입 서비스가 `PasswordResetService`의 static 함수를 빌려 써 한쪽만 고치면 다른 쪽이 모르게 바뀌었다. 해시 식은 옮기기 전과 같고 키도 그대로(찾기 `token_hash`, 가입 요청 번호)라 배포 전에 보낸 코드도 맞는다. 메일 클래스 이름(`PasswordResetMailer` → `AccountMailer`)은 동작이 같고 바뀌는 파일만 늘어 미룬다.
+  - 가입 유효 시간 15분 → 5분, 설정값으로(요청 2, FE 의견 (가)): `posegood.auth.email-verification.lifetime=5m`·`resend-interval=60s`(찾기와 같은 생성자 `@Value`). `expires_at` 하나가 코드와 확인 증명의 수명을 함께 정하고 쿠키도 같다 — 받은 때부터 5분 안에 가입까지 끝내야 한다. 증명만 길게 두는 (나)는 고를 곳(`verify()`에서 `expires_at` 늘리기, 쿠키 수명 따로)만 늘고, FE가 코드가 맞으면 바로 가입 요청을 보내 5분을 넘기는 경우는 「먼저 인증하고 정보를 천천히 쓰는」 때뿐이며 그때도 410 → 인증 화면으로 돌아간다(FE 처리됨). 환경변수는 찾기처럼 두지 않는다.
+  - 가입도 틀린 코드만 센다(요청 3): 전에는 비교 **전에** 맞든 틀리든 `attempt_count`를 올리고 5에서 조건으로만 막았다(행은 그대로). 이제 찾기처럼 비교 뒤 틀렸을 때만 `miss()` 한 문장으로 세고 5번째에 `consumed_at`을 채운다. 사용자 결과(5번 틀리면 끝, 4번 틀린 뒤 맞히면 통과)는 같다. 얻는 것: `attempt_count`가 두 표에서 같은 「틀린 횟수」, 5번 틀린 요청이 DB에서도 끝난 것으로 보임, 계약 문장이 찾기와 같음. `consumed_at`은 원래 「가입에 씀」이지만 발송 실패 `revoke()`가 이미 무효 표시로 쓰므로 같은 칼럼을 쓴다(가입 `consume()`은 `verified_at IS NOT NULL`을 보므로 섞이지 않음). `miss()`에 `verified_at IS NULL`을 둬 인증을 마친 뒤 들어온 틀린 코드가 확인 증명을 없애지 않게 했다.
+  - 대가(받아들임): 비교 뒤에 세므로 한꺼번에 몰아 보낸 확인 요청은 5번보다 많이 비교될 수 있다(전에는 비교 전에 세어 정확히 5번). `/confirm`에는 출처 제한이 없다. 찾기도 이미 같은 구조이고, 경우의 수가 31⁶ ≈ 8.9억이라 몰아 보낸 1,000번도 맞힐 확률은 약 100만분의 1이다. 5번 틀림이 기록된 뒤에는 `consumed_at`이라 정답도 `verify()`가 막는다.
 
 ## 검증 결과와 남은 한계
+
+**2026-12-01 가입 인증을 찾기에 맞추기(`feature/repo-mail-code-rules`, Windows, 유진):**
+- BE: 로컬 MySQL 8로 `backend/gradlew -p backend build -Pmysql-integration` 통과(api 212개·processing 76개, 건너뜀·실패 0, 바꾼 파일 Checkstyle 경고 없음). `MailCodeTest` 4개(옮긴 규칙 시험 + 표시·해시 식), `EmailVerificationServiceTest` 20개(확인 증명이 코드와 함께 5분에 만료, 맞음은 안 셈, 4번 틀린 뒤 통과, 인증 뒤 틀린 입력은 증명 유지, 5번째 틀림에 끝남), `AccountMailIntegrationTest` 8개(수명 300초·쿠키 `Max-Age=300`, 틀림 1 + 맞음 1 → `attempt_count` 1, 실제 SQL로 5번째 틀림에 `consumed_at`), `PasswordResetServiceTest` 17개 그대로 통과.
+- 남은 것: FE가 가입 유효 시간을 5분으로(`mailApi.ts` `lifetimeSeconds.verify`)·가입 화면에도 남은 시간 표시(`MailAccessPage.tsx` `purpose === 'reset' &&`) — BE와 같은 때 배포. FE 문서(`fe-feature-spec`·`fe-exception-log`)의 가입 15분도 FE가 고친다. 019의 `attempt_count` 칼럼 설명(「코드 확인 시도 횟수」)은 다음 migration 때 「틀린 횟수」로.
 
 **2026-11-30 가입 코드 대문자+숫자(`feature/repo-signup-code-alphanumeric`, Windows, 유진):**
 - BE: 로컬 MySQL 8로 `backend/gradlew -p backend build -Pmysql-integration` 통과(api 206개·processing 76개, 건너뜀·실패 0, Checkstyle 경고 없음). `EmailVerificationServiceTest` 16개(새로: 형식이 틀린 입력 6가지는 410이지만 시도 0, 소문자·공백·`-` 섞인 입력 통과, 틀린 시도는 형식이 맞는 코드로), `AccountMailIntegrationTest` 7개(틀린 코드를 `222222`로 — 형식이 맞아야 시도로 셈).
@@ -187,4 +196,4 @@ PR #148(우진)의 메일 화면 위에서 11/30 변경을 반영했다. #148 �
 - 실제 서버와 맞춰 보기: #155(BE)가 develop에 병합됐다(11/30). 운영 BE 배포 뒤 Vercel 웹·EXE에서 코드 받기 → 확인 → 저장과 429 `Retry-After` 읽기를 확인한다.
 - 실제 SMTP 메일은 운영 배포 뒤.
 - 설치판 점검(`npm run test:developer-page`, `smoke-packaged-ui.mjs`)은 EXE가 필요해 돌리지 않았다.
-- 가입 인증 유효 시간(15분)을 바꿀지는 팀과 이야기 중이다. 그때까지 그대로 두고 화면에 시간을 보이지 않는다.
+- ~~가입 인증 유효 시간(15분)을 바꿀지는 팀과 이야기 중이다.~~ → 12/01 5분으로 정함(결정 기록). FE 화면의 가입 유효 시간(`mailApi.ts` `lifetimeSeconds.verify`)·남은 시간 표시는 FE 후속이고, BE와 같은 때 배포한다.
