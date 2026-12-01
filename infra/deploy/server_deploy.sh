@@ -2,7 +2,7 @@
 # (D-09) 서버 교체 — Docker Hub의 main 이미지(sha- 태그)를 받아 컨테이너를 바꾼다. 실패하면 이전 태그로 되돌린다.
 #
 # 사용(저장소 루트에서, 서버마다):
-#   bash infra/deploy/server_deploy.sh main            # 메인 서버(.104): io-api·api-server, 끝나면 웹(Vercel) 배포 요청
+#   bash infra/deploy/server_deploy.sh main            # 메인 서버(.104): io-api·api-server
 #   bash infra/deploy/server_deploy.sh model           # 모델 서버(.117 WSL): inference-service
 #   ... --sha <7자리>   main 최신 대신 그 커밋 이미지(되돌리기·급한 배포)
 #   ... --dry-run       무엇을 바꿀지만 보여 줌(아무것도 바꾸지 않음)
@@ -84,7 +84,6 @@ BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 git fetch -q origin main || fail "git fetch 실패"
 if [ "$DRY" = 0 ]; then git merge -q --ff-only origin/main || fail "main 빨리 감기 실패"; fi
 TARGET="${SHA:-$(git rev-parse --short=7 origin/main)}"
-FULL_SHA="$(git rev-parse "$TARGET" 2>/dev/null || echo "")"
 log "대상: sha-$TARGET ($(git log -1 --format=%s "$TARGET" 2>/dev/null | cut -c1-60))"
 
 # 2. 바꿀 것 고르기
@@ -114,7 +113,7 @@ if ! wait_healthy; then
   else fail "sha-$TARGET 실패, 되돌린 판도 healthy 아님 — 사람이 확인 필요"; fi
 fi
 
-# 4. 마무리 — 메인: 모델 서버 연결 확인·웹 배포 요청
+# 4. 마무리 — 메인: 모델 서버 연결 확인. 웹은 Actions가 따로(main push·월 03:50 예약, vercel-deploy.yml)
 EXTRA=""
 if [ "$ROLE" = main ]; then
   if [ "$(envval INFERENCE_LOCATION)" = remote ]; then
@@ -123,14 +122,6 @@ if [ "$ROLE" = main ]; then
          --describe --group inference-service 2>/dev/null | grep -q "/$MODEL_IP"; then EXTRA="$EXTRA · 모델 서버 연결됨"
     else EXTRA="$EXTRA · ⚠️ 모델 서버($MODEL_IP) 컨슈머 없음 — 꺼져 있으면 모델 서버 배포도 안 됨"; fi
   fi
-  TOKEN_FILE="$SECRETS/github-actions-token"
-  if [ -f "$TOKEN_FILE" ] && [ -n "$FULL_SHA" ]; then
-    SLUG="$(git remote get-url origin | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##')"
-    if curl -fsS -m 20 -X POST -H "Authorization: Bearer $(cat "$TOKEN_FILE")" -H "Accept: application/vnd.github+json" \
-         "https://api.github.com/repos/$SLUG/actions/workflows/vercel-deploy.yml/dispatches" \
-         -d "{\"ref\":\"main\",\"inputs\":{\"sha\":\"$FULL_SHA\"}}" >/dev/null; then EXTRA="$EXTRA · 웹 배포 요청함(Actions)"
-    else EXTRA="$EXTRA · ⚠️ 웹 배포 요청 실패 — Actions에서 Deploy web to Vercel 손으로"; fi
-  else EXTRA="$EXTRA · 웹 배포 요청 안 함(토큰 파일 없음)"; fi
 fi
 docker image prune -f >/dev/null 2>&1 || true
 notify "✅ sha-$TARGET 배포 완료 (${SERVICES[*]})$EXTRA"
