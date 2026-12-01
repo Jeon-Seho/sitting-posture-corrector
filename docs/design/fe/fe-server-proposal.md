@@ -240,6 +240,7 @@ FE(klaod-tech)가 직접 하는 일이다. 할 일 2(발표용 예시 기록·�
 | 8 | 브라우저 저장 키에서 버전 빼기 | 코드 끝, 할 일 7과 같이 배포(서버와 무관) |
 | 9 | ~~데스크톱 앱에서 재설정 링크 이어 받기~~ ([계획 0100](../../plans/completed/0100-desktop-app-mail-link.md)) | **11/30 하지 않음.** 메일 링크를 없애고 6자리 코드만 쓰기로 함([계획 0101](../../plans/active/0101-password-reset-short-code.md)). `posegood://` 코드는 `feature/fe-password-reset-code-only`에서 지움 |
 | 10 | 메일 화면 개선(스팸함 안내, 발송 실패·429 대기, 11/30 한 화면 구성·코드만·5분·틀린 횟수) | 코드 끝(11/29 #148, 11/30 `feature/fe-password-reset-code-only`). 문구는 [FE 예외 처리 모음](fe-exception-log.md) A-2·B-2·D. BE 11/30 변경 배포 전, 실제 메일 발송 실패는 확인 전 |
+| 11 | **테스트용 「판정 기록」 지우기** | **정식 공개 전 반드시.** 원인 진단이 끝나면 그때 지워도 된다 |
 
 #### 할 일 1. 탈퇴한 계정 문의 안내
 
@@ -292,6 +293,13 @@ FE(klaod-tech)가 직접 하는 일이다. 할 일 2(발표용 예시 기록·�
 - **바꾼 것:** 기록은 [ADR 0049](../../decisions/0049-no-version-in-names.md) 결과(11/18 FE)와 git에 있다. 옛 키 값은 `storage/renamedKeys.ts` `moveRenamedKeys`가 앱을 켤 때 한 번 옮긴다. **남은 것은 할 일 7과 같이 배포하는 것뿐이다.**
 - **남긴 것(바꾸지 않음):** `posegood.appearance.v1`(테마. 데스크톱 시작·연결 실패 화면과 정적 404가 같은 키를 읽어 `electron/`과 함께 바꿔야 함 — 새 데스크톱 설치판을 낼 때 같이 정한다), `posegood.account.v3.{user}.pending-results`(옛 앱이 남긴 키를 **지우는** 코드라 옛 이름 그대로여야 함), 동의 문서 버전 `service-v2`와 개발자 실험 파일 형식(ADR 0049 예외).
 - **알고 정한 것:** 배포 직후 옛 판 탭이 열려 있으면 그 탭은 옛 키에 계속 쓴다. 그 뒤 새 판이 켜지면 새 키에 이미 값이 있어, 옛 탭이 쓴 값은 옮기지 않고 지운다. 서버 계정은 판정 기준·기록을 서버(W1·R1)에 두므로 잃는 것은 이 기기 화면 설정 정도다.
+
+#### 할 일 11. 테스트용 「판정 기록」 지우기
+
+- **한줄요약:** 측정 준비·측정 화면의 「판정 기록 · 테스트」 버튼과 기록 코드를 정식 공개 전에 지운다.
+- **발단:** 12/01 운영을 kafka(프레임 RF)로 바꾸자 바른 자세에서도 점수가 세션마다 계속 70점 이상이거나 30점 미만으로 갈렸다. DevOps 진단(D-117)에서 측정 좌표가 기준보다 약 1.57배 크게 들어온 것이 보였고, 원인 후보(거리, 카메라 확대, 카메라를 여는 경로·모드, 결과 누락, 규격 차이) 중 서버 기록만으로는 「카메라를 어떻게 열었는지」와 「기준 등록 3초의 프레임」을 볼 수 없었다.
+- **지금 하는 것:** 켜면 이 기기에만 카메라 열기(경로 `plain`/`cropped`와 실제 `getSettings()`), 기준 등록 프레임·평균·저장된 기준, 측정 중 보낸 구간(서버의 `posture.features` 본문과 같은 모양), 서버 메시지 전부를 모아 JSON Lines 한 파일로 내려받는다. 영상은 남기지 않고 어디로도 보내지 않는다. D-117 진단 스크립트(`rf_input_diag.py`, `inference_diag.py`)가 그대로 읽는다.
+- **지울 것:** `frontend/src/features/judgementRecord/` 폴더, `SetupPage.tsx`·`LiveSessionPage.tsx`의 `JudgementRecordControls`, `devices.ts`·`useCamera.ts`·`useServerBaseline.ts`·`useLiveSession.ts`의 `record(…)` 줄, `LiveSession.ts`의 `onSent`·`onMessage` 선택 항목. 저장 키 `posegood.judgementRecord`.
 
 ### 요구가 끝나면 FE가 할 일
 

@@ -4,6 +4,7 @@ import { fetchCurrentBaseline, registerBaseline, type ServerBaseline } from './c
 import { ApiError } from '../platform/api'
 import { getServerAuth, subscribeServerAuth } from '../platform/serverAuth'
 import type { Observation } from '../camera/types'
+import { baselinePoints, nineJoints, record, recordingOn } from '../judgementRecord/recorder'
 
 const OUT_OF_FRAME = '얼굴과 양쪽 어깨가 화면 안에 들어오게 앉은 뒤 다시 등록해 주세요.'
 const BASELINE_LOAD_FAILED = '서버에 연결하지 못했어요. 연결을 확인한 뒤 다시 불러와 주세요.'
@@ -61,7 +62,10 @@ export function useServerBaseline(enabled: boolean) {
     saving.current = true
     setRegistering(true)
     registerBaseline(captured, crypto.randomUUID())
-      .then((saved) => { if (mounted.current) applyBaseline(saved) })
+      .then((saved) => {
+        record('baseline_saved', { baseline_id: saved.baselineId, registered_at: saved.registeredAt, baseline: baselinePoints(saved.landmarks) })
+        if (mounted.current) applyBaseline(saved)
+      })
       .catch((cause: unknown) => {
         console.error('[hooks/useCamera.ts:save] Operation failed', cause)
         if (mounted.current)
@@ -76,13 +80,29 @@ export function useServerBaseline(enabled: boolean) {
   const observe = useCallback((observation: Observation, observationGap: number) => {
     if (!capture.current) return
     const next = observeCapture(capture.current, observation.measurable ? observation.landmarks : null, observation.timeMs, observationGap)
+    if (recordingOn())
+      record('registration_frame', {
+        t_ms: Math.round(observation.timeMs),
+        measurable: observation.measurable,
+        shoulders: observation.shoulders ?? null,
+        video_width: observation.width,
+        video_height: observation.height,
+        restarted: next.capture.count === 0,
+        p: nineJoints(observation.landmarks),
+      })
     capture.current = next.capture
     setProgress(next.progress)
     if (next.outOfFrame) {
+      record('registration_out_of_frame', {})
       capture.current = null
       setProgress(null)
       setRegistrationError(OUT_OF_FRAME)
     } else if (next.ready) {
+      record('registration_mean', {
+        calibration_ms: next.ready.calibrationMs,
+        sample_count: next.ready.sampleCount,
+        baseline: baselinePoints(next.ready.landmarks),
+      })
       capture.current = null
       setProgress(null)
       save(next.ready)
