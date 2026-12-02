@@ -83,7 +83,7 @@ try{
  await browser.screenshot('signup-email-request')
  await click('코드 받기');await wait('메일의 6자리 코드');await fill('mail-code','222222');await submit();await wait('남은 횟수 4번')
  assert.match(await c.evaluate('document.querySelector("[role=timer]").textContent'),/^(5:00|4:5[0-9])$/)
- await fill('mail-code','n6p-8ay');await submit();await wait('자세 등록');assert.equal(registerCount,1)
+ await fill('mail-code','n6p-8ay');await submit();await wait('카메라를 켜 주세요');assert.equal(registerCount,1)
  console.log('PASS browser: signup starts with an empty age and completes immediately after email verification')
  // An old mail link opens nothing and only loses its token (plan 0101, 11/30).
  await navigate('#password-reset?token=synthetic-link-code');await wait('비밀번호 찾기')

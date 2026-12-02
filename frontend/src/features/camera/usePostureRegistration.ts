@@ -9,20 +9,18 @@ export const REGISTRATION_COUNTDOWN_MS = 3000
  */
 export const REGISTRATION_LIMIT_MS = 15000
 
-export type RegistrationPhase = 'waiting' | 'countdown' | 'capturing' | 'saving' | 'done' | 'stopped' | 'failed'
+export type RegistrationPhase = 'waiting' | 'countdown' | 'capturing' | 'done' | 'stopped' | 'failed'
 
 const TICK_MS = 100
 
 /**
- * The 「자세 등록」 tab flow (plan 0024): once the face and both shoulders are visible it counts
- * down 3·2·1, captures the posture, saves it on the server (B1, 2026-10-20) and ends by itself.
- * It runs only on this tab and only when there is no registered posture yet or the user asked
- * to register again.
+ * The 「자세 등록」 flow (plan 0024): once the face and both shoulders are visible it counts down
+ * 3·2·1, captures the posture and ends by itself. The posture is kept in the app and sent with
+ * S1; there is no server save step any more (ADR 0055, 12/01). It runs on 측정하기 whenever the
+ * app holds no posture (every measurement) or the user asked to register again.
  */
 export function usePostureRegistration(camera: CameraController, measuring: boolean) {
-  const [armed, setArmed] = useState(
-    () => !camera.baseline && !camera.baselineLoading && !camera.baselineError,
-  )
+  const [armed, setArmed] = useState(() => !camera.baseline)
   const [phase, setPhase] = useState<RegistrationPhase>('waiting')
   const [now, setNow] = useState(() => performance.now())
   /** Why the last attempt failed; null for the capture time limit (the headline explains it). */
@@ -30,6 +28,8 @@ export function usePostureRegistration(camera: CameraController, measuring: bool
   const countdownStart = useRef<number | null>(null)
   const captureStart = useRef<number | null>(null)
   const sawProgress = useRef(false)
+  /** The posture the app held when this capture began; a different one afterwards means it finished. */
+  const capturedBefore = useRef<string | null>(null)
   const latest = useRef(camera)
   latest.current = camera
 
@@ -61,25 +61,14 @@ export function usePostureRegistration(camera: CameraController, measuring: bool
         countdownStart.current = null
         captureStart.current = now
         sawProgress.current = false
+        capturedBefore.current = cam.calibrationId
         setError(null)
         cam.calibrate()
         setPhase('capturing')
       }
       return
     }
-    if (phase === 'saving') {
-      // Wait for the server: the new baseline, or the reason it was not saved.
-      if (cam.registering && !cam.registrationError) return
-      if (cam.registrationError) setError(cam.registrationError)
-      setPhase(cam.registrationError ? 'failed' : 'done')
-      setArmed(false)
-      return
-    }
     if (phase !== 'capturing') return
-    if (cam.registering) {
-      setPhase('saving')
-      return
-    }
     if (cam.registrationError) {
       setError(cam.registrationError)
       setPhase('failed')
@@ -88,8 +77,12 @@ export function usePostureRegistration(camera: CameraController, measuring: bool
     }
     if (cam.progress !== null) sawProgress.current = true
     if (sawProgress.current && cam.progress === null) {
-      // Cancelled outside this flow (camera turned off, tab change): wait and try again.
-      setPhase('waiting')
+      // A new posture is kept in the app at once (no server save, ADR 0055): done. Otherwise it
+      // was cancelled outside this flow (camera turned off, tab change): wait and try again.
+      if (cam.calibrationId && cam.calibrationId !== capturedBefore.current) {
+        setPhase('done')
+        setArmed(false)
+      } else setPhase('waiting')
       return
     }
     if (captureStart.current !== null && now - captureStart.current >= REGISTRATION_LIMIT_MS) {
@@ -105,7 +98,6 @@ export function usePostureRegistration(camera: CameraController, measuring: bool
     now,
     camera.progress,
     camera.calibrationId,
-    camera.registering,
     camera.registrationError,
   ])
 

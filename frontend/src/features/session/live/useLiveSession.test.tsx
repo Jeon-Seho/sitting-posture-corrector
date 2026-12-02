@@ -8,6 +8,7 @@ import type { LiveState, SocketLike } from './LiveSession'
 import { EMPTY_SUMMARY } from './messages'
 import { CAMERA_ERRORS } from '../../camera/errors'
 import { useLiveSession, type LiveSessionScreen } from './useLiveSession'
+import { BASELINE } from '../server/testFixtures'
 
 vi.mock('../../desktop/alertPopup', () => ({ popupAlert: vi.fn() }))
 
@@ -25,7 +26,7 @@ describe('measurement screen rules around the camera (synthetic only)', () => {
 
   function Probe() {
     screen = useLiveSession({
-      session: { id: SESSION, startedAt: '2026-10-21T00:00:00Z', rules: DEFAULT_RULES, baselineId: 'b' },
+      session: { id: SESSION, startedAt: '2026-10-21T00:00:00Z', rules: DEFAULT_RULES, baselineId: 'b', baseline: BASELINE.landmarks },
       camera,
       service: { active: true, onEnded },
       openSocket: () => {
@@ -72,6 +73,7 @@ describe('measurement screen rules around the camera (synthetic only)', () => {
       videoRef: { current: { videoWidth: 640, videoHeight: 480 } },
       subscribe: () => () => {},
       stop: vi.fn(),
+      forgetBaseline: vi.fn(),
     } as unknown as CameraController
     vi.stubGlobal('location', { protocol: 'http:', host: 'localhost' })
     vi.stubGlobal(
@@ -127,6 +129,8 @@ describe('measurement screen rules around the camera (synthetic only)', () => {
     expect(onEnded).toHaveBeenCalledOnce()
     expect(onEnded.mock.calls[0][1]).toBe('쓰던 카메라가 빠져 측정을 마쳤어요. 그때까지의 기록은 저장했어요.')
     expect(camera.stop).toHaveBeenCalled()
+    // The posture belonged to this measurement; the next one registers again (ADR 0055).
+    expect(camera.forgetBaseline).toHaveBeenCalled()
   })
 
   it('says the pose tracking stopped, not that the camera was unplugged', async () => {
