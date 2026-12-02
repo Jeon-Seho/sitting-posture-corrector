@@ -460,10 +460,11 @@ describe('server measurement over /realtime (synthetic server only)', () => {
     socket.drop()
     expect(dropped.state).toMatchObject({ phase: 'failed', serverDown: true })
 
-    fetch.mockResolvedValueOnce(reply(409, { code: 'BASELINE_REQUIRED' }))
-    const noBaseline = make()
-    await noBaseline.start()
-    expect(noBaseline.state).toMatchObject({ phase: 'failed', message: '기준 자세가 없어요. 측정하기에서 다시 시작하면 먼저 등록해요.', busy: false })
+    // The 판정 기준 changed elsewhere (S1 409 CONFLICT); the posture rides in S1, so only settings can differ.
+    fetch.mockResolvedValueOnce(reply(409, { code: 'CONFLICT' }))
+    const changed = make()
+    await changed.start()
+    expect(changed.state).toMatchObject({ phase: 'failed', message: '설정이 바뀌었어요. 다시 확인한 뒤 측정해 주세요.', busy: false })
 
     // Signed in on two devices: only one measures at a time (S1 409 MEASUREMENT_IN_PROGRESS).
     fetch.mockResolvedValueOnce(reply(409, { code: 'MEASUREMENT_IN_PROGRESS' }))
