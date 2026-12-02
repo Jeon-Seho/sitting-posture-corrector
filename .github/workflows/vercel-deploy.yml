@@ -59,7 +59,7 @@ jobs:
           node-version: '24'
 
       - name: Install Vercel CLI
-        run: npm install --global vercel@latest
+        run: npm install --global vercel@68.2.0 
 
       - name: Pull Vercel settings (${{ env.TARGET }})
         run: vercel pull --yes --environment="$TARGET"
