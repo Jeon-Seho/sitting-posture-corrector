@@ -39,7 +39,6 @@ import { DEFAULT_RULES } from '../data/posture'
 import type { Rules } from '../lib/engine'
 import { StorageNotice } from './StorageNotice'
 import { CAMERA_PAGES, type Page } from './navigation'
-import { SignupPostureStep } from '../features/auth/SignupPostureStep'
 import { MailAccessPage } from '../features/auth/MailAccessPage'
 import { PasswordField } from '../features/auth/PasswordField'
 import { fetchWorkspace, saveWorkspaceRules } from '../features/storage/serverWorkspace'
@@ -55,7 +54,7 @@ import { ServerAccountPage } from '../features/profile/ServerAccountPage'
 import type { SettingsSection } from '../pages/SettingsPage'
 import { clearPageError, reportPageError } from '../features/connection/pageError'
 
-type AuthView = 'login' | 'consent' | 'account' | 'posture' | 'mail' | 'social-link' | 'password-change'
+type AuthView = 'login' | 'consent' | 'account' | 'mail' | 'social-link' | 'password-change'
 
 /**
  * The app always signs in on the account server `/auth` (D-66; no switch since 2026-10-22,
@@ -498,19 +497,10 @@ export function LocalServiceApp({
     setEmail(nextAccount.email)
     setPassword('')
     setError('')
-    setAuthView('posture')
-  }
-
-  /** Step 3 is optional: a registered posture goes straight to 측정하기, a skip goes home. */
-  function finishSignup(registered: boolean) {
-    // The camera was attached to step 3's capture element, which unmounts now: reconnect so
-    // tracking follows the app shell's element (otherwise the skeleton stops until a restart).
-    // connect() awaits the camera before it reads the element, by then the shell is mounted.
-    if (camera.state === 'on' || camera.state === 'loading') void camera.connect()
+    // Sign-up is two steps (ADR 0055): the posture is registered at each measurement, not here.
     setAuthed(true)
     setAuthView('login')
-    setError('')
-    setPage(registered ? 'setup' : 'home')
+    setPage('home')
   }
 
   function openAuth(next: AuthView) {
@@ -647,20 +637,38 @@ export function LocalServiceApp({
     </p>
   )
 
+  /**
+   * 비밀번호 찾기·변경에서 새 비밀번호를 저장하면 그 비밀번호로 바로 로그인한다(12/1 결정).
+   * 서버가 저장과 함께 모든 기기를 로그아웃시키므로 새로 로그인해야 한다. 실패하면 로그인 화면으로 보낸다.
+   */
+  async function signInWithNewPassword(client: AccountClient, mail: string, newPassword: string) {
+    authAttempt.current++
+    try {
+      const view = await client.login(mail, newPassword)
+      setAuthView('login')
+      setSettingsSection(null)
+      enterWithAccount(view, false)
+      setError('비밀번호를 바꾸고 로그인했어요.')
+    } catch (caughtError) {
+      console.error('[app/LocalServiceApp.tsx:signInWithNewPassword] Operation failed', caughtError)
+      client.suspend?.()
+      clearWorkspace()
+      setEmail(mail)
+      setError('비밀번호를 바꿨어요. 새 비밀번호로 로그인해 주세요.')
+    }
+  }
+
   if (!authed && authView === 'mail') {
     return <MailAccessPage key={mailPurpose} purpose={mailPurpose} initialEmail={email} onBack={() => {
       pendingSignup.current = null
       openAuth(mailReturn)
-    }} onVerified={mailPurpose === 'verify' && mailReturn === 'account' ? finishSignupVerification : undefined} />
+    }} onVerified={mailPurpose === 'verify' && mailReturn === 'account' ? finishSignupVerification : undefined}
+      onPasswordChanged={mailPurpose === 'reset' && accounts ? (mail, next) => signInWithNewPassword(accounts, mail, next) : undefined} />
   }
 
   if (authed && accounts && authView === 'password-change') {
-    return <MailAccessPage initialEmail={email} onBack={() => openAuth('login')} onPasswordChanged={() => {
-      accounts.suspend?.()
-      clearWorkspace()
-      setEmail(email)
-      setError('비밀번호를 변경했어요. 새 비밀번호로 로그인해 주세요.')
-    }} />
+    return <MailAccessPage initialEmail={email} signedIn onBack={() => openAuth('login')}
+      onPasswordChanged={(mail, next) => signInWithNewPassword(accounts, mail, next)} />
   }
 
   if (!authed && authView === 'social-link' && accounts?.social) {
@@ -671,7 +679,7 @@ export function LocalServiceApp({
   if (!authed && authView === 'consent') {
     return (
       <LoginPage
-        title={socialSignup ? 'Discord로 회원가입 · 1/3 약관 동의' : '회원가입 · 1/3 약관 동의'}
+        title={socialSignup ? 'Discord로 회원가입 · 1/2 약관 동의' : '회원가입 · 1/2 약관 동의'}
         lead="필수 항목에는 모두 동의하고, 선택 항목은 동의 여부를 골라 주세요."
         submitLabel="다음"
         submitDisabled={!consentsComplete(consents)}
@@ -690,16 +698,12 @@ export function LocalServiceApp({
     )
   }
 
-  if (!authed && authView === 'posture') {
-    return (
-      <SignupPostureStep camera={camera} onFinish={finishSignup} />
-    )
-  }
-
   if (!authed && authView === 'account') {
+    // 인증하지 않은 이메일이면 「다음」이 곧 메일 인증으로 가므로 버튼 이름을 그대로 보인다(12/1 동욱). 따로 있던 「이메일 인증하기」는 뺐다.
+    const needsMailCheck = !socialSignup && !!accounts && accountMailApi.enabledFor('verify') && verifiedEmail !== email.trim().toLowerCase()
     return (
       <LoginPage
-        title="회원가입 · 2/3 계정 정보"
+        title="회원가입 · 2/2 계정 정보"
         lead={
           socialSignup
             ? 'Discord에서 확인된 이메일로 가입해요. 비밀번호 없이 Discord로만 로그인해요.'
@@ -707,17 +711,13 @@ export function LocalServiceApp({
               ? '계정 서버에 가입해요. 비밀번호는 12자 이상이에요.'
               : '계정 서버 연결 전이라 이 기기에만 저장해요. 비밀번호는 저장하지 않아요.'
         }
-        submitLabel={busy ? '가입하는 중…' : '다음'}
+        submitLabel={busy ? '가입하는 중…' : needsMailCheck ? '이메일 인증하기' : '다음'}
         submitDisabled={!canWrite || busy}
         onSubmit={register}
         footer={
           <>
             {storageNotice}
             {errorLine}
-            {!socialSignup && <button type="button" className="btn btn-quiet" onClick={() => {
-              pendingSignup.current = null
-              setMailPurpose('verify'); setMailReturn('account'); openAuth('mail')
-            }}>{verifiedEmail === email.trim().toLowerCase() ? '이메일 인증 완료 · 다시 인증' : '이메일 인증하기'}</button>}
             <button type="button" className="btn btn-quiet" onClick={() => openAuth('consent')}>
               이전
             </button>

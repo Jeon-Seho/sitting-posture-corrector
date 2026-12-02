@@ -94,26 +94,33 @@ export function useSessionPersistence({ session, setSession, ended, workspace, c
     return () => window.removeEventListener('beforeunload', warn)
   }, [measuring])
 
-  /** Starts a measurement; false when something has to be fixed first (the reason is shown). */
+  /**
+   * Starts a measurement; false when something has to be fixed first (the reason is shown).
+   * A posture that could not start a measurement is dropped (ADR 0055 2): 측정하기 then says the
+   * start failed and registers again on 「다시 시도」, so a held posture is never reused later.
+   */
   function start(): boolean {
-    if (!getServerAuth()) {
-      setError('개발자 계정은 화면 확인용이에요. 서버 측정은 일반 계정으로 로그인해 주세요.')
+    const stop = (message?: string) => {
+      if (message) setError(message)
+      camera.forgetBaseline()
       return false
     }
+    if (!getServerAuth()) return stop('개발자 계정은 화면 확인용이에요. 서버 측정은 일반 계정으로 로그인해 주세요.')
     if (session && !ended.current) {
       go('session')
       return true
     }
-    if (!workspace.requireWriter()) return false
-    if (camera.state !== 'on' || !camera.quality || camera.progress !== null || camera.registering) {
-      setError('카메라 연결과 기준 등록을 완료한 뒤 시작해 주세요.')
+    if (!workspace.requireWriter()) return stop()
+    if (camera.state !== 'on' || !camera.quality || camera.progress !== null) {
+      return stop('카메라 연결과 기준 등록을 완료한 뒤 시작해 주세요.')
+    }
+    // Every measurement registers its own posture first (ADR 0055): 측정하기 (`home` while not
+    // measuring) does it, then starts.
+    const posture = camera.baseline
+    if (!posture) {
+      go('home')
       return false
     }
-    if (!camera.calibrationId) {
-      setError('기준 자세가 없어요. 설정에서 자세를 등록해 주세요.')
-      return false
-    }
-    const baselineId = camera.calibrationId
     const open = (measured: Rules) => {
       ended.current = false
       setSession({
@@ -121,7 +128,8 @@ export function useSessionPersistence({ session, setSession, ended, workspace, c
         // Stand-in until `ready.started_at` arrives; records come from the server (R1).
         startedAt: new Date().toISOString(),
         rules: { ...measured },
-        baselineId,
+        baselineId: posture.baselineId,
+        baseline: posture.landmarks,
       })
       go('session')
     }
@@ -132,7 +140,8 @@ export function useSessionPersistence({ session, setSession, ended, workspace, c
     if (starting.current) return true
     starting.current = true
     void loadRules()
-      .then((fresh) => { if (fresh) open(fresh) })
+      // W1 failed (the reason is shown): this posture never started a measurement.
+      .then((fresh) => { if (fresh) open(fresh); else camera.forgetBaseline() })
       .finally(() => { starting.current = false })
     return true
   }

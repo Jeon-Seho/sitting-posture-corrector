@@ -3,12 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { CameraController } from '../../hooks/useCamera'
 import { FrameBatcher } from '../session/realtime/frames'
 
-const server = vi.hoisted(() => ({
-  registerBaseline: vi.fn(),
-  fetchCurrentBaseline: vi.fn(async () => null),
-}))
 vi.mock('./guard', () => ({ requireSyntheticMode: () => {} }))
-vi.mock('../baseline/client', () => server)
 vi.mock('../platform/serverAuth', () => ({
   getServerAuth: () => ({ userId: 'synthetic-user' }),
   subscribeServerAuth: () => () => {},
@@ -70,11 +65,9 @@ describe('synthetic browser camera', () => {
     expect(wire('absent').items[0].frames).toEqual([{ t_ms: 0, p: null }])
   })
 
-  it('registers through the app capture and B1, and uses the server baseline id', async () => {
+  it('captures through the app and keeps the posture in the app, without B1 (ADR 0055)', async () => {
     vi.stubGlobal('location', { search: '' })
-    server.registerBaseline.mockImplementation(async (captured) => ({
-      baselineId: 'server-baseline', registeredAt: '2026-10-30T14:59:50.000Z', landmarks: captured.landmarks,
-    }))
+    vi.stubGlobal('fetch', vi.fn())
     await act(async () => { renderer = create(<Probe />) })
     await act(async () => { await camera.connect() })
     expect(camera.framing).toBe(null)
@@ -84,16 +77,10 @@ describe('synthetic browser camera', () => {
 
     for (let i = 0; i < 20; i++) act(() => emitSyntheticFrame(true, normalFrame(1000 + i * 250)))
     expect(camera.framing).toBe('ok')
-    expect(server.registerBaseline).toHaveBeenCalledOnce()
-    const [captured] = server.registerBaseline.mock.calls[0]
-    expect(captured.sampleCount).toBe(20)
-    expect(captured.landmarks.left_shoulder).toEqual({ x: .65, y: .6 })
-    expect(camera.registering).toBe(true)
-
-    await act(async () => {})
-    expect(camera.registering).toBe(false)
     expect(camera.registrationError).toBe(null)
-    expect(camera.calibrationId).toBe('server-baseline')
+    expect(camera.calibrationId).not.toBe(null)
+    expect(camera.baseline!.landmarks.left_shoulder).toEqual({ x: .65, y: .6 })
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('stopping the camera cancels a capture in progress', async () => {
@@ -104,6 +91,6 @@ describe('synthetic browser camera', () => {
     act(() => emitSyntheticFrame(true, normalFrame(1000)))
     act(() => camera.stop())
     expect(camera.progress).toBe(null)
-    expect(server.registerBaseline).not.toHaveBeenCalled()
+    expect(camera.baseline).toBe(null)
   })
 })

@@ -1,6 +1,7 @@
 package org.posegood.api.session;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
@@ -8,16 +9,19 @@ import java.util.function.Supplier;
 
 import org.posegood.api.common.ApiError;
 import org.posegood.api.contract.Observation;
+import org.posegood.api.contract.SessionRequests;
 import org.posegood.api.engine.SessionEngine;
 
 /**
- * 진행 중 세션 하나의 메모리 상태: DB 행, 판정 엔진, 재전송 확인용 지문, DB 기록 진행 정도.
+ * 진행 중 세션 하나의 메모리 상태: DB 행, 판정 엔진, 기준 좌표, 재전송 확인용 지문, DB 기록 진행 정도.
  *
- * 모든 접근은 {@link #locked}를 거친다.
+ * 기준 좌표는 S1이 받은 값이고 DB에 저장하지 않는다(계획 0107). 세션과 함께 메모리에서 사라지고, 자정 넘김의 새 세션은
+ * 이전 세션 좌표를 이어받는다. 변경 가능한 상태 접근은 {@link #locked}를 거친다.
  */
 public final class LiveSession {
 	private final SessionRepository.Stored row;
 	private final SessionEngine engine;
+	private final SessionRequests.Landmarks baseline;
 	private final ReentrantLock lock = new ReentrantLock();
 	/** 재전송 확인용: 최근 {@link SessionEngine#RETRY_WINDOW}개 구간만 둔다. 더 오래된 순번은 역순으로 409다. */
 	private final Map<Long, Input> inputs = SessionEngine.recent(SessionEngine.RETRY_WINDOW);
@@ -35,9 +39,10 @@ public final class LiveSession {
 	 */
 	private volatile boolean released;
 
-	LiveSession(SessionRepository.Stored row, SessionEngine engine) {
+	LiveSession(SessionRepository.Stored row, SessionEngine engine, SessionRequests.Landmarks baseline) {
 		this.row = row;
 		this.engine = engine;
+		this.baseline = Objects.requireNonNull(baseline, "baseline");
 	}
 
 	public UUID id() {
@@ -54,6 +59,11 @@ public final class LiveSession {
 
 	public SessionEngine engine() {
 		return engine;
+	}
+
+	/** 이 측정의 기준 좌표(S1에서 받음, 바뀌지 않음). */
+	public SessionRequests.Landmarks baseline() {
+		return baseline;
 	}
 
 	/**

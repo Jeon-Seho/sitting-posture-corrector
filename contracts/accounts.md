@@ -26,8 +26,9 @@ HTTPS에서는 `POSEGOOD_COOKIE_SECURE=true`. CSRF 토큰은 없다(`GET /auth/c
 | `POST /auth/refresh` | refresh 쿠키 → `{user_id,access_token,token_type,expires_in,today}` + 새 refresh 쿠키. 실패 401(쿠키 지움) |
 | `GET /auth/me` | 사용자 |
 | `POST /auth/logout` | refresh 쿠키 철회·삭제 → 204. access 토큰은 만료까지 남음 |
-| `PUT /auth/password` | `{current_password,new_password}` → 204, 그 사용자의 refresh 토큰 모두 철회, 열린 실시간 연결 닫음 |
 | `DELETE /auth/account` | 본문 없음 → 204, 탈퇴 접수. 비밀번호를 확인하지 않는다(2026-11-17, BE-25 — 로그인 상태만으로 받고 실수는 앱 확인 창이 막음). 옛 앱의 `{password}` 본문은 무시한다 |
+
+비밀번호 변경은 메일 코드 재설정(아래 `/auth/password-reset/*`)으로 한다. 현재 비밀번호로 바꾸던 `PUT /auth/password`는 앱이 부르지 않아 2026-12-01에 지웠다.
 
 사용자 응답의 `today`는 서버 기준 오늘 날짜(KST `YYYY-MM-DD`)다(2026-10-27, BE-6).
 `profile`은 `{name,age,occupation}`. 이름 1..30자 필수, 나이 `null` 또는 정수 14..120,
@@ -88,7 +89,7 @@ V2.2 기존 계정의 과거 동의 시각은 만들어 넣지 않는다. 개정
 확인한 계정의 비밀번호가 이후 변경되면 거절한다. 계정 행·이메일은 유지하고 제공자 ID를 `social_identity`에 연결한다.
 메일·연결 응답은 캐시하지 않는다. 재설정 메일은 링크가 없어 주소에 토큰이 실리지 않는다(2026-11-30).
 
-비밀번호 없는 계정(소셜 전용)은 이메일·비밀번호 로그인에 `401 INVALID_CREDENTIALS`(다른 실패와 구분하지 않음)이다. 비밀번호 변경·재설정을 제공하지 않는다: `PUT /auth/password`는 `400 INVALID_PASSWORD`, 재설정 요청은 같은 202지만 메일을 보내지 않고, 코드 확인(`/auth/password-reset/validate`)·완료는 `410 RESET_TOKEN_INVALID`다(2026-11-17, 계획 0096). 소셜 전용 계정은 비밀번호 없이 로그인·탈퇴한다(BE-25).
+비밀번호 없는 계정(소셜 전용)은 이메일·비밀번호 로그인에 `401 INVALID_CREDENTIALS`(다른 실패와 구분하지 않음)이다. 비밀번호 재설정을 제공하지 않는다: 재설정 요청은 같은 202지만 메일을 보내지 않고, 코드 확인(`/auth/password-reset/validate`)·완료는 `410 RESET_TOKEN_INVALID`다(2026-11-17, 계획 0096). 소셜 전용 계정은 비밀번호 없이 로그인·탈퇴한다(BE-25).
 
 ## 설정
 
@@ -113,6 +114,9 @@ V2.2 기존 계정의 과거 동의 시각은 만들어 넣지 않는다. 개정
 
 ## 기준 자세
 
+2026-12-01([계획 0107](../docs/plans/active/0107-baseline-memory-only.md))부터 앱은 측정할 때마다 기준을 찍어 S1 본문에 좌표를 싣고
+B1·B2를 부르지 않는다. 서버는 그 좌표를 측정 동안 메모리에만 두고 DB에 저장하지 않는다. B1·B2는 지울 때까지 아래대로 남아 있다.
+
 `POST /baselines`는 `{registration_id,calibration_ms,sample_count,landmarks}`를 받는다(2026-10-26 ADR 0028).
 `registration_id`는 앱이 촬영 한 번마다 한 번 만드는 UUID이며 재시도에 그대로 쓴다. 앱은 시각을 보내지 않는다 —
 예전 `registered_at` 필드를 보내면 모르는 필드라 `400 INVALID_CONTRACT`다.
@@ -131,16 +135,21 @@ DB 키에서 안정적으로 만들고, 모든 접근은 별도로 소유권을 
 프론트는 저장 응답의 평균 좌표로 기준 특징을 다시 구성하고, 조회 후에도 같은 계산을 쓴다.
 현재 영상의 종횡비를 사용한다. 카메라가 꺼진 조회 화면의 임시 640×480 계산은 연결 후 실제 크기로 갱신한다.
 복원 시 visibility=1은 이미 등록을 통과한 기준이라는 표시이며 새 측정의 신뢰도가 아니다.
-카메라 위치·구도가 달라지면 다시 등록한다. 로그인 계정이 바뀌면 메모리 기준을 비운다.
+프론트는 측정할 때마다 기준을 새로 내고 측정이 끝나면 버린다(12/01, [ADR 0055](../docs/decisions/0055-baseline-per-measurement.md)). 12/01 합의로 프론트는 B1·B2를 부르지 않고 S1 `baseline`에 9점을 싣는다(서버 쪽은 계획 0107).
 
 ## 측정과 기록
 
-`PUT /sessions/{UUID}`는 `{policy,baseline_id}`. 계정의 현재 정책·현재 기준과 같아야 하며 다르면 409다.
-정책은 ms 단위다. 기준이 없으면 `409 BASELINE_REQUIRED`.
+`PUT /sessions/{UUID}`는 `{policy,baseline}`. `policy`는 계정의 현재 정책과 같아야 하며 다르면 409다. 정책은 ms 단위다.
+`baseline`은 이 측정 직전에 찍은 기준 좌표로 B1 `landmarks`와 같은 모양(9곳 `{x,y}`, 각 0..1)이다. 없거나 범위 밖이면
+`400 INVALID_CONTRACT`다 — 옛 본문 `{policy,baseline_id}`도 400이다(2026-12-01 계획 0107, 앱과 같은 때 배포).
+서버는 좌표를 진행 중 세션 메모리에만 두고 DB에 저장하지 않는다(세션 행의 기준 칸은 NULL). 측정이 끝나거나 서버가 재시작하면 사라진다.
+Kafka·추론 요청과 기록 `server.baselineId`의 기준 UUID는 세션 UUID에서 계산한다:
+`UUID.nameUUIDFromBytes(UTF8("posegood:baseline:"+sessionUuid))`. 판정에는 쓰지 않고 계약 칸을 채우는 값이다.
 로그인은 여러 기기에서 동시에 유지되지만 측정은 계정당 한 기기만 한다. 같은 계정의 다른 세션이 측정 중이면
 `409 MEASUREMENT_IN_PROGRESS`다(실시간 연결이 열려 있거나 S1 뒤 연결 전 30초 안). 그 세션이 `end`·연결 끊김으로 끝나면 바로 시작할 수 있다.
-S1과 hello 사이에 다른 기기가 먼저 연결했으면 hello는 `closed(session_lost)`다. 세션은 계정 정책 FK·기준 FK·알림 설정을 고정한다.
-같은 UUID·같은 정책·기준으로 재시도하면 같은 세션이다. 다른 본문은 409다.
+S1과 hello 사이에 다른 기기가 먼저 연결했으면 hello는 `closed(session_lost)`다. 세션은 계정 정책 FK·알림 설정과 (메모리의) 기준 좌표를 고정한다.
+같은 UUID·같은 정책·같은 좌표로 재시도하면 같은 세션이다(좌표는 받은 값 그대로 비교). 다른 본문은 409다.
+KST 자정 넘김으로 생긴 새 세션은 이전 세션의 기준 좌표를 이어받는다.
 `GET /sessions/{UUID}`는 조회 형식(session-view)이다. 세션은 WebSocket `end`·연결 끊김으로 끝난다(REST 종료 `POST .../end`는 2026-11-12 삭제).
 WebSocket은 `/realtime`([WebSocket](realtime/realtime-ws.schema.json))이다. `/v1/realtime`은 2026-10-26 지웠다.
 

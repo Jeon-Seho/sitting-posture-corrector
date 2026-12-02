@@ -209,21 +209,16 @@ export function ServiceScreens({
             <CollectionPage camera={camera} collection={collection} />
           </>
         )}
-        {(shown === 'setup' || shown === 'posture') && (
+        {shown === 'setup' && (
           <SetupPage
-            key={view}
             camera={camera}
             onStart={persistence.start}
-            onCollect={openCollection}
             measuring={measuring}
-            registerAgain={view === 'posture'}
-            startWhenReady={measureAgain && view === 'setup'}
-            onBack={view === 'posture' ? () => {
-              camera.cancelCalibration()
-              go('setup')
-              onSettingsSection('camera')
-            } : undefined}
+            startWhenReady={measureAgain}
             onOpenSession={() => go('session')}
+            blocked={developer
+              ? '개발자 계정은 화면 확인용이에요. 서버 측정은 일반 계정으로 로그인해 주세요.'
+              : !workspace.canWrite ? '저장소 안내를 확인해 주세요. 이 탭에서는 새 측정을 시작할 수 없어요.' : null}
           />
         )}
         {session && (
@@ -265,7 +260,6 @@ export function ServiceScreens({
         onAlerts={onAlerts}
         account={{ name: profile?.name ?? '', onLogout: logout }}
         profile={profilePage}
-        onRegisterAgain={measuring ? undefined : () => go('posture')}
         camera={camera}
         disabled={settingsDisabled}
         error={error}

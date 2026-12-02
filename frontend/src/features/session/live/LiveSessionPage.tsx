@@ -9,6 +9,7 @@ import { postureScore } from '../../../lib/postureScore'
 import { formatClock, formatDuration, formatPercent, formatRate } from '../../../lib/stats'
 import { ErrorPage } from '../../../pages/ErrorPage'
 import { EventTable } from '../SessionEvents'
+import { JudgementRecordControls } from '../../judgementRecord/JudgementRecordControls'
 import { collapseEvents } from './events'
 import type { LiveState } from './LiveSession'
 import type { SocketLike } from './LiveSession'
@@ -348,6 +349,9 @@ export function LiveSessionPage(props: LiveSessionPageProps) {
               다시 측정
             </button>
           </div>
+          <div className="page-actions">
+            <JudgementRecordControls />
+          </div>
         </section>
         {details}
       </>
@@ -364,6 +368,7 @@ export function LiveSessionPage(props: LiveSessionPageProps) {
           </p>
         </div>
         <div className="page-actions">
+          <JudgementRecordControls download={false} />
           <button
             className="chip"
             aria-pressed={screen.showSkeleton}

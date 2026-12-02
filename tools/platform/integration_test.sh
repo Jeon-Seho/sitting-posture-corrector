@@ -22,7 +22,7 @@
 #   3. Redis       : PING, SET/GET/TTL/DEL
 #   4. HDFS        : DataNode 수, safemode, 파일 put→cat→rm
 #   5. Spark       : Spark↔HDFS Parquet 왕복 (tests/hdfs_parquet_roundtrip.py, D-64)
-#   6. 서비스      : api-server liveness/readiness(DB·Redis), inference /health, 확정 서비스 DB V2.9 준비(D-32·D-51·D-65·D-89·D-103·D-115)
+#   6. 서비스      : api-server liveness/readiness(DB·Redis), inference /health, 확정 서비스 DB V3.0 준비(D-32·D-51·D-65·D-89·D-103·D-115·D-119)
 #   7. (없음)      : 옛 posture.summary 경로 종단 시험(T-10)·posture-sink HDFS 적재는 옛 경로와 함께 지웠다(D-38, 10/21).
 #                    단계 번호는 문서·기록과 맞추려고 그대로 둔다. 종단 판정은 8단계(Kafka 판정)·11단계(저장)·12단계(WebSocket)
 #   8. Kafka 계약  : 시험용 입구 → posture.features → 추론 → posture.inference → 판정(D-22)
@@ -33,7 +33,7 @@
 #                    REST 점검 tools/platform/io_api_smoke.py(가입·로그인·토큰 갱신 → 기준 → 세션 생성·구간·종료·조회 → 기록 → 삭제
 #                    → 로그아웃 → 탈퇴, D-48·D-69 — 토큰 로그인 ADR 0031)
 #                    합성 시험 계정(test-it-*@example.invalid)은 탈퇴 접수 상태로 남고 J3가 30일 뒤 지운다.
-#  11. 결과 저장    : (REPORT_TEST_FIXTURES_ENABLED=true일 때) 시험 계정·기준 자세·세션 행 → 실시간 재생 → posture_service(V2.9)에
+#  11. 결과 저장    : (REPORT_TEST_FIXTURES_ENABLED=true일 때) 시험 계정·세션 행(기준 칸 NULL) → 실시간 재생 → posture_service(V3.0)에
 #                    세션 종료·이벤트·알림 저장 확인, 같은 decision 다시 넣기(멱등), 알림 토픽 2건(D-54), 시험 행 삭제(D-30·D-51). KEEP_D30=1이면 남김
 #  12. WebSocket   : (io-api가 있을 때) tools/platform/ws_realtime_smoke.py — 앱처럼 /realtime 왕복(D-57 3단계).
 #                    io-api의 POSEGOOD_REALTIME_PIPELINE(local·kafka)로 돌고, 13·14단계도 같은 값. --kafka면 12단계 앞에서 kafka로
@@ -153,6 +153,17 @@ if [ -f "$ENV_FILE" ]; then
     remote) if [ -n "$MODEL_IP" ]; then pass "추론 위치 remote (모델 서버 $MODEL_IP, D-31)"; else fail "추론 위치 remote" ".env GPU_PC_IP(모델 서버 IP) 없음"; fi ;;
     *) fail "추론 위치" "INFERENCE_LOCATION=$INFER_LOC — local 또는 remote" ;;
   esac
+  # (D-111) 고정 시험 계정(이메일 인증이 켜진 서버)의 시험 세션은 J1이 적재하지 않는다 — 계정 번호가 .env와 spark 컨테이너에 같게
+  TIDS="$(envval POSEGOOD_TEST_ACCOUNT_IDS)"
+  SPARK_TIDS="$(docker exec spark printenv POSEGOOD_TEST_ACCOUNT_IDS 2>/dev/null || true)"
+  if [ -n "$TIDS" ] && ! echo "$TIDS" | grep -qE '^[0-9]+(,[0-9]+)*$'; then
+    fail ".env POSEGOOD_TEST_ACCOUNT_IDS 형식" "계정 번호를 쉼표로(공백 없이)"
+  elif [ -n "$ACCOPT" ] && [ -z "$TIDS" ]; then
+    fail ".env POSEGOOD_TEST_ACCOUNT_IDS" "고정 시험 계정을 쓰는데(이메일 인증 켜짐) 계정 번호가 없음 — 시험 세션이 매시간 J1로 HDFS에 쌓인다(D-111, env.example 6장)"
+  elif [ -n "$TIDS" ] && docker inspect spark >/dev/null 2>&1 && [ "$SPARK_TIDS" != "$TIDS" ]; then
+    fail "spark POSEGOOD_TEST_ACCOUNT_IDS" ".env와 spark 컨테이너 값이 다름 — $DC up -d --no-deps --no-build --force-recreate spark (매시 20분·00:10·04:00 배치 시각은 피해서)"
+  elif [ -n "$TIDS" ]; then pass "J1 시험 계정 제외 (POSEGOOD_TEST_ACCOUNT_IDS, .env = spark, D-111)"
+  else pass "J1 시험 계정 제외 — 해당 없음 (이메일 인증 꺼짐, 매회 합성 계정)"; fi
   # IP·바인딩 주소 형식(IPv4)과 포트 범위
   BADV=""
   for k in SERVER_LAN_IP GPU_PC_IP API_SERVER_BIND INFERENCE_BIND IO_API_BIND; do
@@ -408,7 +419,7 @@ for comp in db redis; do
   if echo "$RD" | python3 -c "import json,sys;d=json.load(sys.stdin);sys.exit(0 if d['components']['$comp']['status']=='UP' else 1)" 2>/dev/null
   then pass "readiness: $comp UP"; else fail "readiness: $comp" "$RD"; fi
 done
-# (D-32·D-51·D-65) 확정 서비스 DB(posture_service V2.9, D-115 — #154) — 판(V2.8이면 적용할 migration 020)·필요한 테이블·판정 결과 컬럼·지운 컬럼 없음·
+# (D-32·D-51·D-65) 확정 서비스 DB(posture_service V3.0, D-119 — #165) — 판(V2.9면 적용할 migration 021)·필요한 테이블·판정 결과 컬럼·지운 컬럼 없음·
 # 기본 정책(값 4개)·계정 권한
 SDB="$(curl -s -m 15 "$API/store/service-db")"
 echo "서비스 DB: ${SDB:-응답 없음}" >>"$OUT/run.log"
@@ -637,7 +648,7 @@ d30_expected() {
 import json,sys
 v=json.load(sys.stdin); ev=v.get('events') or []; al=v.get('alerts') or []
 e=ev[0] if len(ev)==1 else {}
-ok=(v.get('ended_ms')==85000 and float(v.get('good_sec') or -1)==15.0 and v.get('baseline_posture_id')
+ok=(v.get('ended_ms')==85000 and float(v.get('good_sec') or -1)==15.0 and 'baseline_posture_id' not in v
     and e.get('event_seq')==1 and e.get('started_ms')==5000 and e.get('confirmed_ms')==8000
     and e.get('ended_ms')==78000 and e.get('end_kind')=='RECOVERED' and e.get('recovered_ms')==78000
     and [(a['event_seq'],a['attempted_ms'],bool(a['displayed'])) for a in al]==[(1,8000,True),(1,68000,True)])
@@ -655,7 +666,7 @@ else
   D_SID="$(python3 -c 'import uuid;print(uuid.uuid4())')"
   CR="$(curl -s -m 10 -X POST "$API/report/test/sessions/$D_SID")"
   echo "시험 세션 생성: $CR" >>"$OUT/run.log"
-  if echo "$CR" | grep -q '"baseline_posture_id"'; then pass "시험 계정·기준 자세·세션 행 생성 (DB-6, $D_SID)"
+  if echo "$CR" | grep -q '"user_account_id"'; then pass "시험 계정·세션 행 생성 (DB-6, 기준 칸 NULL — 계획 0107, $D_SID)"
   else fail "시험 계정·세션 행 생성" "$(echo "$CR" | head -c 300)"; fi
 
   python3 $TOOLS/replay_realtime.py --api "$API/api/realtime/features" --user-id "IT-D30-$TS" --session-id "$D_SID" \
@@ -1012,12 +1023,12 @@ else
     if python3 - "$B0" <<'PYK'
 import json,sys
 c,d=json.loads(sys.argv[1])
-ok=(c['user_account']==1 and c['monitor_session']==1 and c['daily_stat']==1 and c['baseline_posture']==1
+ok=(c['user_account']==1 and c['monitor_session']==1 and c['daily_stat']==1 and c['baseline_posture']==0
     and c['feature_archive']==1 and c['request_status']=='REQUESTED' and c['hdfs_user_folder']
     and d['user_account']==1 and d['request_status']=='REQUESTED')
 sys.exit(0 if ok else 1)
 PYK
-    then pass "J3 준비: C 탈퇴 31일(세션·일별 통계·기준 자세·적재 기록·HDFS 폴더), D 탈퇴 29일"
+    then pass "J3 준비: C 탈퇴 31일(세션·일별 통계·적재 기록·HDFS 폴더, 기준 자세 행 없음 — 계획 0107), D 탈퇴 29일"
     else fail "J3 준비" "${B0:-확인 실패} — $OUT/j3-kit.log"; fi
     DRY="$($TOOLS/batch.sh j3 --user "$UC,$UD" --dry-run 2>>"$OUT/run.log" | grep -m1 '^{')"
     if python3 -c "import json,sys;t=[x['user_account_id'] for x in json.loads(sys.argv[1])['targets']];sys.exit(0 if t==[int(sys.argv[2])] else 1)" "$DRY" "$UC" 2>/dev/null; then

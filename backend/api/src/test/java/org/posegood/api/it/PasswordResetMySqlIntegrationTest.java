@@ -33,11 +33,13 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+
+import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.MimeMultipart;
 
 import tools.jackson.databind.ObjectMapper;
 
@@ -60,7 +62,7 @@ class PasswordResetMySqlIntegrationTest {
 	/** 메일의 코드 줄: 31자 글자(0·O·1·I·L 없음) 3자 + {@code -} + 3자(계획 0101). */
 	private static final Pattern CODE = Pattern.compile(
 		"(?m)^([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{3})-([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{3})$");
-	private static final LinkedBlockingQueue<SimpleMailMessage> OUTBOX = new LinkedBlockingQueue<>();
+	private static final LinkedBlockingQueue<MimeMessage> OUTBOX = new LinkedBlockingQueue<>();
 	private static DisposableDatabase database;
 	private static SyntheticInference inference;
 
@@ -78,12 +80,12 @@ class PasswordResetMySqlIntegrationTest {
 		JavaMailSender capturingMailSender() {
 			return new JavaMailSenderImpl() {
 				@Override
-				public void send(SimpleMailMessage message) {
-					OUTBOX.add(new SimpleMailMessage(message));
+				public void send(MimeMessage message) {
+					OUTBOX.add(message);
 				}
 
 				@Override
-				public void send(SimpleMailMessage... messages) {
+				public void send(MimeMessage... messages) {
 					for (var message : messages) {
 						send(message);
 					}
@@ -138,12 +140,13 @@ class PasswordResetMySqlIntegrationTest {
 	 * 메일은 응답 뒤 작업 스레드가 보낸다: 받는 사람을 확인하고 코드({@code -} 뺀 값)를 꺼낸다.
 	 * 메일에는 {@code XXX-XXX} 코드 한 줄만 있고 링크·토큰·비밀번호는 없다(11/30).
 	 */
-	private static String nextMail(String to) throws InterruptedException {
+	private static String nextMail(String to) throws Exception {
 		var mail = OUTBOX.poll(10, TimeUnit.SECONDS);
 		assertNotNull(mail, "reset mail was not sent");
-		assertEquals(to, mail.getTo()[0]);
-		assertEquals("no-reply@example.test", mail.getFrom());
-		String text = mail.getText();
+		assertEquals(to, mail.getAllRecipients()[0].toString());
+		assertEquals("no-reply@example.test", mail.getFrom()[0].toString());
+		var alternatives = (MimeMultipart)mail.getContent();
+		String text = (String)alternatives.getBodyPart(0).getContent();
 		assertFalse(text.contains("http"), "mail must not carry a link");
 		assertFalse(text.contains("#password-reset"), "mail must not carry a link");
 		assertFalse(Pattern.compile("[A-Za-z0-9_-]{43}").matcher(text).find(), "mail must not carry a link token");
@@ -151,7 +154,7 @@ class PasswordResetMySqlIntegrationTest {
 		assertTrue(line.find(), "mail has no XXX-XXX code");
 		String code = line.group(1) + line.group(2);
 		assertFalse(line.find(), "mail has one code");
-		assertTrue(text.contains("아래 코드를 입력해 주세요(5분 안에, 5번 틀리면 다시 받아야 해요)."));
+		assertTrue(text.contains("유효 시간 5분") && text.contains("5번 틀리면 새 코드가 필요해요."));
 		assertFalse(text.contains("synthetic-password"), "mail must not carry a password");
 		return code;
 	}
@@ -255,15 +258,11 @@ class PasswordResetMySqlIntegrationTest {
 		assertEquals(401, client().login(first, "synthetic-password-1").status());
 		assertEquals(200, client().login(first, "synthetic-password-2").status());
 
-		// 비밀번호를 직접 바꾸면 남아 있던 재설정 코드도 무효(LoginsRemoved).
+		// 탈퇴로 로그인이 끊기면 남아 있던 재설정 코드도 무효(LoginsRemoved).
 		assertEquals(1, rows(secondId)[1]);
-		var change = MAPPER.createObjectNode()
-			.put("current_password", "synthetic-password-1")
-			.put("new_password", "synthetic-password-2");
-		assertEquals(204, other.put("/auth/password", change).status());
+		assertEquals(204, other.delete("/auth/account", null).status());
 		assertEquals(0, rows(secondId)[1]);
 		assertEquals(410, confirmCode(second, secondCode, "synthetic-password-3").status());
-		assertEquals(200, client().login(second, "synthetic-password-2").status());
 	}
 
 	/**

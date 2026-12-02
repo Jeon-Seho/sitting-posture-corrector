@@ -44,7 +44,7 @@
 
 | 메서드·경로 | 하는 일 |
 | --- | --- |
-| `POST /report/test/sessions/{session_id}?alertEnabled=true&startedAt=<ISO>` | 합성 시험 계정(`test-*@example.invalid`)·기준 자세(합성 좌표)·세션 행을 만든다 |
+| `POST /report/test/sessions/{session_id}?alertEnabled=true&startedAt=<ISO>` | 합성 시험 계정(`test-*@example.invalid`)·세션 행을 만든다. DB V3.0부터 기준 자세 행은 만들지 않고 세션의 기준 칸은 NULL이다(계획 0107 — V2.9 이하 DB에서는 실패) |
 | `DELETE /report/test/sessions/{session_id}` | 시험 계정의 세션을 지운다(이벤트·알림·제외 구간은 CASCADE). 세션이 남지 않으면 계정도 지운다 |
 | `POST /report/test/apply` | 본문 JSON Lines(`episodes` 메시지 한 줄에 하나)를 컨슈머와 같은 처리로 다시 넣는다(재전송 멱등 시험) |
 

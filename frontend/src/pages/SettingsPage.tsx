@@ -2,12 +2,10 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { AppearanceSettings } from '../features/appearance/AppearanceSettings'
 import { Segmented, ThumbLayer, useSlidingThumb } from '../components/Segmented'
 import { ArrowCounterClockwise, SignOut, UserCircle, Bell, Timer, VideoCamera, SlidersHorizontal, ClockCounterClockwise, Power, GearSix, X } from '../components/icons'
-import { KST } from '../lib/kst'
 import { postureScore } from '../lib/postureScore'
 import { DEFAULT_RULES } from '../data/posture'
 import { Card, Switch } from '../components/ui'
 import { useDesktopLaunch } from '../features/desktop/useDesktopLaunch'
-import { cameraName } from '../features/camera/mainCamera'
 import { CameraPicker, camerasHidden } from '../features/camera/CameraPicker'
 import type { CameraController } from '../hooks/useCamera'
 import { activateModal, trapTab } from '../features/dialog/modalFocus'
@@ -29,8 +27,6 @@ type CameraChoice = Pick<
   | 'mainMissing'
   | 'chooseMainCamera'
   | 'refreshDevices'
-  | 'baseline'
-  | 'baselineInfo'
   | 'quality'
   | 'subscribe'
   | 'trackingFps'
@@ -143,24 +139,6 @@ function Slider({
   )
 }
 
-/** "10월 13일 오전 9:12에 등록했어요 (USB Camera)." */
-function baselineDescription(camera?: CameraChoice) {
-  if (!camera) return '카메라 위치나 의자를 바꿨다면 다시 등록해 주세요.'
-  if (!camera.baseline) return '아직 등록한 자세가 없어요. 처음 측정할 때 함께 등록해요.'
-  const info = camera.baselineInfo
-  if (!info) return '카메라 위치나 의자를 바꿨다면 다시 등록해 주세요.'
-  const when = new Date(info.savedAt).toLocaleString('ko-KR', {
-    timeZone: KST,
-    month: 'long',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
-  const index = camera.devices.findIndex((d) => d.deviceId === info.deviceId)
-  const device = index >= 0 ? `${cameraName(camera.devices[index], index)}로 ` : ''
-  return `${when}에 ${device}등록했어요. 카메라 위치나 의자를 바꿨다면 다시 등록해 주세요.`
-}
-
 function MainCamera({ camera }: { camera: CameraChoice }) {
   const { devices } = camera
   const hidden = camerasHidden(devices)
@@ -187,7 +165,7 @@ function MainCamera({ camera }: { camera: CameraChoice }) {
   )
 }
 
-function Row({ name, desc, children }: { name: string; desc: string; children: ReactNode }) {
+function Row({ name, desc, children }: { name: string; desc: string; children?: ReactNode }) {
   const Icon = name.includes('카메라') || name.includes('기준 자세') ? VideoCamera
     : name.includes('간격') ? ClockCounterClockwise : name.includes('시간') ? Timer
     : name.includes('민감') ? SlidersHorizontal : name.includes('열기') ? Power : Bell
@@ -213,7 +191,6 @@ export function SettingsPage({
   serviceMode = false,
   account,
   profile,
-  onRegisterAgain,
   camera,
   error,
   rulesUnavailable = false,
@@ -231,7 +208,6 @@ export function SettingsPage({
   onAlerts: (v: boolean) => void
   account: { name: string; onLogout: () => void }
   profile: ReactNode
-  onRegisterAgain?: () => void
   error?: string
   rulesUnavailable?: boolean
   onRetryRules?: () => void
@@ -409,13 +385,8 @@ export function SettingsPage({
             </>}
             {section === 'camera' && <>
               {camera && <Card title="카메라 선택"><MainCamera camera={camera} /></Card>}
-              <Card title="기준 자세 관리">
-                <Row name="기준 자세" desc={baselineDescription(camera)}>
-                  <button className="chip" disabled={!onRegisterAgain} onClick={onRegisterAgain}>
-                    <ArrowCounterClockwise size={14} weight="bold" className="icon" />
-                    {camera?.baseline ? '기준 자세 다시 등록' : '기준 자세 등록'}
-                  </button>
-                </Row>
+              <Card title="기준 자세">
+                <Row name="기준 자세는 측정할 때마다 등록해요" desc="「측정하기」를 누르면 먼저 지금 앉은 자세를 3초 동안 기억하고, 그 자세와 비교해 측정해요. 측정이 끝나면 다음 측정에서 새로 등록해요." />
               </Card>
 
               {desktop.desktop && (

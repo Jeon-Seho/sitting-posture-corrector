@@ -145,6 +145,42 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     expect(JSON.parse(data.get(KEYS.profile)!)).toEqual({ name: '합성 서버', age: 31 })
     expect([...data.values()].some((value) => value.includes('synthetic-password-12'))).toBe(false)
   })
+  it('signs in with the new password right after a reset, and falls back to login if that fails', async () => {
+    forgetSentMail()
+    vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn(), setInterval: vi.fn(), clearInterval: vi.fn() })
+    vi.spyOn(accountMailApi, 'enabledFor').mockReturnValue(true)
+    vi.spyOn(accountMailApi, 'request').mockResolvedValue(undefined)
+    vi.spyOn(accountMailApi, 'confirmCode').mockResolvedValue(undefined)
+    const reset = vi.spyOn(accountMailApi, 'reset').mockResolvedValue(undefined)
+    const sendCode = () => act(async () => renderer!.root.findByProps({ className: 'btn mail-send' }).props.onClick())
+    const resetPassword = async () => {
+      click('비밀번호 찾기')
+      type('email', VIEW.email)
+      await sendCode()
+      type('mail-code', 'k7m-4qx')
+      await submit()
+      type('new-password', 'synthetic-new-password')
+      type('password-again', 'synthetic-new-password')
+      expect(renderer!.root.findByType(LoginPage).props.submitLabel).toBe('저장하고 로그인')
+      await submit()
+    }
+    await mount()
+    await resetPassword()
+    expect(reset).toHaveBeenCalledWith({ email: VIEW.email, code: 'K7M4QX' }, 'synthetic-new-password', expect.any(AbortSignal))
+    expect(accounts.login).toHaveBeenCalledWith(VIEW.email, 'synthetic-new-password')
+    expect(renderer!.root.findAllByType(LoginPage)).toHaveLength(0)
+    expect(text(renderer!.root)).toContain('비밀번호를 바꾸고 로그인했어요.')
+    act(() => renderer!.unmount())
+
+    forgetSentMail()
+    accounts.login.mockRejectedValueOnce(new AccountError('로그인하지 못했어요.', 503, null))
+    await mount()
+    await resetPassword()
+    const login = renderer!.root.findByType(LoginPage)
+    expect(login.props.title).toBe('로그인')
+    expect(input('email').props.value).toBe(VIEW.email)
+    expect(text(renderer!.root)).toContain('비밀번호를 바꿨어요. 새 비밀번호로 로그인해 주세요.')
+  })
   it('does not open a direct collection address for an ordinary server account', async () => {
     vi.stubGlobal('window', { location: { hash: '#collection' }, addEventListener: vi.fn(), removeEventListener: vi.fn() })
     await mount()
@@ -245,7 +281,7 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     expect(renderer!.root.findAllByType(LoginPage)).toHaveLength(0)
   })
 
-  it('signs up on the server with 12+ character passwords and the agreed consents, then offers posture step 3', async () => {
+  it('signs up on the server with 12+ character passwords and the agreed consents, then enters the app without a posture step (ADR 0055)', async () => {
     await mount()
     click('회원가입')
     click('전체 동의')
@@ -265,8 +301,9 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     const body = accounts.register.mock.calls[0][0]
     expect(body.profile).toEqual({ name: '합성 서버', age: 31, occupation: '합성 직업' })
     expect(body.consents.map((c: { type: string }) => c.type)).toContain('OPTIONAL_PROFILE')
-    expect(renderer!.root.findByType(SetupPage).props.registerAgain).toBe(true)
-    expect(text(renderer!.root)).toContain('3/3 자세 등록')
+    // Two steps (ADR 0055): signed in on 측정하기, which registers the posture when measuring starts.
+    expect(renderer!.root.findAllByType(SetupPage)).toHaveLength(1)
+    expect(text(renderer!.root)).not.toContain('자세 등록 (선택)')
   })
 
   it('submits the completed signup as soon as the email code is confirmed', async () => {
@@ -286,6 +323,9 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     type('name', '합성 서버')
     type('age', 24)
     type('occupation', '합성 직업')
+    // 인증 전에는 주 버튼이 곧 「이메일 인증하기」이고, 따로 있던 보조 버튼은 없다.
+    expect(renderer!.root.findByType(LoginPage).props.submitLabel).toBe('이메일 인증하기')
+    expect(renderer!.root.findAllByType('button').filter((b) => b.props.type === 'button' && text(b).includes('이메일 인증'))).toHaveLength(0)
     await submit()
     expect(accounts.register).not.toHaveBeenCalled()
     await click('코드 받기')
@@ -294,7 +334,7 @@ describe('sign-in with the account server (D-66, /auth)', () => {
     expect(confirmation).toHaveBeenCalledWith('verify', { email: VIEW.email, code: 'N6P8AY' }, expect.any(AbortSignal))
     expect(accounts.register).toHaveBeenCalledOnce()
     expect(accounts.register.mock.calls[0][0].profile.age).toBe(24)
-    expect(text(renderer!.root)).toContain('3/3 자세 등록')
+    expect(renderer!.root.findAllByType(SetupPage)).toHaveLength(1)
   })
 
   it('asks the server day again on opening 기록·달력, at most once a minute (ADR 0029)', async () => {

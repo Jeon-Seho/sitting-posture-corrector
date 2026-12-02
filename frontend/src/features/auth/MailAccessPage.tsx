@@ -3,6 +3,7 @@ import { LoginPage } from '../../pages/LoginPage'
 import { ValidatedInput } from '../../components/InlineForm'
 import { PasswordField } from './PasswordField'
 import { CheckCircle } from '../../components/icons'
+import { MailCodeBoxes } from './MailCodeBoxes'
 import { accountMailApi, emailLooksValid, mailCode, MAIL_RULES, MailApiError, newPasswordValid, type MailApi, type MailPurpose, type ResetProof } from './mailApi'
 
 const SPAM_HINT = '메일이 보이지 않으면 스팸함도 확인해 주세요.'
@@ -27,10 +28,13 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : '요청을 �
 
 /**
  * 비밀번호 찾기와 가입 이메일 인증. 한 화면에서 아래로 열어 간다(11/30 결정):
- * 이메일과 「코드 받기」 → 메일의 6자리 코드와 남은 시간 → (찾기만) 확인된 줄로 접고 새 비밀번호.
+ * 이메일과 「코드 받기」 → 메일의 6자리 코드(한 칸에 한 글자)와 남은 시간 → (찾기만) 확인된 줄로 접고 새 비밀번호.
+ * 새 비밀번호를 저장하면 `onPasswordChanged`가 그 비밀번호로 바로 로그인한다(12/1 결정). 없으면 완료 줄을 보인다.
+ * `signedIn`: 로그인한 채 설정에서 연 비밀번호 변경. 제목이 바뀌고 이메일은 고칠 수 없다.
  */
-export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, onVerified, onPasswordChanged, api = accountMailApi }: {
-  purpose?: MailPurpose; initialEmail?: string; onBack: () => void; onVerified?: () => void | Promise<void>; onPasswordChanged?: () => void; api?: MailApi
+export function MailAccessPage({ purpose = 'reset', initialEmail = '', signedIn = false, onBack, onVerified, onPasswordChanged, api = accountMailApi }: {
+  purpose?: MailPurpose; initialEmail?: string; signedIn?: boolean; onBack: () => void; onVerified?: () => void | Promise<void>
+  onPasswordChanged?: (email: string, password: string) => void | Promise<void>; api?: MailApi
 }) {
   const id = useId()
   const [email, setEmail] = useState(initialEmail)
@@ -150,7 +154,8 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, o
       if (signal.aborted) return
       remember(undefined, mailKey(purpose, proof.email))
       if (onPasswordChanged) {
-        onPasswordChanged()
+        // 서버는 저장과 함께 모든 기기를 로그아웃시킨다. 새 비밀번호로 바로 다시 로그인한다.
+        await onPasswordChanged(proof.email, password)
         return
       }
       setProof(null); setPassword(''); setAgain(''); setStage('done')
@@ -179,12 +184,12 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, o
       : sent ? '재전송' : '코드 받기'
   const deadText = usedUp ? '이 코드는 더 쓸 수 없어요. 재전송을 눌러 새 코드를 받아 주세요.' : '코드 유효 시간이 지났어요. 재전송을 눌러 새 코드를 받아 주세요.'
 
-  return <LoginPage title={purpose === 'verify' ? '회원가입 · 이메일 인증' : onPasswordChanged ? '비밀번호 변경' : '비밀번호 찾기'}
+  return <LoginPage title={purpose === 'verify' ? '회원가입 · 이메일 인증' : signedIn ? '비밀번호 변경' : '비밀번호 찾기'}
     lead={stage === 'password' ? '기존 비밀번호와 다른 새 비밀번호를 두 번 입력해 주세요.'
       : purpose === 'reset' ? '가입한 이메일로 받은 6자리 코드로 본인을 확인해요.' : '메일로 받은 6자리 코드로 이메일을 확인해요.'}
     submitLabel={stage === 'done' ? purpose === 'verify' ? '돌아가기' : '로그인으로 돌아가기'
       : busy === 'check' || busy === 'save' ? '처리 중…'
-        : stage === 'password' ? '새 비밀번호 저장' : purpose === 'reset' ? '코드 확인' : '인증 코드 확인'}
+        : stage === 'password' ? onPasswordChanged ? '저장하고 로그인' : '새 비밀번호 저장' : purpose === 'reset' ? '코드 확인' : '인증 코드 확인'}
     submitDisabled={!!busy || (stage === 'code' && (!sent || codeDead))} onSubmit={submit}
     footer={<>
       {!api.enabledFor(purpose) && <p className="fine mail-pending" role="status">메일 서비스 연결을 준비 중이에요. 잠시 후 다시 시도해 주세요.</p>}
@@ -198,7 +203,7 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, o
         <div className="mail-row">
           <div className="mail-input">
             <ValidatedInput id={`${id}-email`} className="input" name="email" validationLabel="이메일" type="email" required maxLength={254}
-              value={email} disabled={!!busy} readOnly={!!(onVerified || onPasswordChanged)} autoComplete="email"
+              value={email} disabled={!!busy} readOnly={!!onVerified || signedIn} autoComplete="email"
               onChange={e => { setEmail(e.target.value); setCode(''); setError(''); setMessage('') }}
               onKeyDown={e => { if (e.key === 'Enter' && !sent) { e.preventDefault(); void send() } }} />
           </div>
@@ -210,10 +215,9 @@ export function MailAccessPage({ purpose = 'reset', initialEmail = '', onBack, o
           <label htmlFor={`${id}-code`}>메일의 6자리 코드</label>
           <span className="mail-timer" role="timer">{clockText(codeLeft)}</span>
         </span>
-        <ValidatedInput id={`${id}-code`} className="input input-code" name="mail-code" validationLabel="6자리 코드" required
-          maxLength={12} inputMode="text" autoCapitalize="characters"
-          autoComplete="one-time-code" spellCheck={false} placeholder="예: K7M-4QX"
-          value={code} disabled={!!busy || codeDead} onChange={e => { setCode(e.target.value); setError('') }} />
+        <MailCodeBoxes id={`${id}-code`} value={code} disabled={!!busy || codeDead} invalid={!!error}
+          onChange={next => { setCode(next); setError('') }} />
+        <p className="fine">영문 대문자와 숫자 6자리예요. 붙여넣어도 돼요.</p>
         {codeDead && <p className="fine" role="status">{deadText}</p>}
       </div>}
     </> : <p className="mail-verified mail-open" role="status">

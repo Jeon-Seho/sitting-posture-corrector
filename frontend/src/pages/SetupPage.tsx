@@ -1,46 +1,44 @@
 import { ThemeIllustration } from '../features/appearance/ThemeIllustration'
 import { useEffect, useRef } from 'react'
-import { ArrowCounterClockwise, ArrowLeft, Check, Play, Square, VideoCamera } from '../components/icons'
+import { Square, VideoCamera } from '../components/icons'
 import { CameraStage } from '../components/CameraStage'
 import { PoseGuide } from '../components/PoseGuide'
 import { Ring } from '../components/Ring'
 import { PreparationSteps } from '../components/PreparationSteps'
 import type { CameraController } from '../hooks/useCamera'
 import { usePostureRegistration } from '../features/camera/usePostureRegistration'
-import { useAutoStart } from '../features/camera/useAutoStart'
 import { CameraPicker } from '../features/camera/CameraPicker'
 import { CAPTURE_MS } from '../features/baseline/landmarkCapture'
+import { JudgementRecordControls } from '../features/judgementRecord/JudgementRecordControls'
 
 /** Seconds of steady upper-body input needed for the baseline (see calibration.ts). */
 const CALIBRATION_SECONDS = CAPTURE_MS / 1000
 
 /**
- * 「측정하기」 (2026-10-13: registration and measuring are one flow again).
- * - No registered posture: once the face and both shoulders are visible it counts down 3·2·1,
- *   remembers the posture for 3 s and then starts measuring by itself.
- * - A registered posture: 「측정 시작」 on the camera view starts measuring at once.
- * 「다시 등록」 (here or from settings via `registerAgain`) runs the registration again.
+ * 「측정하기」 (2026-10-13: registration and measuring are one flow; ADR 0055, 12/01: every time).
+ * Once the face and both shoulders are visible it counts down 3·2·1, remembers the posture for
+ * 3 s and starts measuring by itself. The app forgets the posture when the measurement ends, so
+ * the next 「측정하기」 registers again. A start that stops before a session (the person left the
+ * view at that moment) drops the posture too and registers again; server failures (W1) show the
+ * error page instead of this screen. An account or tab that cannot measure never registers.
  */
 export function SetupPage({
   camera,
   onStart,
   measuring = false,
-  registerAgain = false,
-  onBack,
   onOpenSession,
-  startLabel = '측정 시작',
   startWhenReady = false,
+  blocked = null,
 }: {
   camera: CameraController
   onStart: () => void
-  onCollect: () => void
   measuring?: boolean
-  /** Re-registration from settings: back button, no automatic measurement afterwards. */
-  registerAgain?: boolean
-  onBack?: () => void
   onOpenSession?: () => void
-  /** Text of the start buttons; sign-up step 3 says 「앱 시작」. */
-  startLabel?: string
+  /**
+   * Why this account or tab cannot start a measurement at all (developer account, read-only tab).
+   * It would fail the same way after every registration, so nothing is registered.
+   */
+  blocked?: string | null
   /**
    * Came from the result's 「다시 측정」: turn the camera on and start as soon as it is ready,
    * without a second 「측정 시작」 (11/17 test).
@@ -49,34 +47,34 @@ export function SetupPage({
 }) {
   const on = camera.state === 'on'
   const registered = !!camera.baseline
-  const flow = usePostureRegistration(camera, measuring)
+  // A tab that cannot measure holds the flow like a running measurement does: nothing is captured.
+  const flow = usePostureRegistration(camera, measuring || !!blocked)
   const calibrating = camera.progress !== null
   const counting = flow.phase === 'countdown'
   const capturing = flow.phase === 'capturing' && calibrating
-  const saving = flow.phase === 'saving'
   const registering = flow.armed
   const ready = registered && !registering && on && camera.quality && !calibrating
   const left = Math.max(1, Math.ceil(CALIBRATION_SECONDS * (1 - (camera.progress ?? 0))))
 
-  // No posture yet (first run, or a different camera) or a request from settings: register.
+  // Every measurement registers its own posture first (ADR 0055): the app holds none until this
+  // screen registers one, and forgets it when the measurement ends.
   const latest = useRef({ flow, onStart })
   latest.current = { flow, onStart }
   useEffect(() => {
-    // Wait for B2 first: the server may already have a posture. If B2 failed, the user chooses.
-    if ((camera.baselineLoading || camera.baselineError) && !registerAgain) return
-    if ((!registered || registerAgain) && !measuring && !latest.current.flow.armed) latest.current.flow.start()
-    // Only when the posture goes missing or the page opens for a new registration.
+    if (!registered && !measuring && !blocked && !latest.current.flow.armed) latest.current.flow.start()
+    // Only when the posture goes missing (a measurement ended, a start stopped before a session
+    // and dropped it, or the page opened) or measuring becomes possible.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [registered, registerAgain, camera.baselineLoading, camera.baselineError])
+  }, [registered, blocked])
   // A registration that finished here starts the measurement right away.
   useEffect(() => {
-    if (flow.phase === 'done' && !measuring && !registerAgain) latest.current.onStart()
-  }, [flow.phase, measuring, registerAgain])
+    if (flow.phase === 'done' && !measuring) latest.current.onStart()
+  }, [flow.phase, measuring])
   // 「다시 측정」: the camera once, then the measurement once it is ready (a missing posture
   // registers first and starts by itself above).
   const again = useRef({ connected: false, started: false })
   useEffect(() => {
-    if (!startWhenReady || measuring || registerAgain) return
+    if (!startWhenReady || measuring) return
     if (camera.state === 'off' && !again.current.connected) {
       again.current.connected = true
       void camera.connect()
@@ -87,44 +85,27 @@ export function SetupPage({
       latest.current.onStart()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startWhenReady, measuring, registerAgain, camera.state, ready])
-  const finished = registerAgain && flow.phase === 'done'
-  // 「다시 등록」·「새로 등록」 also work with the camera off: with a registered posture the camera
-  // only turns on to measure (auto start), so a button that waited for it was never usable (11/20).
-  // The armed flow waits for the camera and the person, and keeps the auto start off meanwhile.
-  function registerNow() {
-    if (camera.state === 'off' || camera.state === 'error') void camera.connect()
-    flow.start()
-  }
-  // With a registered posture, 「카메라 켜기」 starts measuring once the person stays in view.
-  const auto = useAutoStart({
-    cameraOn: on,
-    ready,
-    enabled: registered && !registering && !measuring && !registerAgain,
-    onStart,
-  })
+  }, [startWhenReady, measuring, camera.state, ready])
+  // Registered and not measuring yet: only while the start is reading the rules (W1). There is no
+  // auto start and no 「측정 시작」 button (ADR 0055).
+  const starting = ready && !measuring
   // Leaving this screen cancels an unfinished registration.
   const cameraRef = useRef(camera)
   cameraRef.current = camera
   useEffect(() => () => cameraRef.current.cancelCalibration(), [])
 
-  const loadFailed = !registered && !registering && !registerAgain && !measuring ? camera.baselineError : null
   const step = !on ? 0 : !camera.quality ? 1 : registering || !registered ? 2 : 3
   const [title, desc] = headline({
-    registerAgain,
-    measuring,
-    finished,
-    loadFailed,
     on,
     quality: camera.quality,
+    blocked,
+    starting,
     failed: flow.phase === 'failed',
     failure: flow.error,
-    saving,
     capturing,
     counting,
     registering: registering || !registered,
     registered,
-    autoStarting: auto.left !== null,
     framingLow: camera.framing === 'low',
   })
   const pill = !on
@@ -145,29 +126,7 @@ export function SetupPage({
           <p className="page-desc">{desc}</p>
         </div>
         <div className="page-actions">
-          {onBack && (
-            <button className="chip" onClick={onBack}>
-              <ArrowLeft size={14} weight="bold" className="icon" />
-              설정으로
-            </button>
-          )}
-          {loadFailed && (
-            <>
-              <button className="chip" disabled={camera.baselineLoading} onClick={() => void camera.reloadBaseline()}>
-                <ArrowCounterClockwise size={14} weight="bold" className="icon" />
-                다시 불러오기
-              </button>
-              <button className="chip" onClick={registerNow}>
-                새로 등록
-              </button>
-            </>
-          )}
-          {registered && !registering && !measuring && (
-            <button className="chip" onClick={registerNow}>
-              <ArrowCounterClockwise size={14} weight="bold" className="icon" />
-              다시 등록
-            </button>
-          )}
+          <JudgementRecordControls />
           {on && (
             <button className="chip" onClick={camera.stop}>
               <Square size={14} weight="bold" className="icon" />
@@ -234,20 +193,13 @@ export function SetupPage({
                       <div className="nudge-title">기준 자세를 기억하는 중</div>
                       <div className="nudge-desc">
                         {camera.quality
-                          ? `${left}초 남았어요${registerAgain ? '' : ' · 끝나면 바로 측정을 시작해요'}`
+                          ? `${left}초 남았어요 · 끝나면 바로 측정을 시작해요`
                           : '어깨가 다시 보이면 처음부터 시작해요'}
                       </div>
                     </div>
                     <button className="btn" onClick={flow.stop}>
                       등록 취소
                     </button>
-                  </div>
-                ) : saving ? (
-                  <div className="calibrate-card" role="status">
-                    <div>
-                      <div className="nudge-title">기준 자세를 저장하는 중</div>
-                      <div className="nudge-desc">서버에 저장하고 있어요. 잠시만 기다려 주세요.</div>
-                    </div>
                   </div>
                 ) : measuring ? (
                   // A measurement is still open (also after 「카메라 준비 다시 확인」): go back to it.
@@ -256,48 +208,11 @@ export function SetupPage({
                       측정 화면으로
                     </button>
                   )
-                ) : finished ? (
+                ) : starting ? (
                   <div className="calibrate-card" role="status">
-                    <span className="step-mark done" aria-hidden="true">
-                      <Check size={18} weight="bold" />
-                    </span>
-                    <div>
-                      <div className="nudge-title">새 기준 자세를 등록했어요</div>
-                      <div className="nudge-desc">다음 측정부터 이 자세와 비교해요</div>
-                    </div>
-                    <button className="btn btn-primary" disabled={!ready} onClick={onStart}>
-                      {startLabel}
-                    </button>
-                    {onBack && (
-                      <button className="btn" onClick={onBack}>
-                        설정으로
-                      </button>
-                    )}
+                    <div className="nudge-title">측정을 시작하고 있어요</div>
                   </div>
-                ) : auto.left !== null ? (
-                  <div className="calibrate-card" role="status">
-                    <Ring value={auto.progress} size={64} stroke={7}>
-                      <span className="ring-value" style={{ fontSize: 22 }}>
-                        {auto.left}
-                      </span>
-                    </Ring>
-                    <div>
-                      <div className="nudge-title">곧 측정을 시작해요</div>
-                      <div className="nudge-desc">기준 자세와 비교할 준비를 하고 있어요</div>
-                    </div>
-                    <button className="btn btn-primary" onClick={onStart}>
-                      지금 시작
-                    </button>
-                    <button className="btn" onClick={auto.cancel}>
-                      취소
-                    </button>
-                  </div>
-                ) : ready && !measuring ? (
-                  <button className="btn btn-primary btn-lg" onClick={onStart}>
-                    <Play size={20} weight="fill" className="icon" />
-                    {startLabel}
-                  </button>
-                ) : !registering && !registered && on && !measuring ? (
+                ) : !registering && !registered && on && !measuring && !blocked ? (
                   <button className="btn btn-primary btn-lg" onClick={flow.start}>
                     기준 자세 등록 다시 시작
                   </button>
@@ -328,34 +243,25 @@ export function SetupPage({
 
 /** Page title and description, in the order the user meets each state. */
 function headline(s: {
-  registerAgain: boolean
-  measuring: boolean
-  finished: boolean
-  /** B2 failed (why); the user loads it again or registers a new posture. */
-  loadFailed: string | null
+  /** This account or tab cannot measure (developer account, read-only tab). */
+  blocked: string | null
+  /** Registered; the start is reading the rules (W1). */
+  starting: boolean
   on: boolean
   quality: boolean
   failed: boolean
   /** Why the server did not save it (out of frame, signed out, server error). */
   failure: string | null
-  saving: boolean
   capturing: boolean
   counting: boolean
   registering: boolean
   registered: boolean
-  autoStarting: boolean
   framingLow: boolean
 }): [string, string] {
-  if (s.registerAgain && s.measuring)
-    return ['측정 중에는 기준 자세를 바꿀 수 없어요', '진행 중인 측정을 마친 뒤 다시 등록해 주세요.']
-  if (s.finished) return ['새 기준 자세를 등록했어요', '이제 이 자세와 비교해서 알려드려요.']
-  if (s.loadFailed) return ['등록한 기준 자세를 불러오지 못했어요', s.loadFailed]
-  if (!s.on)
-    return s.registered && !s.registerAgain
-      ? ['카메라를 켜 주세요', '등록한 기준 자세로 바로 측정할 수 있어요.']
-      : ['카메라를 켜 주세요', '얼굴과 양쪽 어깨가 보이면 준비가 시작돼요.']
-  if (s.saving) return ['기준 자세를 저장하고 있어요', '서버에 저장되면 바로 다음 단계로 넘어가요.']
-  if (s.failed && s.failure) return ['기준 자세를 저장하지 못했어요', s.failure]
+  if (s.blocked) return ['지금은 측정할 수 없어요', s.blocked]
+  if (s.starting) return ['측정을 시작하고 있어요', '기준 자세를 등록했어요. 잠시만 기다려 주세요.']
+  if (!s.on) return ['카메라를 켜 주세요', '얼굴과 양쪽 어깨가 보이면 기준 자세를 등록하고 바로 측정을 시작해요.']
+  if (s.failed && s.failure) return ['기준 자세를 등록하지 못했어요', s.failure]
   if (s.failed)
     return ['자세를 알아보기 어려워요', '얼굴과 양쪽 어깨가 화면 안에 들어오게 앉고, 잠시 움직이지 말아 주세요.']
   if (s.capturing) return ['그대로 편하게 있어 주세요', '기준 자세를 기억하고 있어요. 영상은 저장하지 않아요.']
@@ -365,9 +271,6 @@ function headline(s: {
   if (s.registering && s.framingLow)
     return ['조금 뒤로 앉아 주세요', '어깨가 화면 아래 끝에 걸려 있어요. 어깨가 화면 안쪽에 오면 등록을 시작해요.']
   if (s.registering)
-    return s.registerAgain
-      ? ['기준 자세 다시 등록', `3초 뒤 자동으로 시작해 ${CALIBRATION_SECONDS}초 동안 기억해요.`]
-      : ['기준 자세를 등록해요', `3초 뒤 자동으로 시작해 ${CALIBRATION_SECONDS}초 동안 기억하고, 끝나면 바로 측정을 시작해요.`]
-  if (s.autoStarting) return ['곧 측정을 시작해요', '그대로 편하게 앉아 있으면 측정이 바로 시작돼요.']
+    return ['기준 자세를 등록해요', `측정할 때마다 먼저 등록해요. 3초 뒤 자동으로 시작해 ${CALIBRATION_SECONDS}초 동안 기억하고, 끝나면 바로 측정을 시작해요.`]
   return ['준비됐어요', '측정을 시작하면 기준 자세에서 멀어질 때 알려드려요.']
 }

@@ -1,12 +1,11 @@
 // Synthetic server record values for tests only (R1 `RecordItem.server.view`).
 import { DEFAULT_RULES } from '../../../data/posture'
-import { BASELINE_JOINT_NAMES, type BaselineLandmarks } from '../../baseline/landmarkCapture'
-import type { ServerBaseline } from '../../baseline/client'
+import { BASELINE_JOINT_NAMES, type BaselineLandmarks, type RegisteredPosture } from '../../baseline/landmarkCapture'
 import { policyFor, type SessionView } from './contracts'
 
 export const SESSION_ID = '11111111-1111-4111-8111-111111111111'
 export const BASELINE_ID = '22222222-2222-4222-8222-222222222222'
-export const BASELINE: ServerBaseline = {
+export const BASELINE: RegisteredPosture = {
   baselineId: BASELINE_ID,
   registeredAt: '2026-10-21T08:00:00.000Z',
   landmarks: Object.fromEntries(BASELINE_JOINT_NAMES.map((n) => [n, { x: 0.5, y: 0.4 }])) as BaselineLandmarks,

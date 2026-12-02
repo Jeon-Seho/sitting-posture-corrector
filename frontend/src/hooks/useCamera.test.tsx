@@ -3,11 +3,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import type { Landmark } from '../../../model/prototype/pose'
 import { useCamera } from './useCamera'
 import { CAMERA_ERRORS } from '../features/camera/errors'
-import {
-  installFakeBaselineServer,
-  removeFakeBaselineServer,
-  type FakeBaselineServer,
-} from '../features/baseline/fakeBaselineServer'
 
 const vision = vi.hoisted(() => ({ resolve: vi.fn(), create: vi.fn(), draw: vi.fn() }))
 vi.mock('@mediapipe/tasks-vision', () => ({
@@ -24,7 +19,6 @@ vi.mock('../lib/poseVisual', () => ({ drawPose: vision.draw }))
 describe('camera lifecycle with fake tracks and synthetic landmarks only', () => {
   let renderer: ReactTestRenderer | undefined
   let camera: ReturnType<typeof useCamera>
-  let server: FakeBaselineServer
   let points: Landmark[],
     track: {
       stop: ReturnType<typeof vi.fn>
@@ -67,7 +61,8 @@ describe('camera lifecycle with fake tracks and synthetic landmarks only', () =>
     vi.stubGlobal('navigator', {
       mediaDevices: { getUserMedia, enumerateDevices: vi.fn().mockResolvedValue([]) },
     })
-    server = installFakeBaselineServer()
+    // No server call is expected while registering (ADR 0055: no B1); any call would show here.
+    vi.stubGlobal('fetch', vi.fn())
     act(() => {
       renderer = create(<Probe />)
     })
@@ -87,7 +82,6 @@ describe('camera lifecycle with fake tracks and synthetic landmarks only', () =>
   afterEach(() => {
     act(() => renderer?.unmount())
     renderer = undefined
-    removeFakeBaselineServer()
     vi.useRealTimers()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
@@ -165,10 +159,8 @@ describe('camera lifecycle with fake tracks and synthetic landmarks only', () =>
     Object.assign(camera.videoRef, { current: video })
     await connect()
     await calibrate()
-    await act(async () => { await camera.reloadBaseline() })
     expect(camera.baseline).toBeNull()
     expect(camera.progress).toBeNull()
-    expect(server.posts).toHaveLength(0)
     expect(fetch).not.toHaveBeenCalled()
   })
 
@@ -209,71 +201,45 @@ describe('camera lifecycle with fake tracks and synthetic landmarks only', () =>
     act(() => {
       vi.advanceTimersByTime(400)
     })
+    // Kept in the app at once (ADR 0055): no server save step, no request.
     expect(camera.progress).toBeNull()
-    expect(camera.registering).toBe(true)
-    await settle()
-    expect(camera.registering).toBe(false)
     expect(camera.baseline).not.toEqual(previous)
     expect(camera.calibrationId).not.toBe(id)
-    // B1 gets the mean of the 9 joints (2026-10-20 team meeting), not the app's features.
-    const sent = server.posts.at(-1)!
-    expect(sent.calibration_ms).toBeGreaterThanOrEqual(3000)
-    expect(sent.sample_count).toBeGreaterThanOrEqual(20)
-    expect(Object.keys(sent.landmarks as object)).toHaveLength(9)
-    expect((sent.landmarks as Record<string, { x: number; y: number }>).nose).toEqual({ x: 0.5, y: 0.3 })
+    // The mean of the 9 joints (2026-10-20 team meeting), sent later in S1, not the app's features.
+    expect(Object.keys(camera.baseline!.landmarks)).toHaveLength(9)
+    expect(camera.baseline!.landmarks.nose).toEqual({ x: 0.5, y: 0.3 })
+    expect(fetch).not.toHaveBeenCalled()
   })
-  it('explains a registration the server did not save and keeps the previous posture', async () => {
+  it('does not keep a posture whose mean is out of the frame', async () => {
     await connect()
-    await calibrate()
-    const previous = camera.calibrationId
-    // Still 401 after the token was renewed once (api.ts): the login is over.
-    server.failWith.push(401, 401)
-    await calibrate()
-    expect(camera.registrationError).toBe('로그인이 필요해요. 다시 로그인한 뒤 등록해 주세요.')
-    expect(camera.calibrationId).toBe(previous)
-    act(() => camera.calibrate())
-    expect(camera.registrationError).toBeNull()
-  })
-  it('does not send a posture whose mean is out of the frame', async () => {
-    await connect()
-    const before = server.posts.length
     points[7].x = -0.2
     await calibrate()
     expect(camera.registrationError).toBe('얼굴과 양쪽 어깨가 화면 안에 들어오게 앉은 뒤 다시 등록해 주세요.')
-    expect(server.posts).toHaveLength(before)
+    expect(camera.baseline).toBeNull()
     expect(camera.progress).toBeNull()
   })
-  it('loads the registered posture from the server instead of this PC', async () => {
+  it('never loads an earlier posture from the server; each measurement registers its own (ADR 0055)', async () => {
     await connect()
     await calibrate()
-    const id = camera.calibrationId
-    act(() => renderer?.unmount())
-    act(() => {
-      renderer = create(<Probe />)
-    })
-    expect(camera.calibrationId).toBeNull()
-    await settle()
-    expect(camera.calibrationId).toBe(id)
-    expect(camera.baseline).not.toBeNull()
-  })
-  it('says when the registered posture could not be loaded and clears it on a successful reload', async () => {
-    await connect()
-    await calibrate()
-    const id = camera.calibrationId
-    act(() => renderer?.unmount())
-    server.failCurrent.push(0)
-    act(() => {
-      renderer = create(<Probe />)
-    })
-    await settle()
-    expect(camera.baselineLoading).toBe(false)
+    expect(camera.calibrationId).not.toBeNull()
+    expect(fetch).not.toHaveBeenCalled()
+    // The measurement ended: the app forgets it and the next one has to register again.
+    act(() => camera.forgetBaseline())
     expect(camera.baseline).toBeNull()
-    expect(camera.baselineError).toBe('서버에 연결하지 못했어요. 연결을 확인한 뒤 다시 불러와 주세요.')
-    await act(async () => {
-      await camera.reloadBaseline()
+    expect(camera.calibrationId).toBeNull()
+    // Registered but never measured, then the camera went off: not kept for a later start either.
+    await calibrate()
+    expect(camera.calibrationId).not.toBeNull()
+    act(() => camera.stop())
+    expect(camera.calibrationId).toBeNull()
+    // A new app start does not ask the server (no B2) either.
+    act(() => renderer?.unmount())
+    act(() => {
+      renderer = create(<Probe />)
     })
-    expect(camera.baselineError).toBeNull()
-    expect(camera.calibrationId).toBe(id)
+    await settle()
+    expect(camera.baseline).toBeNull()
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/baselines/current'))).toBe(false)
   })
   it('cancels pending permission requests and stops late-arriving tracks', async () => {
     const request = defer<MediaStream>()
@@ -368,19 +334,18 @@ describe('camera lifecycle with fake tracks and synthetic landmarks only', () =>
     expect(track.stop).toHaveBeenCalledOnce()
     expect(detect).not.toHaveBeenCalled()
   })
-  it('keeps the registered baseline when the camera is turned off and on again', async () => {
+  it('forgets the posture when the camera is turned off and on again, so it is registered again (ADR 0055)', async () => {
     await connect()
     await calibrate()
-    const registered = camera.baseline,
-      id = camera.calibrationId
-    expect(registered).not.toBeNull()
+    expect(camera.baseline).not.toBeNull()
     act(() => camera.stop())
     expect(camera.state).toBe('off')
+    expect(camera.baseline).toBeNull()
     await connect()
-    expect(camera.baseline).toBe(registered)
-    expect(camera.calibrationId).toBe(id)
+    expect(camera.baseline).toBeNull()
+    expect(camera.calibrationId).toBeNull()
   })
-  it('falls back to CPU and keeps the registered baseline on disconnection', async () => {
+  it('falls back to CPU, and forgets the posture when the camera is disconnected (ADR 0055)', async () => {
     vision.create.mockRejectedValueOnce(new Error('Synthetic GPU unavailable'))
     await connect()
     await calibrate()
@@ -388,8 +353,8 @@ describe('camera lifecycle with fake tracks and synthetic landmarks only', () =>
     act(() => track.onended?.())
     expect(camera.state).toBe('error')
     expect(camera.quality).toBe(false)
-    expect(camera.baseline).not.toBeNull()
-    expect(camera.calibrationId).not.toBeNull()
+    expect(camera.baseline).toBeNull()
+    expect(camera.calibrationId).toBeNull()
     expect(close).toHaveBeenCalledOnce()
   })
   it('recovers from the first GPU inference failure using CPU without reopening the camera', async () => {

@@ -44,7 +44,8 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * 실시간 v2 채널({@code /realtime}): 연결 하나가 측정 한 번이다(자정 넘김이면 세션은 둘). 재연결은 없다(ADR 0024).
- * 자세 등록은 B1({@code POST /baselines})로만 한다 — WebSocket 등록({@code purpose: calibration})은 2026-10-27 삭제.
+ * 기준 좌표는 S1({@code PUT /sessions/{id}}, {@code baseline})으로 받아 세션 메모리에 둔다(계획 0107) — WebSocket
+ * 등록({@code purpose: calibration})은 2026-10-27 삭제. {@code no_baseline}은 계약에 남아 있지만 지금은 보내지 않는다.
  *
  * 계약: contracts/realtime/realtime-ws.schema.json. 순서는 {@code hello} → {@code ready} → {@code features}
  * (메시지마다 좌표 구간 1개) → {@code end} → {@code closed}. 구간을 받은 뒤의 일(판정하는 곳)은

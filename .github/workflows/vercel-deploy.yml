@@ -1,0 +1,75 @@
+# (D-09) 화면(Vercel) 배포 — 팀 저장소 main에서 Vercel CLI로.
+#
+# 언제(2026-12-01 결정):
+#   - main push(화면 쪽 경로가 바뀐 경우) → 운영 배포
+#   - 손 실행(Actions → Run workflow) → 미리보기 / 운영 선택
+#   서버 교체는 사람이 하므로(새벽 3시에는 이미지를 받아 두기만 함) main 병합 직후에는 웹이 서버보다 앞설 수 있다.
+#   웹과 서버를 같은 때 올려야 하는 배포는 배포 PR 확인표에 적고, 병합 직후 서버에서 server_deploy.sh deploy를 실행한다.
+#
+# Vercel Hobby(개인 계정)는 GitHub 저장소를 Git 연동으로 배포하지 못해 FE 담당이 포크로 배포해 왔다.
+# 여기서는 Git 연동 없이 CLI로 같은 프로젝트(Root Directory frontend, 도메인·환경변수 그대로)에 올린다:
+#   vercel pull → vercel build → vercel deploy --prebuilt. 환경변수(VITE_*)는 vercel pull이 프로젝트 설정에서 가져온다.
+# 요금제 제한으로 막히면 이 워크플로를 끄고 포크 Git 연동으로 되돌린다(infra/deploy/README.md 5장).
+# frontend/vercel.json의 ignoreCommand(frontend·../model 비교)는 Git 연동에서만 쓰여서, push 트리거의 paths로 대신한다.
+#
+# 시크릿(저장소 주인이 Environment `vercel-production` — 배포 브랜치 main만 — 의 Environment secrets에 등록):
+#   VERCEL_TOKEN(FE 담당 개인 계정, 만료일 지정), VERCEL_ORG_ID, VERCEL_PROJECT_ID
+#   토큰은 채팅·문서로 주고받지 않는다. 명령 인자로 넘기지 않고 환경변수로만 쓴다.
+name: Deploy web to Vercel
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'model/prototype/**'   # 화면이 import하는 판정 프로토타입(frontend/tsconfig include). model/inference 등 서버 쪽은 제외
+      - '.github/workflows/vercel-deploy.yml'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "미리보기(preview) 또는 운영(production)"
+        type: choice
+        options: [preview, production]
+        default: preview
+
+permissions:
+  contents: read
+
+concurrency:
+  group: posegood-vercel-${{ github.event_name == 'workflow_dispatch' && inputs.target || 'production' }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Environment가 main만 허용하므로 다른 브랜치에서는 돌리지 않는다(시크릿을 못 읽어 실패하기 전에 건너뜀)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: vercel-production
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'production' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@68.2.0 
+
+      - name: Pull Vercel settings (${{ env.TARGET }})
+        run: vercel pull --yes --environment="$TARGET"
+
+      - name: Build
+        run: |
+          if [ "$TARGET" = production ]; then vercel build --prod; else vercel build; fi
+
+      - name: Deploy
+        run: |
+          if [ "$TARGET" = production ]; then url="$(vercel deploy --prebuilt --prod)"; else url="$(vercel deploy --prebuilt)"; fi
+          echo "배포 주소: $url"
+          echo "- $TARGET · 커밋 \`$(git rev-parse --short=7 HEAD)\` · ${{ github.event_name }} → $url" >> "$GITHUB_STEP_SUMMARY"
