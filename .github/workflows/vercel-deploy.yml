@@ -10,7 +10,7 @@
 # 여기서는 Git 연동 없이 CLI로 같은 프로젝트(Root Directory frontend, 도메인·환경변수 그대로)에 올린다:
 #   vercel pull → vercel build → vercel deploy --prebuilt. 환경변수(VITE_*)는 vercel pull이 프로젝트 설정에서 가져온다.
 # 요금제 제한으로 막히면 이 워크플로를 끄고 포크 Git 연동으로 되돌린다(infra/deploy/README.md 5장).
-# frontend/vercel.json의 ignoreCommand는 Git 연동에서만 쓰여서, push 트리거의 paths로 대신한다.
+# frontend/vercel.json의 ignoreCommand(frontend·../model 비교)는 Git 연동에서만 쓰여서, push 트리거의 paths로 대신한다.
 #
 # 시크릿(저장소 주인이 Environment `vercel-production` — 배포 브랜치 main만 — 의 Environment secrets에 등록):
 #   VERCEL_TOKEN(FE 담당 개인 계정, 만료일 지정), VERCEL_ORG_ID, VERCEL_PROJECT_ID
@@ -22,7 +22,7 @@ on:
     branches: [main]
     paths:
       - 'frontend/**'
-      - 'model/**'
+      - 'model/prototype/**'   # 화면이 import하는 판정 프로토타입(frontend/tsconfig include). model/inference 등 서버 쪽은 제외
       - '.github/workflows/vercel-deploy.yml'
   workflow_dispatch:
     inputs:
