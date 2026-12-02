@@ -13,7 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 계정 규칙 처리: 가입, 비밀번호 변경, 탈퇴 접수.
+ * 계정 규칙 처리: 가입, 비밀번호 재설정 반영, 탈퇴 접수.
  *
  * 탈퇴는 접수만 한다. 30일 유예 뒤 최종 삭제는 Spark J3(cron 매일 04:00)가 맡는다(아키텍처 v5.2).
  * 근거: contracts/accounts.md, database/README.md 9장.
@@ -109,23 +109,6 @@ public class AccountService {
 		}
 		accounts.changePassword(id, passwords.encode(newPassword));
 		accounts.removeLogins(id);
-	}
-
-	/** 비밀번호 변경: 모든 로그인을 끊고 실시간 연결도 닫게 알린다. */
-	public void changePassword(long id, AccountContracts.PasswordChange body) {
-		requireNewPassword(body.newPassword());
-		locks.run(
-			id,
-			() -> {
-				var account = requireActive(id);
-				requireCurrent(body.currentPassword(), account.hash());
-				tx.executeWithoutResult(
-					status -> {
-						accounts.changePassword(id, passwords.encode(body.newPassword()));
-						accounts.removeLogins(id);
-					});
-			});
-		events.publishEvent(new LoginsRemoved(id));
 	}
 
 	/**

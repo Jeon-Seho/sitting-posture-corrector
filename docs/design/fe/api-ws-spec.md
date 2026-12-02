@@ -82,7 +82,6 @@
 | [A3](#api-a3) | POST | 로그인 | `/auth/login` | | 로그인 | 로그인 | 사용 |
 | [A4](#api-a4) | GET | 내 정보 조회 | `/auth/me` | | 로그인 유지 | 앱 시작(A8로 토큰을 받은 다음), `AUTH_CHANGED` 뒤. 서버 시각용으로도: 창·탭으로 돌아올 때, 기록·달력을 열 때(1분에 한 번까지, 로그인 상태는 바꾸지 않음, ADR 0029) | 사용 |
 | [A5](#api-a5) | POST | 로그아웃 | `/auth/logout` | | 로그아웃 | 계정 메뉴 「로그아웃」 | 사용 |
-| [A6](#api-a6) | PUT | 비밀번호 변경 | `/auth/password` | | 비밀번호 변경 | 기존 API. 프로필의 비밀번호 변경은 A9·A20·A10으로 연결 | 프론트 호출 종료 |
 | [A7](#api-a7) | DELETE | 탈퇴 접수 | `/auth/account` | | 회원탈퇴 | 프로필 › 탈퇴 | 사용 |
 | [A8](#api-a8) | POST | 로그인 유지 | `/auth/refresh` | | 로그인 유지 | 만료 1분 30초 전, 401 뒤 한 번, 앱 시작 때(1장 「로그인 유지」) | 사용 |
 
@@ -154,7 +153,7 @@ S3(세션 종료 `POST /sessions/{id}/end`)·R3(기록 삭제 `DELETE /records/{
 |---|---|---|---|---|---|---|---|
 | [H1](#api-h1) | GET | 상태 확인 | `/health` | | 없음(배포 점검) | 부르지 않는다 | 안 씀 |
 
-없는 API: A1·C1·S2·S3·S5·S6·R2·R3([계획 0062](../../plans/active/0062-remove-unused-apis.md), D-88). C1(선택 정보 동의·철회)은 앱이 부르지 않아 지웠다([FE 제안서](fe-server-proposal.md) 요구 11). 선택 정보 동의는 가입(A2·A15) 때만 받는다. R1b·T1은 BE 명세에 ID가 없어 FE가 붙인 이름이다.
+없는 API: A1·A6·C1·S2·S3·S5·S6·R2·R3([계획 0062](../../plans/active/0062-remove-unused-apis.md), D-88). A6(비밀번호 변경 `PUT /auth/password`)은 11/30부터 앱이 메일 코드 재설정(A9·A20·A10)으로 바꿔 부르지 않아 12/01에 지웠다. C1(선택 정보 동의·철회)은 앱이 부르지 않아 지웠다([FE 제안서](fe-server-proposal.md) 요구 11). 선택 정보 동의는 가입(A2·A15) 때만 받는다. R1b·T1은 BE 명세에 ID가 없어 FE가 붙인 이름이다.
 
 ## 4. REST에서 앱이 지키는 것
 
@@ -542,53 +541,9 @@ refresh 쿠키가 실리도록 앱은 `credentials: 'include'`로 보낸다.
 
 <a id="api-a6"></a>
 
-### A6 · /auth/password
+### A6 · ~~/auth/password~~ — 삭제 (2026-12-01)
 
-프로필 설정의 비밀번호 변경은 기존 비밀번호 찾기와 같은 메일 코드 API(A9·A20·A10)를 사용한다. 이 절은 서버의 기존 API를 기록한다.
-
-- **API 이름:** 비밀번호 변경
-- **기능명:** 비밀번호 변경
-- **메서드:** PUT
-- **완성도 체크:** 구현됨
-- **인증:** 로그인 필요, 계정 헤더
-
-#### 요구사항
-
-현재 비밀번호를 확인하고 비밀번호를 바꾼 뒤, 모든 기기의 로그인을 끊는다.
-
-#### Request
-
-**Body**
-
-| 필드 | 타입 | 필수 | 규칙 |
-|---|---|---|---|
-| `current_password` | string | 필수 | 현재 비밀번호 |
-| `new_password` | string | 필수 | 12자 이상, UTF-8 72바이트 이하 |
-
-```json
-{
-  "current_password": "synthetic-password-1",
-  "new_password": "synthetic-password-2"
-}
-```
-
-#### 시스템 처리
-
-1. 현재 비밀번호와 새 비밀번호 규칙을 검증한다.
-2. 새 비밀번호를 저장한다.
-3. 그 계정의 refresh 토큰을 모두 철회하고 이 기기의 쿠키를 지운다.
-4. 열린 WebSocket을 `closed(unauthorized)`로 닫는다.
-
-#### Response
-
-`204 No Content` + 쿠키 삭제
-
-| HTTP | code | 의미 |
-|---|---|---|
-| 400 | `INVALID_PASSWORD` | 규칙 위반 또는 현재 비밀번호 불일치 |
-| 401 | `UNAUTHENTICATED` | 로그인 없음 또는 만료 |
-| 409 | `AUTH_CHANGED` | 계정 헤더가 로그인 계정과 다름 |
-| 503 | `ACCOUNT_BUSY` | 같은 계정 작업이 진행 중 |
+로그인한 사용자가 현재 비밀번호로 비밀번호를 바꾸던 서버 API다. 프로필 설정의 비밀번호 변경은 11/30부터 비밀번호 찾기와 같은 메일 코드 API(A9·A20·A10)를 써서 부르는 곳이 없어 지웠다([계획 0062](../../plans/active/0062-remove-unused-apis.md) 3단계).
 
 <a id="api-a7"></a>
 

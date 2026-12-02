@@ -216,18 +216,19 @@ class MySqlIntegrationTest {
 
 	@Test
 	void unusedRoutesAreRemoved() {
-		// 계획 0062: 앱 기능이 없는 S2·S5·S6·R2(2026-10-28)와 앱이 부르지 않는 S3·R3·C1(2026-11-12)을 지웠다.
+		// 계획 0062: 앱 기능이 없는 S2·S5·S6·R2(2026-10-28), 앱이 부르지 않는 S3·R3·C1(2026-11-12),
+		// 메일 코드 재설정으로 대신한 A6 비밀번호 변경(2026-12-01)을 지웠다.
 		var routes = new ArrayList<String>();
 		mappings.getHandlerMethods().keySet().forEach(info -> info.getPatternValues().forEach(
 			pattern -> info.getMethodsCondition().getMethods().forEach(method -> routes.add(method + " " + pattern))));
 		for (var removed : List.of(
 			"POST /sessions/{id}/features", "GET /sessions/{id}/metadata", "DELETE /sessions/{id}",
 			"POST /records", "POST /sessions/{id}/end", "DELETE /records/{id}",
-			"PUT /consents/optional-profile")) {
+			"PUT /consents/optional-profile", "PUT /auth/password")) {
 			assertFalse(routes.contains(removed), removed);
 		}
 		for (var kept : List.of(
-			"PUT /sessions/{id}", "GET /sessions/{id}", "GET /records")) {
+			"PUT /sessions/{id}", "GET /sessions/{id}", "GET /records", "POST /auth/password-reset/confirm")) {
 			assertTrue(routes.contains(kept), kept);
 		}
 	}
@@ -337,11 +338,12 @@ class MySqlIntegrationTest {
 			assertNotNull(alert.getObject(2)); // OFF여도 판정 엔진의 알림 시도 이력은 남는다.
 		}
 
-		var change = MAPPER.createObjectNode()
-			.put("current_password", "synthetic-password-1")
-			.put("new_password", "synthetic-password-2");
-		assertEquals(204, api.put("/auth/password", change).status());
-		// 그 계정의 refresh 토큰이 모두 철회됐다(V2.6, ADR 0031).
+		// V2.8: 비밀번호는 local_credential 한 행에만 있다.
+		assertEquals(1, jdbc.queryForObject(
+			"SELECT COUNT(*) FROM local_credential WHERE user_account_id=?", Integer.class, api.userId));
+
+		// 탈퇴 접수: 그 계정의 refresh 토큰이 모두 철회되고(V2.6, ADR 0031) 열린 실시간 연결도 닫힌다.
+		assertEquals(204, api.delete("/auth/account", null).status());
 		try (var connection = database.connect();
 			var query = connection.prepareStatement(
 				"SELECT COUNT(*),SUM(revoked_at IS NULL) FROM refresh_token WHERE user_account_id=?")) {
@@ -351,15 +353,8 @@ class MySqlIntegrationTest {
 			assertTrue(row.getInt(1) >= 2);
 			assertEquals(0, row.getInt(2));
 		}
-		// access 토큰은 철회하지 않는다: 남은 시간(최대 30분)은 통하고, 로그인 유지(refresh)는 바로 막힌다.
-		assertEquals(200, stale.get("/auth/me").status());
 		assertEquals(401, stale.refresh().status());
 		assertEquals("unauthorized", socket.next("closed").get("reason").asString());
-		assertEquals(401, client().login(email, "synthetic-password-1").status());
-		assertEquals(200, client().login(email, "synthetic-password-2").status());
-		// V2.8: 비밀번호는 local_credential 한 행에만 있다(바꿔도 행은 하나).
-		assertEquals(1, jdbc.queryForObject(
-			"SELECT COUNT(*) FROM local_credential WHERE user_account_id=?", Integer.class, api.userId));
 	}
 
 	/**

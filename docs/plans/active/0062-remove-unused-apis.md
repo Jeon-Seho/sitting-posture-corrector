@@ -1,6 +1,6 @@
 # 앱 기능이 없는 REST 4개 삭제
 
-- 상태: in_progress (1단계 S2·R2·S5·S6 삭제 2026-10-29 통과, 2단계 S3·R3·C1 삭제 2026-11-12 통과. 남은 것: 다른 담당 알림)
+- 상태: in_progress (1단계 S2·R2·S5·S6 삭제 2026-10-29 통과, 2단계 S3·R3·C1 삭제 2026-11-12 통과, 3단계 A6 삭제 2026-12-01. 남은 것: 다른 담당 알림)
 - 담당: Kimyoujin(BE)
 - 시작일: 2026-10-28 (2026-10-29 develop의 계획 0060·0061과 번호가 겹쳐 0061 → 0062로 바꿈)
 - 관련 요구사항/ADR: [ADR 0021](../../decisions/0021-app-sends-information-server-judges.md)(앱은 좌표만, `/v2/realtime`), [BE API 명세](../../design/api-spec.md), [계약 accounts.v2](../../../contracts/accounts.md), FE 요청 BE-1([FE 제안서](../../design/fe/fe-server-proposal.md) 0장)
@@ -99,3 +99,30 @@ W1·W2·A6·A7·C1·R1·R3은 화면이 있어 연결만 남았다. 아래 4개�
 - 사용자가 기록 하나를 지울 길이 없다.
 
 검증(2026-11-12, Windows, 로컬 MySQL80): `backend/gradlew -p backend build -Pmysql-integration` **통과** — 시험 118개 중 실패 0, 건너뜀 0(`MySqlIntegrationTest` 13개 포함). 실서버·브라우저 점검은 하지 않았다.
+
+## 3단계: 앱이 부르지 않는 A6 비밀번호 변경 삭제 (2026-12-01)
+
+사용자 요청으로 남은 REST 중 앱이 부르지 않는 것을 다시 찾았다. 앱(`frontend/src`·`frontend/electron`)·운영 도구(`tools/platform`)·인프라 설정에서
+부르는 곳을 맞춰 본 결과, 앱도 도구도 부르지 않는 것은 A6 `PUT /auth/password` 하나였다. 브랜치 `refactor/repo-remove-password-change-api`(develop `775032ab`에서 만듦).
+
+| API | 지운 이유 |
+| --- | --- |
+| A6 비밀번호 변경 `PUT /auth/password` | 로그인한 사용자가 현재 비밀번호로 비밀번호를 바꾸던 경로(10/01 처음 생김, 10/29 앱 연결). 11/30 `86ab47bd`에서 앱의 「비밀번호 변경」을 비밀번호 찾기와 같은 메일 코드 재설정(A9·A20·A10, `/auth/password-reset/*`)으로 바꿔 부르는 곳이 시험뿐이었다 |
+
+앱이 부르지 않지만 남긴 것: 처리 서비스의 운영·시험용 `GET /judge/status`·`/judge/sessions/{id}`·`/store/service-db`·`/report/store`·`/report/sessions/{id}`, 시험용 입구 `POST /api/realtime/features`(모두 `tools/platform` 점검 도구가 부름), Discord가 돌려보내는 `GET /auth/social/{provider}/callback`, 배포 점검 `GET /health`.
+
+- 코드: `AuthController.password`, `AccountService.changePassword`, `AccountContracts.PasswordChange`, `IdentityGuard`의 `/auth/password` 확인. 재설정이 쓰는 `AccountRepository.changePassword`와 소셜 연결이 쓰는 `AccountService.requireCurrent`는 남김.
+- 시험(MySQL 통합): `MySqlIntegrationTest.accountSettingsAndLoginRemoval`의 「로그인 철회 → refresh 토큰 모두 철회·refresh 401·실시간 연결 `closed(unauthorized)`」 확인을 탈퇴(A7)로 옮김(탈퇴도 같은 `LoginsRemoved`). 비밀번호 변경 뒤 새 비밀번호 로그인, access 토큰이 남는지(`/auth/me` 200) 확인은 빠짐 — 재설정 시험(`PasswordResetMySqlIntegrationTest`)이 새 비밀번호 로그인과 refresh 철회를 확인한다. `PasswordResetMySqlIntegrationTest.mailedCodeResetsOnceAndEndsLogins`의 「로그인이 끊기면 남은 재설정 코드 무효」도 탈퇴로 옮김. `unusedRoutesAreRemoved`에 `PUT /auth/password` 추가, 남는 것에 `POST /auth/password-reset/confirm` 추가.
+- 문서: BE API 명세(REST 15 → 14, A6 절은 삭제 표시만 남김, 변경 이력), FE 연동 명세 3장 표·A6 절, `contracts/accounts.md`, `backend/README.md`, 백엔드 상태, `frontend/README.md`, 계획 0027 해당 줄에 메모.
+- 앱 코드·DB는 바꾸지 않았다(앱은 이미 부르지 않음).
+
+남은 한계:
+
+- 로그인한 상태의 비밀번호 변경은 이제 메일 코드 재설정뿐이다. 앱은 `VITE_PASSWORD_RESET_ENABLED`(또는 `VITE_ACCOUNT_MAIL_API_ENABLED`)가 켜져 있어야 설정에 「비밀번호 변경」 버튼을 보이고, 서버 메일(SMTP)도 켜져 있어야 한다. 저장소의 Docker 빌드(`infra/docker/frontend.Dockerfile`)는 이 값을 넘기지 않는다. 운영(Vercel) 환경 변수는 확인하지 않았다.
+
+검증(2026-12-01, Windows, 로컬 MySQL80):
+
+- `backend/gradlew -p backend build -Pmysql-integration` — **실패.** 시험 215개 중 실패 1: `PasswordResetMySqlIntegrationTest.mailedCodeResetsOnceAndEndsLogins`가 196줄(첫 재설정 메일 받기, 이번에 고친 곳보다 앞)에서 「reset mail was not sent」. 변경을 stash한 develop(`775032ab`)에서 이 시험만 돌려도 같은 곳에서 실패한다 — 이번 변경 전부터 있던 실패다. 그래서 이 시험 끝에 옮긴 「탈퇴로 남은 재설정 코드 무효」 확인은 실행되지 못했다(미검증).
+- `MySqlIntegrationTest` 단독 — **통과.** 16개 중 실패 0(`accountSettingsAndLoginRemoval`·`unusedRoutesAreRemoved` 포함).
+- `backend/gradlew -p backend build -x :api:test`(컴파일·Checkstyle·처리 서비스 시험) — **통과.**
+- 앱 코드는 바꾸지 않아 FE 검사는 돌리지 않았다. 실서버·브라우저 점검은 하지 않았다.
