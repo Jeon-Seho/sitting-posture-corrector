@@ -57,7 +57,7 @@
 
 | 일 | 담당 | 상태 | 근거 |
 |---|---|---|---|
-| `POST /baselines`, `GET /baselines/current` (이력 행 추가) | DB/BE | 구현됨 | `session/BaselineController.java`, [ADR 0028](decisions/0028-server-time-for-baseline-registration.md), [ADR 0021](decisions/0021-app-sends-information-server-judges.md) 5절 |
+| `POST /baselines`, `GET /baselines/current` (이력 행 추가) | DB/BE | **삭제함** (2026-12-02, 계획 0062 4단계 — 앱이 12/01부터 부르지 않음. `baseline_posture` 테이블은 남음) | `session/BaselineController.java`, [ADR 0028](decisions/0028-server-time-for-baseline-registration.md), [ADR 0021](decisions/0021-app-sends-information-server-judges.md) 5절 |
 | B1 등록 시각을 서버 시각으로, 재전송은 `registration_id`(UK-16)로 (DB V2.5, migration 015) | DB/BE | 구현됨 (develop PR #65, MySQL 통합 시험 통과 2.7). FE V3가 `registration_id`로 바꿈(PR #69) | [ADR 0028](decisions/0028-server-time-for-baseline-registration.md), `session/BaselineRepository.java` |
 | WebSocket 등록 (`purpose: calibration` → `calibration_result`) | DB/BE | **삭제함** (develop PR #70, 2026-10-27) — 등록은 B1뿐. 코드·계약·예시 5개·시험 정리 | `api-spec.md` 11.4 |
 | 기준 자세를 DB 대신 측정 동안 메모리에: S1 `{policy, baseline}`(좌표 9곳), 세션 행 기준 칸 NULL(DB V3.0, migration 021), 기준 UUID는 세션 UUID에서 계산, 자정 넘김은 좌표 이어받음. 앱은 B1·B2를 부르지 않음(API는 남김). 처리 서비스도 V3.0 확인 | DB/BE | **구현됨 (`feature/repo-baseline-memory-only`, 2026-12-01)** — FE 후속·운영 배포 전. **호환성 깨짐**: 옛 S1 본문은 400이라 앱과 같은 때 배포 | [계획 0107](plans/active/0107-baseline-memory-only.md), `session/BaselineIds.java`, `session/LiveSession.java` |

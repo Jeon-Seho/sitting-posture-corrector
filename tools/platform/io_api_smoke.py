@@ -228,25 +228,17 @@ def scenario(base, account=None):
         expect("A8 새 토큰으로 A4", owner.call("/auth/me"), 200)
     expect("A8 쿠키 없이는 401", Client(base).call("/auth/refresh", "POST"), 401)
 
-    # --- 설정·기준 자세 (W1, B1, B2). 앱은 B1·B2를 더 부르지 않지만 API에는 남아 있다(계획 0107) ---
-    expect("W1 GET /workspace", owner.call("/workspace"), 200)
+    # --- 설정 (W1·W2). 측정 기록은 W1에 없고 R1이 준다. 기준 자세 등록 B1·조회 B2는 2026-12-02 지웠다(계획 0062) ---
+    expect("W1 GET /workspace (기록 칸 없음)", owner.call("/workspace"), 200,
+           lambda b: None if "records" not in b else "W1에 records가 있음")
     if account:
         expect("W2 설정을 시험 정책으로 (고정 시험 계정)", use_test_policy(owner), 200)
-    saved = expect("B1 기준 자세 등록 (관절 9개 평균 좌표)", owner.call("/baselines", "POST", {
-        "registration_id": str(uuid.uuid4()),  # issued once per capture, repeated on retries (ADR 0028)
-        "calibration_ms": 3000, "sample_count": 20, "landmarks": LANDMARKS,
-    }), 200, lambda b: None if b.get("baseline_id") else "baseline_id 없음")
-    if saved is None:
-        return
-    baseline = saved["baseline_id"]
-    expect("B2 현재 기준 자세 조회", owner.call("/baselines/current"), 200,
-           lambda b: None if b["baseline_id"] == baseline else "등록한 기준과 다름")
 
     # --- 세션 (S1·S4) — 측정 입력·종료는 /realtime(ws_realtime_smoke.py) ---
     # S1은 이 측정 직전에 찍은 기준 좌표를 싣는다. 서버는 측정 동안 메모리에만 둔다(계획 0107)
     sid = str(uuid.uuid4())
     path = "/sessions/" + sid
-    expect("S1 옛 본문(baseline_id만)은 400", owner.call(path, "PUT", {"policy": POLICY, "baseline_id": baseline}), 400)
+    expect("S1 옛 본문(baseline_id만)은 400", owner.call(path, "PUT", {"policy": POLICY, "baseline_id": str(uuid.uuid4())}), 400)
     expect("S1 세션 생성 (200 SessionView)", create_session(owner, path, {"policy": POLICY, "baseline": LANDMARKS}),
            200, lambda b: None if b["last_sequence"] == -1 and not b["ended"] else "새 세션 상태 아님")
     expect("S1 같은 요청 재시도는 멱등", owner.call(path, "PUT", {"policy": POLICY, "baseline": LANDMARKS}), 200)

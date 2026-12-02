@@ -23,7 +23,6 @@ public class IdentityGuard extends OncePerRequestFilter {
 		throws ServletException, IOException {
 		String path = request.getRequestURI();
 		boolean guarded = path.startsWith("/workspace")
-			|| path.startsWith("/baselines")
 			|| path.startsWith("/records")
 			|| path.startsWith("/sessions")
 			|| path.equals("/auth/account")

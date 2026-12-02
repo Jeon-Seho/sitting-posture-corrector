@@ -35,7 +35,7 @@ PR #163부터 앱은 「측정하기」마다 기준 자세를 새로 찍어 B1(
 - [x] 계약·명세(`contracts/accounts.md`·`README.md`, `docs/design/api-spec.md`, `docs/design/fe/api-ws-spec.md`의 S1, `inference-request.schema.json` 설명), `docs/backend-status.md`
 - [ ] ADR 0055 보완(#163 병합 뒤), FE 연동 명세 5.4 앱 흐름(FE 후속 PR)
 - [ ] 운영: 021 적용 → API·FE 같은 때 배포 → 확인
-- [ ] 정리: 022(칼럼 삭제), B1·B2 삭제 → `baseline_posture` 삭제(처리 서비스 판 표시 칼럼 교체, J3, D-39 포함)
+- [ ] 정리: 022(칼럼 삭제), B1·B2 삭제(12/02 [계획 0062](0062-remove-unused-apis.md) 4단계에서 함, PR 전) → `baseline_posture` 삭제(처리 서비스 판 표시 칼럼 교체, J3, D-39 포함)
 
 ## 결정과 진행 기록
 

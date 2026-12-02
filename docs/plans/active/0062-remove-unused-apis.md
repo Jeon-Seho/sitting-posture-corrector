@@ -1,6 +1,6 @@
 # 앱 기능이 없는 REST 4개 삭제
 
-- 상태: in_progress (1단계 S2·R2·S5·S6 삭제 2026-10-29 통과, 2단계 S3·R3·C1 삭제 2026-11-12 통과, 3단계 A6 삭제 2026-12-01. 남은 것: 다른 담당 알림)
+- 상태: in_progress (1단계 S2·R2·S5·S6 삭제 2026-10-29 통과, 2단계 S3·R3·C1 삭제 2026-11-12 통과, 3단계 A6 삭제 2026-12-01, 4단계 W1 `records`·B1·B2 삭제 2026-12-02 통과(PR 전). 남은 것: 다른 담당 알림)
 - 담당: Kimyoujin(BE)
 - 시작일: 2026-10-28 (2026-10-29 develop의 계획 0060·0061과 번호가 겹쳐 0061 → 0062로 바꿈)
 - 관련 요구사항/ADR: [ADR 0021](../../decisions/0021-app-sends-information-server-judges.md)(앱은 좌표만, `/v2/realtime`), [BE API 명세](../../design/api-spec.md), [계약 accounts.v2](../../../contracts/accounts.md), FE 요청 BE-1([FE 제안서](../../design/fe/fe-server-proposal.md) 0장)
@@ -126,3 +126,47 @@ W1·W2·A6·A7·C1·R1·R3은 화면이 있어 연결만 남았다. 아래 4개�
 - `MySqlIntegrationTest` 단독 — **통과.** 16개 중 실패 0(`accountSettingsAndLoginRemoval`·`unusedRoutesAreRemoved` 포함).
 - `backend/gradlew -p backend build -x :api:test`(컴파일·Checkstyle·처리 서비스 시험) — **통과.**
 - 앱 코드는 바꾸지 않아 FE 검사는 돌리지 않았다. 실서버·브라우저 점검은 하지 않았다.
+
+## 4단계: W1 응답의 `records` 빼기, B1·B2 삭제 (2026-12-02 계획)
+
+FE(klaod-tech)의 12/02 요청(기준 develop `41c70343`, FE 제안서 요구 11 BE-21)으로 앱이 쓰지 않는 둘을 정리한다.
+브랜치 `refactor/repo-remove-workspace-records-and-baseline-api`(develop `41c70343`에서 만듦). 서버만 바뀌고 FE 할 일은 없다.
+
+| 대상 | 정리 이유 |
+| --- | --- |
+| W1 설정 조회 `GET /workspace` 응답의 `records` | 앱은 읽지 않고 버린다. 측정 기록은 R1 `GET /records`가 맡는다. W1은 로그인·화면 이동·판정 기준 변경 때마다 불리는데, 그때마다 R1과 같은 함수(`RecordHistory.list`)로 끝난 세션 전체를 다시 만든다. DB의 기록 데이터는 바꾸지 않는다 |
+| B1 기준 자세 등록 `POST /baselines`, B2 현재 기준 자세 조회 `GET /baselines/current` | #165·#167(12/01~02) 뒤 앱은 기준 좌표를 S1 `{policy, baseline}`에 싣고 두 경로를 부르지 않는다([ADR 0055](../../decisions/0055-baseline-per-measurement.md), [계획 0107](0107-baseline-memory-only.md)) |
+
+범위:
+
+- W1 코드: `WorkspaceService.get`의 `records` 줄만 지운다. `WorkspaceService.records()`·`RecordHistory`는 R1이 써서 남긴다. Javadoc 이름 「설정 조회」.
+- B1·B2 코드: `session/BaselineController.java`·`BaselineRepository.java` 삭제, `IdentityGuard`의 `/baselines` 확인 삭제. `BaselineIds`(세션 UUID → 기준 ID, `SessionRepository`·`ClosedSessions`)와 `SessionRequests`(S1)는 남긴다.
+- 시험(`MySqlIntegrationTest`): W1 `records` = R1 비교를 「W1에 `records` 없음」으로, W1 응답을 W2 본문으로 쓸 때 지우는 칸 목록에서 `records` 빼기. `baselineRetryIsImmutableAndAnEmptyMeasurementEnds`의 B1 재전송·409·400 확인과 두 시험의 B2 404 확인 삭제(빈 측정 종료·소유권·추론 실패·세션 분실 확인은 남김, 시험 이름 정리). `unusedRoutesAreRemoved`에 `POST /baselines`·`GET /baselines/current` 추가.
+- 점검 도구: `tools/platform/io_api_smoke.py`의 B1·B2 단계 삭제. 「S1 옛 본문(`baseline_id`만)은 400」은 B1 응답 대신 임의 UUID로 확인한다. `integration_test.sh`에는 B1·B2 호출이 없다(1026·1043줄은 `baseline_posture` 행 수 확인이라 테이블 삭제 때 다룬다).
+- 문서·계약: BE API 명세(W1 이름·설명·응답 예시, 1147줄 RecordItem 설명, 엔드포인트 표, B1·B2 절은 삭제 표시만, 1311줄 등 B1 언급, 변경 이력), `contracts/accounts.md` 「기준 자세」 절, `contracts/realtime/realtime-ws.schema.json` 설명, `backend/README.md`, [백엔드 상태](../../backend-status.md), [아키텍처](../../architecture.md) 103·124줄, `model/BACKEND_DATA_FLOW.md`, [FE 제안서](../../design/fe/fe-server-proposal.md) 요구 11 진행, [계획 0107](0107-baseline-memory-only.md) 정리 항목.
+- 제외: DB(`baseline_posture` 테이블 삭제 여부는 DB 결정, 계획 0107 순서상 022 뒤), 앱 코드, H1 `GET /health`(배포·healthcheck용으로 남김).
+
+### 4단계 작업
+
+- [x] W1 `records` 빼기와 시험·명세
+- [x] B1·B2 코드·`IdentityGuard` 삭제와 시험
+- [x] `io_api_smoke.py` B1·B2 단계 정리
+- [x] 문서·계약 동기화
+- [x] 검증: `backend/gradlew -p backend build -Pmysql-integration`(로컬 MySQL80), `python -m py_compile tools/platform/io_api_smoke.py`, `git diff --check`
+- [ ] FE에 알림: develop의 `tools/browser/console-policy.mjs`·`account-mail.mjs`, `frontend/scripts/console-policy.test.mjs`에 B2 흔적이 남아 있음(요청서는 FE가 12/02에 지웠다고 함 — 아직 병합 전으로 보임. 남아도 서버 삭제에는 지장 없음)
+
+### 4단계 결과
+
+- W1: `WorkspaceService.get`의 `records` 줄 삭제, 이름 「설정 조회」. W2 응답도 같은 형식이라 `records`가 없다. `WorkspaceService.records()`·`RecordHistory`는 R1용으로 남김.
+- B1·B2: `BaselineController`·`BaselineRepository` 삭제, `IdentityGuard`의 `/baselines` 삭제. `404 BASELINE_NOT_FOUND`가 없어짐. `BaselineIds`·`SessionRequests`는 주석만 고침.
+- 시험(`MySqlIntegrationTest`): W1에 `records`가 없음을 확인. `baselineRetryIsImmutableAndAnEmptyMeasurementEnds` → `oldSessionShapeIsRejectedAndAnEmptyMeasurementEnds`(B1 재전송·409·400 확인 삭제, 옛 S1 본문 400·빈 측정 종료는 남김). `baselinesOwnershipLossAndInferenceFailure`의 B2 404 확인 삭제. 기준 좌표 도우미(`baseline`·`upright`)는 B1 본문 없이 좌표만 만든다. `unusedRoutesAreRemoved`에 두 경로 추가.
+- 점검 도구: `io_api_smoke.py`에서 B1·B2 단계를 빼고 W1에 `records`가 없는지 본다. 「S1 옛 본문은 400」은 임의 UUID로 확인. `tools/platform/README.md`의 시험 계정 행 설명 고침.
+- 문서: 위 범위 그대로. 요청서에 없던 곳(`IdentityGuard`, `realtime-ws.schema.json` 설명, `backend/README.md`, 백엔드 상태, 아키텍처, `model/BACKEND_DATA_FLOW.md`)도 고쳤다. `backend/README.md`의 S1 줄(`{policy, baseline_id}`, 기준 FK)은 계획 0107 뒤 남아 있던 옛 설명이라 같이 고쳤다.
+
+검증(2026-12-02, Windows, 로컬 MySQL80):
+
+- `backend/gradlew -p backend build -Pmysql-integration --rerun-tasks` — **통과.** api 시험 215개·processing 77개, 실패 0, 건너뜀 0(`MySqlIntegrationTest` 16개 포함). 바꾼 Java 파일의 Checkstyle 경고는 줄 끝(CRLF, 작업 사본만)뿐이다.
+- Python(`.venv`): `tests.test_realtime_contracts`·`test_realtime_flat_contract`·`test_realtime_ws`·`test_smoke_fixed_account` 31개 통과. `python -m py_compile tools/platform/io_api_smoke.py` 통과. `git diff --check` 통과.
+- 실서버 `io_api_smoke.py` 실행, FE 검사, 브라우저 점검은 하지 않았다(앱 코드 변경 없음).
+
+남은 것: `baseline_posture` 테이블 삭제 여부(DB 결정, 계획 0107 순서상 022 뒤), FE에 알림(develop 브라우저 점검 도구의 B2 흔적).

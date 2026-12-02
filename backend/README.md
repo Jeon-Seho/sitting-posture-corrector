@@ -32,8 +32,8 @@ DB 스키마에는 관측·스냅샷 테이블이 없다(CR-04). 그래서 진�
 | 시점 | DB에 쓰는 것 |
 | --- | --- |
 | 가입·동의 | 계정+필수 5종/선택 동의를 한 트랜잭션으로 저장. 선택 동의 철회 API(C1)는 2026-11-12 삭제 |
-| 기준 등록 | `POST /baselines`로 이력 행 추가. 등록 시각은 서버 시각이고, 같은 `registration_id`·좌표의 재시도는 기존 행 반환(ADR 0028). 등록은 이 경로뿐(WebSocket 등록은 2026-10-27 삭제) |
-| 세션 생성 | 계정의 현재 정책·기준 FK·알림 설정을 `monitor_session`에 고정 |
+| 기준 자세 | DB에 쓰지 않는다. 앱이 측정마다 S1에 좌표를 싣고 API는 측정 동안 메모리에만 둔다(DB V3.0, 계획 0107). 등록 REST B1·B2는 2026-12-02 삭제 |
+| 세션 생성 | 계정의 현재 정책·알림 설정을 `monitor_session`에 고정(기준 칸은 NULL, DB V3.0) |
 | 좌표 구간 처리 (`/realtime`) | 사건과 알림 시도 시각을 저장. 회복이면 `ended_at`·`recovered_at`, 중단이면 `ended_at` |
 | 종료 | 종료 시각·`good_sec`, 제외 구간을 한 번만 반영. 일별 통계(`daily_stat`)는 쓰지 않는다 — Spark J2가 매일 00:00에 전날(KST)을 집계한다 |
 
@@ -67,9 +67,8 @@ DB 스키마에는 관측·스냅샷 테이블이 없다(CR-04). 그래서 진�
 | `GET /auth/social/pending-link`, `POST .../verify`·`.../confirm`, `DELETE /auth/social/pending-link` | Discord 이메일 충돌의 기존 비밀번호 확인·연결 승인·취소 |
 | `DELETE /auth/account` | 탈퇴 접수. 비밀번호 변경 `PUT /auth/password`(A6)는 2026-12-01 삭제 — 앱은 메일 코드 재설정(`/auth/password-reset/*`)으로 바꾼다 |
 | `GET`·`PUT /workspace`, `GET /records` | 설정 조회·저장(2026-12-02부터 `/workspace`에 기록 없음), 기록 조회. 기록 삭제 `DELETE /records/{id}`(R3)는 2026-11-12 삭제 |
-| `PUT /sessions/{UUID}` | `{policy, baseline_id}`로 세션 생성. 현재 계정 정책·기준과 일치해야 함. 같은 값의 재시도는 멱등, 다른 값은 409 |
+| `PUT /sessions/{UUID}` | `{policy, baseline}`(기준 좌표 9곳)으로 세션 생성. 정책은 현재 계정 정책과 일치해야 함. 같은 값의 재시도는 멱등, 다른 값은 409 |
 | `GET /sessions/{UUID}` | 조회 형식(session-view). 종료는 WebSocket `end`·연결 끊김으로만 한다(REST 종료 S3는 2026-11-12 삭제) |
-| `POST /baselines`, `GET /baselines/current` | 독립 기준 등록·현재 기준 조회 |
 | `GET /realtime` (WebSocket) | 실시간 채널(아래). v1(`/v1/realtime`)은 2026-10-26 삭제 |
 | `GET /health` | DB 연결 확인 |
 
@@ -108,7 +107,7 @@ DB 스키마에는 관측·스냅샷 테이블이 없다(CR-04). 그래서 진�
   앱은 시간·순번을 연결 기준으로 계속 보내고 서버가 자정 위치·순번 기준을 빼서 바꾼다. 새 세션을 못 만들면 `closed: day_changed`(API 명세 11.3).
 - `end` → `decision(session_ended)` → `closed: ended`. `closed.ended_at`은 이 연결에서 세션이 끝났을 때 서버의 종료 시각(`started_at + total_ms`, DB와 같은 값)이고, 그 전에 닫히면 `null`이다. `end_ms`가 마지막 구간보다 앞서면 마지막 구간 끝을 쓴다.
   측정 중 연결이 끊기면 마지막으로 받은 구간 끝에서 세션을 끝낸다.
-- 자세 등록은 B1(`POST /baselines`)뿐이다. WebSocket 등록(`purpose: calibration`, `calibration_result`)은 2026-10-27 지웠다 — 보내면 `closed: bad_message`.
+- 기준 좌표는 S1 본문에 싣는다(B1 `POST /baselines`는 2026-12-02 삭제). WebSocket 등록(`purpose: calibration`, `calibration_result`)은 2026-10-27 지웠다 — 보내면 `closed: bad_message`.
 - 놓친 사건 다시 보내기(삭제한 v1의 `last_event_id`)는 없다. 같은 세션에 두 번째 연결은 `bad_message`다.
 
 ## 준비와 검증

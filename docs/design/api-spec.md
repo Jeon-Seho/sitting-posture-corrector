@@ -6,7 +6,7 @@
 
 > 자세교정 서비스 · 백엔드 API
 
-Spring Boot API가 제공하는 REST 14개(2026-12-01 A6 삭제)와 WebSocket 1개(`/realtime`)의 요청·응답·오류를 정리했다. 코드 기준은 `develop` `6cae21f`(PR #100 병합, 2026-11-08, DB 스키마 V2.6)다. API 코드는 `fe5058b`(PR #93·#98·#99)와 같다.
+Spring Boot API가 제공하는 REST 12개(2026-12-01 A6, 2026-12-02 B1·B2 삭제)와 WebSocket 1개(`/realtime`)의 요청·응답·오류를 정리했다. 코드 기준은 `develop` `6cae21f`(PR #100 병합, 2026-11-08, DB 스키마 V2.6)다. API 코드는 `fe5058b`(PR #93·#98·#99)와 같다.
 
 | 항목 | 내용 |
 |---|---|
@@ -20,7 +20,7 @@ Spring Boot API가 제공하는 REST 14개(2026-12-01 A6 삭제)와 WebSocket 1�
 > 이 문서는 **지금 코드**를 그대로 적은 것이고, 코드와 다른 계약이 생기면 이 문서와 코드를 함께 고친다.
 > **세션 생성(S1) 응답은 이 문서가 기준이다(10/15 결정)** — 200 `SessionView`이고, 「FE ↔ BE API 명세 (입출구 서버)」의 201 새 응답 형식은 쓰지 않는다.
 > **주소에 버전이 없다(2026-11-09, 소셜 로그인·비밀번호 재설정은 2026-11-12).** `/v2/auth/login` → `/auth/login`, `/v2/auth/social/…` → `/auth/social/…`, `/v2/realtime` → `/realtime`, 추론 `/v2/infer` → `/infer`처럼 `/v2`만 뺐고 본문·메시지 형식은 그대로다(메시지 계약 이름 `realtime-ws`·`schema_version` 등은 아직 남아 있고 [ADR 0049](../decisions/0049-no-version-in-names.md)에 따라 다음 단계에서 뺀다). 옛 주소는 받지 않는다. 이 날 전에 쓴 계획·결정·점검 문서의 `/v2/…`는 버전을 뺀 같은 주소로 읽는다.
-> 실시간은 `/realtime`(좌표 프레임, [11장](#11-websocket-realtime))만 쓴다. `/v1/realtime`은 2026-10-26 삭제했다([10장](#10-websocket-v1realtime)). 앱 기능이 없던 구간 입력(S2)·세션 메타데이터(S5)·세션 삭제(S6)·기록 저장(R2)은 2026-10-28, 앱이 부르지 않던 세션 종료(S3)·기록 삭제(R3)·선택 정보 동의·철회(C1)는 2026-11-12 삭제했다([계획 0062](../plans/active/0062-remove-unused-apis.md)). 번호는 다른 문서의 참조를 지키려고 비워 둔다.
+> 실시간은 `/realtime`(좌표 프레임, [11장](#11-websocket-realtime))만 쓴다. `/v1/realtime`은 2026-10-26 삭제했다([10장](#10-websocket-v1realtime)). 앱 기능이 없던 구간 입력(S2)·세션 메타데이터(S5)·세션 삭제(S6)·기록 저장(R2)은 2026-10-28, 앱이 부르지 않던 세션 종료(S3)·기록 삭제(R3)·선택 정보 동의·철회(C1)는 2026-11-12, 비밀번호 변경(A6)은 2026-12-01, 기준 자세 등록·조회(B1·B2)는 2026-12-02 삭제했다([계획 0062](../plans/active/0062-remove-unused-apis.md)). 번호는 다른 문서의 참조를 지키려고 비워 둔다.
 > 일별 통계 조회 [T1](#t1)(`GET /stats/daily`)은 형식만 확정했고 기록 하나 조회 R1b(`GET /records/{id}`)와 함께 아직 구현 전이다(FE 요청 BE-2·BE-5 ③).
 
 ## 목차
@@ -30,7 +30,7 @@ Spring Boot API가 제공하는 REST 14개(2026-12-01 A6 삭제)와 WebSocket 1�
 3. [엔드포인트 목록](#3-엔드포인트-목록)
 4. [계정](#4-계정)
 5. [동의·설정](#5-동의설정)
-6. [기준 자세](#6-기준-자세)
+6. [기준 자세](#6-기준-자세) (삭제)
 7. [측정 세션](#7-측정-세션)
 8. [기록·시스템](#8-기록시스템)
 9. [공통 응답 객체](#9-공통-응답-객체)
@@ -50,7 +50,7 @@ Spring Boot API가 제공하는 REST 14개(2026-12-01 A6 삭제)와 WebSocket 1�
 | 본문 형식 | JSON, 필드는 snake_case. 알 수 없는 필드, 중복 키, 문자열→숫자 같은 타입 강제 변환, 문자열 자리의 객체·배열은 모두 `400 INVALID_CONTRACT`. 단 `/workspace`의 `rules`와 `/records` 본문은 앱 형식(camelCase)을 그대로 쓴다. |
 | 요청·응답 값과 고정값 | **(실제)**가 붙은 JSON은 실제 서버가 주고받은 값이다(아래 「값을 받은 실행」). 토큰만 앞부분을 남기고 `…`로 줄였고, 배열이 긴 곳은 `"… N개 더"`로 줄였다. ID·시각·`user_id`는 호출마다 다르다. 값의 규칙은 "요청 필드" 표에 있고, 표에 **고정**이 붙은 값(`schema_version`, `feature_version`, `document_version`)은 적힌 그대로 보낸다. 아직 코드가 없는 T1만 설계 예시다. |
 | 시각 | 응답은 UTC ISO-8601(`2026-10-13T08:00:00.123Z`). DB는 KST `DATETIME(3)`. 세션 안의 시각(`*_ms`)은 세션 시작부터의 경과 밀리초. |
-| 멱등성 | 세션 생성(같은 정책·기준), 기준 등록(같은 `registration_id`·좌표)은 다시 보내도 같은 결과를 돌려준다. 본문이 다르면 409. 실시간 구간은 다시 보내지 않는다(같은 순번은 `closed(bad_message)`, 11.2). |
+| 멱등성 | 세션 생성(같은 정책·기준 좌표)은 다시 보내도 같은 결과를 돌려준다. 본문이 다르면 409. 실시간 구간은 다시 보내지 않는다(같은 순번은 `closed(bad_message)`, 11.2). |
 | 재시도 | 502·503은 같은 요청을 그대로 다시 보낸다. 판정 상태는 이미 반영돼 있어 남은 DB 쓰기만 이어서 한다. |
 | 배치 (API 밖) | API는 탈퇴를 **접수만** 하고 `daily_stat`에는 **쓰지 않는다**. 탈퇴 최종 삭제는 Spark **J3**(cron 매일 04:00, 30일 유예 뒤), 일별 통계는 Spark **J2**(cron 매일 00:10, 어제부터 7일 전까지 KST 날짜마다 다시 계산해 바뀐 날만 씀 — D-81)가 한다(아키텍처 v5.2, [bigdata/README.md](../../bigdata/README.md)). 00:00이 아니라 00:10인 것은 자정 직전·자정 넘김(`session_rollover`)으로 끝난 세션이 저장될 시간을 두려는 것이다. 오늘 세션은 다음 날 일별 집계에 들어가고, J2가 지나간 뒤 닫힌 세션도 7일 안이면 다음 J2에 반영된다. 서버 연동 뒤에도 T1은 어제까지 제공·표시하고, 오늘 목록·요약·달력·그래프는 앱이 로컬에 수집한 서버 결과를 사용한다(10/22 결정, [FE 연동 명세 4.5](fe/api-ws-spec.md#45-기록통계-r1r1bt1)). |
 | 오류 본문 | `{"error": "...", "code": "...", "message": "..."}`. 입력값·SQL·토큰은 응답에 넣지 않는다. |
@@ -89,7 +89,6 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
 | 403 | `ACCOUNT_CLOSED` | 탈퇴 접수한 계정으로 로그인 (철회 불가, 30일 뒤 삭제) | "탈퇴 처리 중, 30일 뒤 삭제" 안내 |
 | 404 | `SESSION_NOT_FOUND` | 세션이 없거나 다른 사용자의 것 | 측정 종료 |
 | 404 | `SESSION_LOST` | DB 행은 있지만 API 재시작으로 판정 상태가 사라짐 | 측정 종료(마지막으로 받은 요약을 앱에 남김) |
-| 404 | `BASELINE_NOT_FOUND` | 등록된 기준 자세 없음 | 기준 등록 화면으로 |
 | 409 | `CONFLICT` | 재시도 본문 불일치, 설정·기준 변경 | 설정 다시 불러오기 |
 | 409 | `AUTH_CHANGED` | X-PoseGood-User-Id가 로그인 계정과 다름 | 계정 정보 다시 불러오기 |
 | 409 | `ACCOUNT_EXISTS` | 이미 쓰는 이메일(탈퇴 접수 뒤 최종 삭제 전 계정 포함) | 입력 안내 |
@@ -100,7 +99,7 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
 | 503 | `ACCOUNT_BUSY` | 같은 계정 작업이 진행 중(2초 대기 초과) | 같은 요청 재시도 |
 | 503 | `SESSION_BUSY` | 같은 세션 요청이 진행 중(10초 대기 초과) | 같은 요청 재시도 |
 
-`SESSION_ENDED`(끝난 세션에 입력)·`INFERENCE_FAILED`(추론 실패)는 HTTP 특징 입력 S2와 함께 REST에서 없어졌다(2026-10-28). 실시간 연결에서는 각각 `closed(ended)`·`stalled`로 알린다(11.3·11.5).
+`SESSION_ENDED`(끝난 세션에 입력)·`INFERENCE_FAILED`(추론 실패)는 HTTP 특징 입력 S2와 함께 REST에서 없어졌다(2026-10-28). 실시간 연결에서는 각각 `closed(ended)`·`stalled`로 알린다(11.3·11.5). `BASELINE_NOT_FOUND`(등록된 기준 자세 없음)는 B2와 함께 없어졌다(2026-12-02).
 
 ## 3. 엔드포인트 목록
 
@@ -114,8 +113,6 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
 | [A8](#a8) | POST | `/auth/refresh` | 쿠키 | 로그인 유지(새 access·refresh 토큰) | 200 |
 | [W1](#w1) | GET | `/workspace` | 필요 | 설정 조회 | 200 |
 | [W2](#w2) | PUT | `/workspace` | 필요 | 설정 저장 | 200 |
-| [B1](#b1) | POST | `/baselines` | 필요 | 기준 자세 등록 | 200 |
-| [B2](#b2) | GET | `/baselines/current` | 필요 | 현재 기준 자세 | 200 |
 | [S1](#s1) | PUT | `/sessions/{id}` | 필요 | 세션 생성 | 200 |
 | [S4](#s4) | GET | `/sessions/{id}` | 필요 | 세션 상태 조회 | 200 |
 | [R1](#r1) | GET | `/records` | 필요 | 기록 목록 | 200 |
@@ -509,118 +506,19 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
 
 ## 6. 기준 자세
 
-카메라 보정 동안 모은 9개 관절의 평균 좌표를 저장한다. 영상, 개별 프레임, 장치 ID는 저장하지 않는다.
-자세 등록은 B1 하나뿐이다. 앱이 3초 동안 판정 가능 프레임의 평균을 내서 보낸다. `/realtime` 자세 등록(`purpose: calibration`)은 2026-10-27 삭제했다([11.4](#114-자세-등록)).
+기준 좌표는 측정할 때마다 앱이 찍어 [S1](#s1) `baseline`으로 보낸다. 서버는 측정 동안 메모리에만 두고 DB에 저장하지 않는다(2026-12-01 [계획 0107](../plans/active/0107-baseline-memory-only.md)). 기준 자세만 따로 등록·조회하는 REST는 없다.
 
 <a id="b1"></a>
 
-### B1 · `POST /baselines` — 기준 자세 등록
+### B1 · ~~`POST /baselines`~~ — 삭제 (2026-12-02)
 
-로그인 필요 · 계정 헤더
-
-> **2026-12-01(계획 0107)부터 앱은 B1·B2를 부르지 않는다.** 기준 좌표는 [S1](#s1) 본문에 싣는다. B1·B2는 지울 때까지 아래대로 동작한다.
-
-- 항상 새 행을 추가하고 과거 행은 고치지 않는다.
-- 같은 `registration_id`와 같은 좌표로 다시 보내면 기존 행을 돌려준다. 같은 `registration_id`에 다른 좌표면 409.
-- `registered_at`은 서버가 등록을 받은 시각이다. 앱은 시각을 보내지 않는다(2026-10-26 [ADR 0028](../decisions/0028-server-time-for-baseline-registration.md)).
-- 좌표는 소수 다섯째 자리로 반올림해 저장하고, 저장된 값을 응답한다.
-- baseline_id는 DB 키로 만든 이름 기반 UUID다.
-
-**요청 필드**
-
-| 필드 | 타입 | 필수 | 규칙 |
-|---|---|---|---|
-| `registration_id` | `UUID` | 필수 | 촬영 한 번마다 앱이 한 번 만든다. 재시도 때 같은 값. (예전 `registered_at`은 보내면 400) |
-| `calibration_ms` | `long` | 필수 | 3,000~999,900 (검증만 하고 저장하지 않음) |
-| `sample_count` | `int` | 필수 | 20~100,000 (검증만 하고 저장하지 않음) |
-| `landmarks.{관절}` | `{x, y}` | 필수 | nose, left_eye, right_eye, left_ear, right_ear, mouth_left, mouth_right, left_shoulder, right_shoulder. 각 0~1 |
-
-**요청 본문 (합성 평균 예시 — 삭제된 `tools/service_smoke.py`의 당시 요청 형식)**
-
-```json
-{
-  "registration_id": "7cc9f623-03be-4303-8a88-8da7e86b8a24",
-  "calibration_ms": 3000,
-  "sample_count": 20,
-  "landmarks": {
-    "nose": { "x": 0.5, "y": 0.4 },
-    "left_eye": { "x": 0.52, "y": 0.37 },
-    "right_eye": { "x": 0.48, "y": 0.37 },
-    "left_ear": { "x": 0.56, "y": 0.38 },
-    "right_ear": { "x": 0.44, "y": 0.38 },
-    "mouth_left": { "x": 0.515, "y": 0.45 },
-    "mouth_right": { "x": 0.485, "y": 0.45 },
-    "left_shoulder": { "x": 0.65, "y": 0.62 },
-    "right_shoulder": { "x": 0.35, "y": 0.62 }
-  }
-}
-```
-
-**응답 200 (실제)**
-
-```json
-{
-  "schema_version": "2.0",
-  "baseline_id": "6a455fa8-04c6-3fec-bcfb-023f759553cb",
-  "registered_at": "2026-10-28T16:05:05.485Z",
-  "landmarks": {
-    "nose": { "x": 0.5, "y": 0.4 },
-    "left_eye": { "x": 0.52, "y": 0.37 },
-    "right_eye": { "x": 0.48, "y": 0.37 },
-    "left_ear": { "x": 0.56, "y": 0.38 },
-    "right_ear": { "x": 0.44, "y": 0.38 },
-    "mouth_left": { "x": 0.515, "y": 0.45 },
-    "mouth_right": { "x": 0.485, "y": 0.45 },
-    "left_shoulder": { "x": 0.65, "y": 0.62 },
-    "right_shoulder": { "x": 0.35, "y": 0.62 }
-  }
-}
-```
-
-**오류**
-
-| HTTP | code | 의미 |
-|---|---|---|
-| 400 | `INVALID_CONTRACT` | 형식·범위 위반, 정책 값을 DB에 담을 수 없음 |
-| 409 | `CONFLICT` | 재시도 본문 불일치, 설정·기준 변경 |
-| 503 | `ACCOUNT_BUSY` | 같은 계정 작업이 진행 중(2초 대기 초과) |
+앱이 3초 평균 좌표를 따로 등록하던 경로다(`baseline_posture` 행 추가). 12/01부터 앱은 기준 좌표를 S1에 싣고 부르지 않았다([계획 0062](../plans/active/0062-remove-unused-apis.md) 4단계). 예전 형식과 재전송 규칙은 [ADR 0028](../decisions/0028-server-time-for-baseline-registration.md)과 git 이력에 있다.
 
 <a id="b2"></a>
 
-### B2 · `GET /baselines/current` — 현재 기준 자세
+### B2 · ~~`GET /baselines/current`~~ — 삭제 (2026-12-02)
 
-로그인 필요 · 계정 헤더
-
-- 사용자의 가장 최근(DB ID가 가장 큰) 기준 자세를 돌려준다. 세션 생성 때 이 baseline_id를 쓴다.
-
-**요청 본문**: 없음
-
-**응답 200 (실제)** — B1 직후라 B1 응답과 같다
-
-```json
-{
-  "schema_version": "2.0",
-  "baseline_id": "6a455fa8-04c6-3fec-bcfb-023f759553cb",
-  "registered_at": "2026-10-28T16:05:05.485Z",
-  "landmarks": {
-    "nose": { "x": 0.5, "y": 0.4 },
-    "left_eye": { "x": 0.52, "y": 0.37 },
-    "right_eye": { "x": 0.48, "y": 0.37 },
-    "left_ear": { "x": 0.56, "y": 0.38 },
-    "right_ear": { "x": 0.44, "y": 0.38 },
-    "mouth_left": { "x": 0.515, "y": 0.45 },
-    "mouth_right": { "x": 0.485, "y": 0.45 },
-    "left_shoulder": { "x": 0.65, "y": 0.62 },
-    "right_shoulder": { "x": 0.35, "y": 0.62 }
-  }
-}
-```
-
-**오류**
-
-| HTTP | code | 의미 |
-|---|---|---|
-| 404 | `BASELINE_NOT_FOUND` | 등록된 기준 자세 없음 |
+사용자의 가장 최근 기준 자세를 돌려주던 경로다. 앱은 [ADR 0055](../decisions/0055-baseline-per-measurement.md)부터 부르지 않았다. `404 BASELINE_NOT_FOUND`도 함께 없어졌다.
 
 ## 7. 측정 세션
 
@@ -633,7 +531,7 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
 로그인 필요 · 계정 헤더
 
 - policy는 계정의 현재 정책과 같아야 한다(설정 화면에서 받은 값을 그대로 보냄).
-- baseline은 이 측정 직전에 찍은 기준 좌표다(B1 `landmarks`와 같은 모양). 서버는 측정 동안 메모리에만 두고 DB에 저장하지 않는다(2026-12-01 [계획 0107](../plans/active/0107-baseline-memory-only.md)). 측정이 끝나거나 서버가 재시작하면 사라지고, 자정 넘김의 새 세션은 이어받는다.
+- baseline은 이 측정 직전에 찍은 기준 좌표다(관절 9곳 `{x, y}`, 각 0~1). 서버는 측정 동안 메모리에만 두고 DB에 저장하지 않는다(2026-12-01 [계획 0107](../plans/active/0107-baseline-memory-only.md)). 측정이 끝나거나 서버가 재시작하면 사라지고, 자정 넘김의 새 세션은 이어받는다.
 - monitor_session에 정책·알림 설정을 고정하고(기준 칸은 NULL) 메모리에 판정 엔진과 기준 좌표를 둔다.
 - 같은 UUID·같은 본문 재시도는 같은 세션을 돌려준다. 좌표는 받은 값 그대로 비교하고, 다르면 409다.
 - 옛 본문 `{policy, baseline_id}`는 baseline이 없어 400이다(앱과 같은 때 배포).
@@ -809,7 +707,7 @@ S1은 됐지만 WebSocket이 열리지 않은 세션과 종료 저장이 DB 오�
 
 ### S5 · ~~`GET /v2/sessions/{id}/metadata`~~ — 삭제 (2026-10-28)
 
-쓰는 화면이 없었다. 시작·종료 시각은 WS `ready.started_at`·`closed.ended_at`, 기준 자세는 B2, 저장된 세션은 R1로 본다([계획 0062](../plans/active/0062-remove-unused-apis.md)).
+쓰는 화면이 없었다. 시작·종료 시각은 WS `ready.started_at`·`closed.ended_at`, 기준 자세는 B2(2026-12-02 삭제), 저장된 세션은 R1로 본다([계획 0062](../plans/active/0062-remove-unused-apis.md)).
 
 <a id="s6"></a>
 
@@ -1171,7 +1069,7 @@ R1 응답(`records[]`)에 쓰는 앱 형식이다(W1 응답의 `records`는 2026
 
 <a id="websocket-v2-연결"></a>
 
-연결 하나가 **측정 한 번**(`purpose: "measure"`)이다. 자세 등록은 B1으로 한다(WebSocket 등록은 2026-10-27 삭제). 앱은 관절 9개 좌표를 프레임마다 구간 하나로 보내고(2026-10-27부터, 그 전에는 0.5초 구간), API는 한 프레임과 기준 자세를 HTTP 또는 Kafka로 추론에 보낸다. 추론 서비스가 기준 대비 특징을 계산하고 관측을 판정 흐름에 전달한다. 결과는 같은 연결로 push한다.
+연결 하나가 **측정 한 번**(`purpose: "measure"`)이다. 기준 좌표는 S1 본문에 싣는다(WebSocket 등록은 2026-10-27, B1은 2026-12-02 삭제). 앱은 관절 9개 좌표를 프레임마다 구간 하나로 보내고(2026-10-27부터, 그 전에는 0.5초 구간), API는 한 프레임과 기준 자세를 HTTP 또는 Kafka로 추론에 보낸다. 추론 서비스가 기준 대비 특징을 계산하고 관측을 판정 흐름에 전달한다. 결과는 같은 연결로 push한다.
 
 계약: [`realtime-ws.schema.json`](../../contracts/realtime/realtime-ws.schema.json), 구간 형식 [`posture-frames`](../../contracts/realtime/frames/posture-frames.schema.json), 예시 [`examples-ws/`](../../contracts/realtime/examples-ws/).
 
@@ -1306,7 +1204,7 @@ FE가 어깨 가시성을 확인하며 얼굴 점의 낮은 visibility는 허용
 
 ### 11.4 자세 등록 (삭제)
 
-2026-10-27 삭제했다. 기준 좌표는 앱이 3초 동안 등록 조건을 통과한 프레임의 관절 평균을 내서 [S1](#s1) `baseline`으로 보낸다(2026-12-01 계획 0107 — 그 전에는 [B1](#b1) `POST /baselines`). `hello`의 `purpose: "calibration"`, `ready`의 등록 형식, `calibration_result`는 없다. 장 번호는 다른 문서의 참조를 지키려고 남긴다.
+2026-10-27 삭제했다. 기준 좌표는 앱이 3초 동안 등록 조건을 통과한 프레임의 관절 평균을 내서 [S1](#s1) `baseline`으로 보낸다(2026-12-01 계획 0107 — 그 전에는 [B1](#b1) `POST /baselines`, 2026-12-02 삭제). `hello`의 `purpose: "calibration"`, `ready`의 등록 형식, `calibration_result`는 없다. 장 번호는 다른 문서의 참조를 지키려고 남긴다.
 
 ### 11.5 서버 → 앱
 
@@ -1380,6 +1278,7 @@ FE가 어깨 가시성을 확인하며 얼굴 점의 낮은 visibility는 허용
 
 | 날짜 | 코드 기준 | 내용 |
 |---|---|---|
+| 2026-12-02 | `refactor/repo-remove-workspace-records-and-baseline-api` (계획 0062 4단계) | **B1 기준 자세 등록 `POST /baselines`·B2 현재 기준 자세 조회 `GET /baselines/current` 삭제 — 앱은 12/01부터 부르지 않음**(FE 12/02 요청). 기준 좌표는 S1에 싣는다(계획 0107). REST 14 → 12개. `404 BASELINE_NOT_FOUND` 없어짐. 앱 변경 없음. `BaselineController`·`BaselineRepository`와 계정 헤더 확인(`IdentityGuard`)의 `/baselines`를 뺌. `baseline_posture` 테이블은 남김(삭제 여부는 DB 결정, 계획 0107) |
 | 2026-12-02 | `refactor/repo-remove-workspace-records-and-baseline-api` (계획 0062 4단계) | **W1 응답에서 측정 기록 `records` 뺌 — 앱은 읽지 않음**(FE 12/02 요청, 제안서 요구 11). W1 이름 「설정 조회」, W2 응답도 같은 형식이라 `records` 없음. 기록은 R1만 준다(DB 그대로). 앱 변경 없음 |
 | 2026-12-01 | `refactor/repo-remove-password-change-api` (계획 0062 3단계) | **A6 비밀번호 변경 `PUT /auth/password` 삭제 — 앱은 11/30부터 부르지 않음**(`86ab47bd`, 설정의 비밀번호 변경을 메일 코드 재설정으로 바꿈). REST 15 → 14개. 앱 변경 없음. `AccountContracts.PasswordChange`·`AccountService.changePassword`와 계정 헤더 확인(`IdentityGuard`) 대상에서 이 경로를 뺌. 실시간 연결을 닫는 로그인 철회 MySQL 시험은 탈퇴(A7)로 옮김 |
 | 2026-12-01 | `feature/repo-baseline-memory-only` (계획 0107) | **S1 본문 `{policy, baseline_id}` → `{policy, baseline}`(기준 좌표 9곳) — 호환성 깨짐, 앱과 같은 때 배포.** 서버는 좌표를 측정 동안 메모리에만 두고 세션 행의 기준 칸은 NULL(DB V3.0, migration 021). 재전송은 같은 좌표면 같은 세션, 다르면 409. 기록 `server.baselineId`와 Kafka·추론의 `baseline_id`는 세션 UUID에서 계산(형식 그대로). B1·B2는 남아 있지만 앱은 부르지 않음 |

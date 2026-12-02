@@ -114,25 +114,12 @@ V2.2 기존 계정의 과거 동의 시각은 만들어 넣지 않는다. 개정
 
 ## 기준 자세
 
-2026-12-01([계획 0107](../docs/plans/active/0107-baseline-memory-only.md))부터 앱은 측정할 때마다 기준을 찍어 S1 본문에 좌표를 싣고
-B1·B2를 부르지 않는다. 서버는 그 좌표를 측정 동안 메모리에만 두고 DB에 저장하지 않는다. B1·B2는 지울 때까지 아래대로 남아 있다.
+2026-12-01([계획 0107](../docs/plans/active/0107-baseline-memory-only.md))부터 앱은 측정할 때마다 기준을 찍어 S1 본문에 좌표를 싣는다.
+서버는 그 좌표를 측정 동안 메모리에만 두고 DB에 저장하지 않는다. 기준 자세만 따로 등록·조회하던 B1 `POST /baselines`·B2 `GET /baselines/current`는
+앱이 부르지 않아 2026-12-02 지웠다(계획 0062 4단계, `404 BASELINE_NOT_FOUND`도 없어짐). 좌표 형식은 아래 「측정과 기록」의 `baseline`이다.
+영상·개별 프레임·장치 ID는 서버로 보내지 않는다.
 
-`POST /baselines`는 `{registration_id,calibration_ms,sample_count,landmarks}`를 받는다(2026-10-26 ADR 0028).
-`registration_id`는 앱이 촬영 한 번마다 한 번 만드는 UUID이며 재시도에 그대로 쓴다. 앱은 시각을 보내지 않는다 —
-예전 `registered_at` 필드를 보내면 모르는 필드라 `400 INVALID_CONTRACT`다.
-연속 촬영 3,000..999,900ms, 유효 좌표 표본 20..100,000개를 확인한다. 두 수치는 검증만 하며 DB에 저장하지 않는다.
-`landmarks`는 `nose,left_eye,right_eye,left_ear,right_ear,mouth_left,mouth_right,left_shoulder,right_shoulder`의
-`{x,y}` 평균 좌표(각 0..1)다. 영상·개별 프레임·장치 ID를 저장하지 않는다. 좌표는 소수 다섯째 자리로 반올림한다.
-
-응답은 `{schema_version:"2.0",baseline_id,registered_at,landmarks}`이며 저장된 정밀도의 좌표를 돌려준다.
-`registered_at`은 서버가 등록을 받은 시각(UTC ISO)이다.
-동일 사용자·`registration_id`·정규화 좌표의 재전송은 같은 행을 반환한다. 같은 `registration_id`의 다른 좌표는 409다.
-새 등록은 INSERT하며 과거 행을 수정하지 않는다. `GET /baselines/current`는 사용자별 가장 큰 DB ID의 행,
-없으면 `404 BASELINE_NOT_FOUND`다.
-공개 `baseline_id`는 `UUID.nameUUIDFromBytes(UTF8("posegood:baseline:"+userId+":"+baselinePostureId))`다.
-DB 키에서 안정적으로 만들고, 모든 접근은 별도로 소유권을 확인한다.
-
-프론트는 저장 응답의 평균 좌표로 기준 특징을 다시 구성하고, 조회 후에도 같은 계산을 쓴다.
+프론트는 찍은 평균 좌표로 기준 특징을 구성한다.
 현재 영상의 종횡비를 사용한다. 카메라가 꺼진 조회 화면의 임시 640×480 계산은 연결 후 실제 크기로 갱신한다.
 복원 시 visibility=1은 이미 등록을 통과한 기준이라는 표시이며 새 측정의 신뢰도가 아니다.
 프론트는 측정할 때마다 기준을 새로 내고 측정이 끝나면 버린다(12/01, [ADR 0055](../docs/decisions/0055-baseline-per-measurement.md)). 12/01 합의로 프론트는 B1·B2를 부르지 않고 S1 `baseline`에 9점을 싣는다(서버 쪽은 계획 0107).
@@ -140,7 +127,8 @@ DB 키에서 안정적으로 만들고, 모든 접근은 별도로 소유권을 
 ## 측정과 기록
 
 `PUT /sessions/{UUID}`는 `{policy,baseline}`. `policy`는 계정의 현재 정책과 같아야 하며 다르면 409다. 정책은 ms 단위다.
-`baseline`은 이 측정 직전에 찍은 기준 좌표로 B1 `landmarks`와 같은 모양(9곳 `{x,y}`, 각 0..1)이다. 없거나 범위 밖이면
+`baseline`은 이 측정 직전에 찍은 기준 좌표로 `nose,left_eye,right_eye,left_ear,right_ear,mouth_left,mouth_right,left_shoulder,right_shoulder`
+9곳의 `{x,y}` 평균(각 0..1)이다. 없거나 범위 밖이면
 `400 INVALID_CONTRACT`다 — 옛 본문 `{policy,baseline_id}`도 400이다(2026-12-01 계획 0107, 앱과 같은 때 배포).
 서버는 좌표를 진행 중 세션 메모리에만 두고 DB에 저장하지 않는다(세션 행의 기준 칸은 NULL). 측정이 끝나거나 서버가 재시작하면 사라진다.
 Kafka·추론 요청과 기록 `server.baselineId`의 기준 UUID는 세션 UUID에서 계산한다:
