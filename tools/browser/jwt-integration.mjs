@@ -61,7 +61,7 @@ try {
   await button('프로필 설정')
   await until(async () => await cdp.evaluate('document.querySelector("input[name=serverName]")?.value === "합성 UI 검증"'), 'server profile loaded')
   await fill('serverName', '합성 UI 변경')
-  await button('프로필 서버 저장')
+  await button('변경 저장')
   await until(async () => (await body()).includes('서버에 저장했어요.'), 'profile saved on server')
   console.log('PASS profile editing through current JWT server')
 } finally {

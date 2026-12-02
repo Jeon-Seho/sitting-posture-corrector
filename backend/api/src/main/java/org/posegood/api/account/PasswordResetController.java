@@ -16,8 +16,12 @@ import jakarta.validation.Valid;
  * /auth/password-reset/* 비밀번호 재설정(로그인 없이 부름). 규칙은 {@link PasswordResetService}.
  *
  * <ul>
- * <li>{@code POST /requests} {@code {email}} → 202(가입 여부와 관계없이 같음), 429 출처 한도.</li>
- * <li>{@code POST /confirm} {@code {token,new_password}} → 204, 400 비밀번호 규칙, 410 링크 무효·만료·사용됨.</li>
+ * <li>{@code POST /requests} {@code {email}} → 202(가입 여부와 관계없이 같음), 429 출처 한도({@code Retry-After} 남은 초).</li>
+ * <li>{@code POST /validate} {@code {email,code}} → 204(소비하지 않고 세지 않음), 410 무효.</li>
+ * <li>{@code POST /confirm} {@code {email,code,new_password}} → 204,
+ * 400 비밀번호 규칙·재사용, 410 코드 무효·만료·사용됨·5번 틀림(이유는 구분하지 않음).</li>
+ * <li>{@code email}·{@code code}가 없거나 비었거나, 모르는 키(없앤 메일 링크의 {@code token} 포함)가 있으면
+ * 400 {@code INVALID_CONTRACT}(계획 0101).</li>
  * </ul>
  */
 @RestController
@@ -44,8 +48,8 @@ public class PasswordResetController {
 	}
 
 	@PostMapping("/validate")
-	public ResponseEntity<Void> validate(@Valid @RequestBody AccountContracts.MailToken body) {
-		resets.validate(body.token());
+	public ResponseEntity<Void> validate(@Valid @RequestBody AccountContracts.PasswordResetProof body) {
+		resets.validate(body);
 		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
 	}
 
@@ -54,7 +58,7 @@ public class PasswordResetController {
 		@Valid
 		@RequestBody
 		AccountContracts.PasswordResetConfirm body) {
-		resets.confirm(body.token(), body.newPassword());
+		resets.confirm(body);
 		return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
 	}
 

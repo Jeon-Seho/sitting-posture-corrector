@@ -50,7 +50,7 @@ DB 스키마에는 관측·스냅샷 테이블이 없다(CR-04). 그래서 진�
   refresh 토큰(14일, HttpOnly 쿠키 `posegood_refresh`, DB `refresh_token`에는 SHA-256만). `POST /auth/refresh`가 refresh 토큰을 바꿔 준다.
   바꾼 토큰의 30초 안 재사용은 허용, 그 뒤 재사용은 그 사용자의 refresh 토큰을 모두 철회한다. 서명 키는 `POSEGOOD_JWT_SECRET`(32바이트 이상, 배포 필수).
   서버는 로그인 상태를 저장하지 않는다(세션·CSRF 없음). `SPRING_SESSION` 테이블은 쓰지 않지만 남겨 둔다.
-- 로그아웃은 그 기기의 refresh 토큰, 비밀번호 변경·탈퇴는 그 사용자의 refresh 토큰을 모두 철회하고, 비밀번호 변경·탈퇴는 열린 실시간 연결도 닫는다.
+- 로그아웃은 그 기기의 refresh 토큰, 비밀번호 재설정·탈퇴는 그 사용자의 refresh 토큰을 모두 철회하고, 비밀번호 재설정·탈퇴는 열린 실시간 연결도 닫는다.
   access 토큰은 철회하지 않는다(만료까지 최대 30분). 탈퇴한 계정은 요청마다 계정 상태를 확인해 바로 401이다.
 - 아키텍처 v5.2(2026-10-15 공지): API는 `daily_stat`을 읽기만 하고, 탈퇴는 접수만 한다. 탈퇴는 철회할 수 없고
   CLOSED 계정은 로그인 `403 ACCOUNT_CLOSED`, 같은 이메일 재가입은 최종 삭제 전까지 `409`다.
@@ -65,7 +65,7 @@ DB 스키마에는 관측·스냅샷 테이블이 없다(CR-04). 그래서 진�
 | `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `GET /auth/me`, `POST /auth/logout` | 계정·로그인·로그인 유지 |
 | `POST /auth/email-verification/requests`·`/confirm`, `POST /auth/password-reset/requests`·`/validate`·`/confirm` | 가입 코드 인증·비밀번호 찾기(기본 꺼짐, [연결·SMTP 설정](../docs/design/email-account-handoff.md)) |
 | `GET /auth/social/pending-link`, `POST .../verify`·`.../confirm`, `DELETE /auth/social/pending-link` | Discord 이메일 충돌의 기존 비밀번호 확인·연결 승인·취소 |
-| `PUT /auth/password`, `DELETE /auth/account` | 비밀번호 변경(모든 로그인 철회), 탈퇴 접수 |
+| `DELETE /auth/account` | 탈퇴 접수. 비밀번호 변경 `PUT /auth/password`(A6)는 2026-12-01 삭제 — 앱은 메일 코드 재설정(`/auth/password-reset/*`)으로 바꾼다 |
 | `GET`·`PUT /workspace`, `GET /records` | 설정·기록 조회. 기록 삭제 `DELETE /records/{id}`(R3)는 2026-11-12 삭제 |
 | `PUT /sessions/{UUID}` | `{policy, baseline_id}`로 세션 생성. 현재 계정 정책·기준과 일치해야 함. 같은 값의 재시도는 멱등, 다른 값은 409 |
 | `GET /sessions/{UUID}` | 조회 형식(session-view). 종료는 WebSocket `end`·연결 끊김으로만 한다(REST 종료 S3는 2026-11-12 삭제) |
@@ -85,17 +85,18 @@ DB 스키마에는 관측·스냅샷 테이블이 없다(CR-04). 그래서 진�
 
 ### 실시간 채널
 
-`/realtime`은 [WebSocket 계약](../contracts/realtime/realtime-ws.schema.json)을 따른다. `hello`의 `access_token`으로 연결 때 한 번만 인증하고(측정 중 만료돼도 연결 유지) 같은 출처 페이지만 허용한다
+`/realtime`은 [현재 WebSocket 계약](../contracts/realtime/realtime-ws.schema.json)을 따른다. `hello`의 `access_token`으로 연결 때 한 번만 인증하고(측정 중 만료돼도 연결 유지) 같은 출처 페이지만 허용한다
 (`posegood.realtime.allowed-origins`로 추가, 프록시는 원래 Host(포트 포함)를 넘긴다). REST API를 다른 출처 화면(Vercel)에서 부를 때는 `posegood.cors.allowed-origins`(`POSEGOOD_CORS_ALLOWED_ORIGINS`)에 그 출처를 넣는다([BE API 명세](../docs/design/api-spec.md) 1장). 세션 생성·조회는 HTTP로 한다. 연결 하나가 측정 한 번이고
-재연결은 없다([ADR 0024](../docs/decisions/0024-session-ends-on-lost-connection.md)). 앱은 좌표 구간([posture.frames](../contracts/realtime/frames/posture-frames.schema.json))을
+재연결은 없다([ADR 0024](../docs/decisions/0024-session-ends-on-lost-connection.md)). 앱은 [단일 프레임](../contracts/realtime/frames/posture-frame.schema.json) 또는 호환 기간의 [구형 좌표 구간](../contracts/realtime/frames/posture-frames.schema.json)을
 보내고, API가 `FrameFeatures`로 기준 대비 특징 변화량을 계산해 기존 `POST /infer`·판정에 넣는다(A안, 규칙은 [BE API 명세](../docs/design/api-spec.md) 11.3과 합성 기준값 `contracts/examples/frames/reference-rule-cases.json`).
 
-- `hello`(`schema_version: "2.0"`)는 연결 뒤 10초 안에 첫 메시지여야 한다(`posegood.realtime.hello-timeout`). 아니면 `closed: bad_message`.
+- `hello`(신형은 버전 없음, 구형 `schema_version: "2.0"`도 허용)는 연결 뒤 10초 안에 첫 메시지여야 한다(`posegood.realtime.hello-timeout`). 아니면 `closed: bad_message`.
 - `purpose: measure`: 내 세션·진행 중·기준 자세 확인 뒤 `ready`(`started_at` = 서버의 세션 시작 시각, ADR 0028). 끝난 세션은 `session_lost`, 기준 없음은 `no_baseline`, 남의 세션은 `not_owner`.
   준비가 `posegood.realtime.ready-timeout`(5초, 앱 대기 시간)을 넘으면 그 세션을 끝내고 `session_lost`.
 - `features`는 메시지마다 구간 1개다. 2개 이상·목적과 맞지 않는 `phase`·64KB 초과·형식 오류·중복/역순 순번은 `closed: bad_message`.
-  구간마다 `observation`(관측 4.0: `sequence`·`valid`·`posture`·`collapse_probability`·`hold_ms`·`recovery_ms`·`invalid_reason`, 2026-11-03 — `sequence`는 앱이 보낸 순번, `posture`는 세션 `threshold`를 적용한 그 구간의 `good`·`bad`, `hold_ms`는 확정 규칙이 세는 이탈 연속 시간, `recovery_ms`는 회복 규칙이 세는 열린 사건의 바른 연속 시간(사건이 없으면 0), 판정 불가면 점수 null·`hold_ms`·`recovery_ms` 0), 새 사건마다 `decision`과 알림을 켠 세션이면 `alert`, 끝에 `ack`·`progress`(`paused_reason`).
-- 판정 불가 사유: 판정 가능 프레임이 없고 고개 돌림(코-귀 중점 변화 0.15 초과)만 있었으면 `head_turn`, 그 밖에는 `unmeasurable`.
+  구간마다 `observation`(관측 4.0: `sequence`·`valid`·`posture`·`collapse_probability`·`hold_ms`·`recovery_ms`·`invalid_reason`, 2026-11-03 — `sequence`는 앱이 보낸 순번, `posture`는 세션 `threshold`를 적용한 그 구간의 `good`·`bad`, `hold_ms`는 확정 규칙이 세는 이탈 연속 시간, `recovery_ms`는 회복 규칙이 세는 열린 사건의 바른 연속 시간(사건이 없으면 0), 판정 불가면 점수 null·`hold_ms`·`recovery_ms` 0), 새 사건마다 `decision`과 알림을 켠 세션이면 `alert`, `progress`(`paused_reason`)를 보낸다. `ack`는 보내지 않는다.
+- 신형은 평탄화 features, 구형은 items 배열로 받는다. 특징은 마지막 한 장으로 계산하며 평균하지 않는다.
+- 판정 불가 사유는 `unmeasurable`이다. FE가 감지 실패·관측 공백을 전달하며 서버 품질·위치·고개 돌림 필터는 제거했다.
   휴식·자리 비움 구간도 계약상 사유가 필요해 `unmeasurable`이고, 멈춘 이유는 `paused_reason`(`rest`·`away`·`unmeasurable`)이 알린다. `settling`은 기준이 정해지지 않아 아직 보내지 않는다.
 - 기준 자세의 특징은 저장된 좌표 18개로 계산한다. DB에 visibility가 없어 기준 품질은 1이다.
 - 추론·DB 일시 장애는 `stalled`만 보내고 연결을 유지한다. 그 구간은 다시 받지 않으므로 다음 구간과의 빈 시간은 누락(MISSING)이 된다.
@@ -129,7 +130,7 @@ MySQL 통합 시험은 기본 검사에 포함하지 않는다. Gradle 직접 �
    `POSEGOOD_TEST_MYSQL_URL`(기본 `jdbc:mysql://127.0.0.1:3306/`)·`POSEGOOD_TEST_MYSQL_USER`로 바꿀 수 있다. 계정은 데이터베이스를 만들고 지울 수 있어야 한다.
 2. 없으면 Docker로 Compose와 같은 MySQL 이미지 컨테이너를 잠시 띄운다.
 
-시험은 `posture_service_it_<임의값>` 데이터베이스를 `schema_V2_7.sql`과 시드로 만들고 끝나면 지운다. 합성 계정·입력만 쓴다.
+시험은 `posture_service_it_<임의값>` 데이터베이스를 `schema_V3_0.sql`과 시드로 만들고 끝나면 지운다(API는 V3.0 DB에서만 시작한다 — 세션의 기준 칸이 NULL 허용이어야 함, 계획 0096·0101·0107). 합성 계정·입력만 쓴다.
 Gradle 직접 실행에서는 `-Pmysql-integration`이 실제 MySQL 시험을 켠다. `.cache/test-mysql-password`를 자동으로 읽거나 Docker MySQL을 자동 시작하지 않는다. Windows는 `backend\gradlew.bat`을 쓴다.
 
 ```sh

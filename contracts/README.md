@@ -12,7 +12,9 @@ MySQL 계정 모드의 로그인·CSRF·동의·기준 자세·설정/기록/삭
 AI 출력과 측정 조회의 기존 버전은 유지한다. 빅데이터 쪽 경계는 [아키텍처 v5.5 스택별 역할](../docs/design/architecture_v5.5_stack_roles.md)(DevOps)이 정한다.
 Kafka 토픽과 실시간 WebSocket 메시지는 [실시간 전달 계약 초안](realtime/README.md)에 있다(팀 확인 전).
 Kafka 토픽의 운영 명세(파티션·키·컨슈머 그룹·DLQ·보존·시험용 입구)는 [Kafka 명세](../docs/design/kafka-spec.md)다. Kafka 계약(서버 안 서비스끼리)과 WebSocket 계약(앱 ↔ 입출구 서버)은 다른 것이다.
-앱 ↔ 입출구 서버 WebSocket은 [realtime-ws](realtime/realtime-ws.schema.json)와 [합성 예시](realtime/examples-ws/)다.
+앱 ↔ 입출구 서버의 현재 WebSocket 계약은 [realtime-ws](realtime/realtime-ws.schema.json)와 [합성 예시](realtime/examples-ws/)다.
+버전 없는 평탄화 입력과 호환 기간의 구형 입력을 받는다. [legacy 예시](realtime/examples-ws/legacy/)는
+구형 입력의 호환성과 삭제된 ack의 거절을 확인하며, 호환 지원을 종료할 때 관련 시험과 함께 제거한다.
 
 ## 모델명·특징 버전의 내부 관리
 
@@ -54,46 +56,29 @@ Kafka 토픽의 운영 명세(파티션·키·컨슈머 그룹·DLQ·보존·시
 스키마가 필드 추가도 거부하므로 필드를 더하거나 바꾸면 호환이 깨진다. 이때 새 계약 파일이나 버전을 만들지 않고, 생산자·소비자 코드와 계약·예제·시험을 한 PR에서 함께 바꿔 같은 때 배포한다([ADR 0049](../docs/decisions/0049-no-version-in-names.md)).
 원본 좌표·영상·참여자 ID는 이 계약에 넣지 않는다.
 
-## 특징 입력
+## 키포인트 입력과 관측 응답
 
-[특징 입력](inference-request.schema.json)은 FastAPI `POST /infer`의 입력이다. API가 `/realtime` 좌표 구간에서 계산해 보낸다.
-API의 HTTP 특징 입력 `POST /sessions/{UUID}/features`(S2)는 2026-10-28 지웠다([계획 0062](../docs/plans/active/0062-remove-unused-apis.md)). 옛 FastAPI `/v1/infer`(두 임시 특징)는 2026-11-09 지웠다. 추론 주소는 `POST /infer` 하나다.
-[합성 요청](examples/inference/synthetic-feature-request.json)과
-[TS·Python 공유 합성 사례](examples/inference/reference-feature-cases.json)를 함께 검증한다.
+개발용 HTTP \`POST /infer\` 요청과 Kafka \`posture.features\`의 \`kind: "features"\` 본문은 같은 [키포인트 요청](inference-request.schema.json)을 사용한다. API는 연결 때 읽은 기준 자세와 각 구간의 마지막 관측을 보낸다. 특징 계산은 추론에서 한다.
 
 | 필드 | 의미 |
 | --- | --- |
-| `schema_version`, `feature_version` | `2.0`, `shoulder-relative-deltas-v1` |
-| `baseline_id` | 카메라 기준 등록 UUID의 `8-4-4-4-12` 문자열. 참여자 ID가 아니다. |
-| `sequence` | 0 이상 정수. 세션별 순서·중복 비교에 사용한다. |
-| `start_ms`, `end_ms` | 세션 상대 `[start_ms,end_ms)` 구간. 별도로 `0 < end_ms-start_ms <= 1500`을 검사한다. 최대 시각은 24시간이다. |
-| `phase`, `measurement_quality` | `running/rest/away`, `good/poor` |
-| `features` | 아래 다섯 값의 객체 또는 명시적 `null`. 필드 생략은 허용하지 않는다. |
+| \`baseline_id\`, \`baseline\` | 세션의 기준 UUID(세션 UUID에서 계산, 판정에는 쓰지 않음 — 계획 0107)와 S1이 받은 평균 좌표 9점 \`[x, y]\` |
+| \`sequence\`, \`start_ms\`, \`end_ms\` | 세션 상대 순번과 구간(1~1500ms, 끝 시각 제외) |
+| \`phase\`, \`t_ms\`, \`p\` | [평탄화 프레임](realtime/frames/posture-frame.schema.json)과 같은 표현. \`running\`은 관측 시각과 9점 \`[x, y, visibility]\`, \`unmeasurable\`은 \`p: null\`과 관측 시각이 있을 때만 \`t_ms\`. \`rest\`·\`away\`는 둘 다 생략 |
 
-특징 객체는 어깨 너비로 정규화한 현재−기준 변화량 `head_gap_delta`, `lateral_offset_delta`,
-`shoulder_tilt_delta`와 `[0,1]`의 `current_quality`, `baseline_quality`만 받는다.
-변화량은 유한수이며 `[-1,1]` 제한을 두지 않는다. 원본 영상·랜드마크·기준 특징 원값을 넣지 않는다.
-알 수 없는 필드와 NaN/Infinity를 거부한다.
+점 순서는 코·왼눈·오른눈·왼귀·오른귀·입 왼쪽·입 오른쪽·왼어깨·오른어깨다. 추론 본문에 \`schema_version\`은 없고, Kafka 공통 봉투의 스키마는 유지한다.
 
-추론 점수는 `min(1, max(|head|/0.22, |lateral|/0.20, |shoulder|/0.03)*0.7)`이다.
-어깨 기울기 스케일은 [ADR 0020](../docs/decisions/0020-single-api-decision-engine.md)로 0.13에서 0.03으로 낮췄다.
-`running/good`, 특징 존재, 현재·기준 품질 각각 0.65 이상일 때만 유효하다.
-그 외에는 관측의 `valid=false`, 점수 0, 유형 `none`이며 정상 시간으로 대체하지 않는다.
-품질·스케일·점수 임계값은 검증 전 규칙이다. 점수는 보정된 확률이 아니다.
+- HTTP 개발용 기본값은 목업 규칙 점수다. RF 모드를 명시해 HTTP에서 모델을 시험할 수도 있다. Kafka 워커 기본값은 프레임 RF다.
+- RF는 유효한 단일 프레임의 6개 특징과 보정기를 사용한다. RF 점수 0.5는 기존 정책 임계값 0.7에 대응한다. RF 전처리 필터 제거 정책과 적용 상태는 [연동 계획 0103](../docs/plans/active/0103-kafka-frame-rf-integration.md)을 따른다.
+- 결과는 [관측 계약](posture-observation.schema.json)을 따른다. \`unmeasurable\` 입력은 \`running\`·\`valid: false\`로 반환한다. HTTP는 추론 진단용 \`invalid_reason\`을 추가하고 Kafka 관측은 기존 형식을 유지한다.
+- [정상 요청](examples/inference/synthetic-inference-request.json), [측정 불가 요청](examples/inference/synthetic-inference-request-unmeasurable.json), [응답](examples/inference/synthetic-inference-response.json)은 합성 예시다. 옛 [변화량](feature-deltas.schema.json)은 과거 규칙 회귀 비교용이다.
 
-유효 점수 0은 `none`이다. 좌우 변화가 다른 두 변화보다 엄격히 우세하면
-원본 양수는 사용자 본인 기준 `left_lean`, 음수는 `right_lean`이다(카메라 원본 영상이 반전되지 않아 큰 x가 사용자 왼쪽, 2026-10-08 확인).
-좌우 치우침은 2026-10-08부터 양 귀 가운데(머리 중심) 기준이다. 고개를 돌린 프레임(귀 가운데 대비 코 위치 변화 0.15 초과)과 되돌린 뒤 1초를 `poor`로 보내던 것은 특징 변화량을 보내던 앱(~10/20)의 동작이다. 앱은 2026-10-21부터 좌표(`posture.frames`)만 보내고, 2026-10-22 고개 돌림 판정 코드를 지웠다. 고개 돌림은 서버가 판단한다(`invalid_reason: head_turn`).
-머리 높이·어깨 기울기 우세나 동점은 `unspecified`이며 전방 굽힘을 단정하지 않는다.
-출력은 [관측](posture-observation.schema.json), 모델명은 `reference-feature-rule-v1`이다.
+## 관측과 사건 계약
 
-지운 S2의 응답 형식(`{schema_version:"1.0", observation, session}`, 옛 `feature-response.v1.schema.json`)은 API가 더 이상 내보내지 않아 2026-11-18에 계약과 합성 응답 예시를 지웠다([지운 문서 기록](../docs/removed-docs.md)).
 입력의 sequence·구간·phase와 관측의 대응, 조회의 수용 범위도 소비자가 검사한다.
 API는 진행 중 세션마다 최근 120개 구간의 요청 hash·추론 출력을 메모리에 두고 같은 순번의 중복을 알아본다(`/realtime`은 중복을 409로 거절).
 고정 기준·고정 모델명·종료·재시작 뒤 404 유실(`SESSION_LOST`)은
 [서비스 안내](../backend/README.md)와 [ADR 0020](../docs/decisions/0020-single-api-decision-engine.md)를 따른다.
-
-## 관측과 사건 계약
 
 새 독립 서버 흐름은 [관측](posture-observation.schema.json)을 사용한다.
 추론 출력은 현재 점수/유효성만 제공하고 시간 판정은 API 판정 엔진이 한다. v1은 기존 흐름 호환성으로 보존한다.

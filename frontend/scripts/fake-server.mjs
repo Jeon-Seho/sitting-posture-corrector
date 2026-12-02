@@ -93,14 +93,12 @@ const server = createServer(async (req, res) => {
   // 보호 경로: 살아 있는 access 토큰만(서버는 access 토큰을 철회하지 않음)
   if (!tokenValid(bearer(req))) return send(res, 401, { code: 'UNAUTHENTICATED' })
   if (path === '/auth/me') return send(res, 200, { ...user, today: today() })
-  if (path === '/baselines/current') return baseline ? send(res, 200, baseline) : send(res, 404, { code: 'BASELINE_NOT_FOUND' })
-  if (path === '/baselines' && req.method === 'POST') {
-    baseline = { schema_version: '2.0', baseline_id: randomUUID(), registered_at: new Date().toISOString(), landmarks: body?.landmarks }
-    return send(res, 201, baseline)
-  }
+  // 기준 자세는 S1 `baseline`으로 받아 그 측정 동안만 쓴다(ADR 0055, B1·B2 없음).
   const session = path.match(/^\/sessions\/([0-9a-f-]{36})$/i)
   if (session && req.method === 'PUT') {
     const id = session[1]
+    if (!body?.baseline?.nose) return send(res, 400, { code: 'INVALID_REQUEST', message: 'baseline required' })
+    baseline = { landmarks: body.baseline }
     if (!sessions.has(id)) sessions.set(id, newSession(id, body?.policy ?? { hold_ms: 3000, recovery_ms: 3000, reminder_ms: 60000, threshold: 0.7 }))
     return send(res, 200, view(sessions.get(id)))
   }

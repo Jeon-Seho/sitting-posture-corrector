@@ -31,6 +31,7 @@ def setup():
 
 def test():
     run(require_venv(), "-m", "unittest", "discover", "-s", "tests", "-v")
+    run(require_venv(), "-m", "pytest", "-q", "model/inference/tests")
 
 
 def check_frontend():

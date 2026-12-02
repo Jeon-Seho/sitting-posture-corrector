@@ -14,24 +14,26 @@ api-server의 시험용 입구(POST /api/realtime/features)로 보낸다.
     python3 tools/platform/replay_realtime.py --normal-sec 2 --rest-sec 2.5 --bad-sec 0 --recover-sec 2 --end-gap-ms 1500
 
 메시지: session_started(정책 3000/3000/60000/0.7) → features(0.5초 구간 1개씩, sequence 0부터) → session_ended.
-특징 값은 T-10 CSV와 같다(나쁜 자세: 머리 0.18·좌우 0.15·어깨 -0.12, 정상: 0.02·0.01·-0.01, 품질 0.9).
-합성 데이터이며 실제 사람의 측정값이 아니다. 원본 영상·좌표는 넣지 않는다.
+정상 구간은 기준과 같은 좌표, 이탈 구간은 계약의 합성 프레임을 보낸다.
+모든 입력은 합성 좌표이며 실제 사람의 측정값이나 원본 영상은 포함하지 않는다.
 
 판정 기대값(판정기 D-22, 정책 3000/3000/60000/0.7, 유효 시간 누적):
 collapse_confirmed 8000ms(시작 5000) → reminder 68000ms → recovery_confirmed 78000ms(실제 지속 73.0초) → session_ended 85000ms,
 요약 collapse_count 1·alert_count 2·valid_ms 85000·mean_recovery_ms 70000. 결과: GET /judge/sessions/<session_id>
 """
 import argparse
+from pathlib import Path
 import json
 import sys
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
-import requests
-
-BAD = {"head_gap_delta": 0.18, "lateral_offset_delta": 0.15, "shoulder_tilt_delta": -0.12}
-NORMAL = {"head_gap_delta": 0.02, "lateral_offset_delta": 0.01, "shoulder_tilt_delta": -0.01}
+EXAMPLE = Path(__file__).resolve().parents[2] / "contracts/examples/inference/synthetic-inference-request.json"
+RF_INPUT = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+BASELINE = RF_INPUT["baseline"]
+BAD = RF_INPUT["p"]
+NORMAL = [[x, y, 0.99] for x, y in BASELINE]
 
 
 def iso(t: datetime) -> str:
@@ -52,7 +54,7 @@ def envelope(session_id, user_id, produced_at, kind, body):
 
 def build_session(args, start: datetime):
     session_id = args.session_id or str(uuid.uuid4())
-    baseline_id = str(uuid.uuid4())
+    baseline_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"posegood:test-baseline:{session_id}"))
     msgs = [envelope(session_id, args.user_id, start, "session_started", {
         "policy": {"hold_ms": 3000, "recovery_ms": 3000, "reminder_ms": 60000, "threshold": 0.7},
         "baseline_id": baseline_id,
@@ -62,19 +64,18 @@ def build_session(args, start: datetime):
     seg = args.segment_ms
     # (D-39) --rest-sec: 정상 뒤에 휴식(phase rest, 특징 없음) 구간 — 판정에서 빠지는 제외 구간(PAUSE)
     parts = ((args.normal_sec, NORMAL), (args.rest_sec, None), (args.bad_sec, BAD), (args.recover_sec, NORMAL))
-    for seconds, deltas in parts:
+    for seconds, points in parts:
         for _ in range(int(round(seconds * 1000 / seg))):
             body = {
-                "schema_version": "2.0",
-                "feature_version": "shoulder-relative-deltas-v1",
                 "baseline_id": baseline_id,
                 "sequence": seq,
                 "start_ms": t,
                 "end_ms": t + seg,
-                "phase": "running" if deltas is not None else "rest",
-                "measurement_quality": "good" if deltas is not None else "poor",
-                "features": {**deltas, "current_quality": 0.9, "baseline_quality": 0.9} if deltas is not None else None,
+                "baseline": BASELINE,
+                "phase": "running" if points is not None else "rest",
             }
+            if points is not None:
+                body.update(t_ms=t, p=points)
             msgs.append(envelope(session_id, args.user_id, start + timedelta(milliseconds=t + seg), "features", body))
             seq += 1
             t += seg
@@ -85,6 +86,8 @@ def build_session(args, start: datetime):
 
 
 def main() -> int:
+    import requests
+
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--api", default="http://localhost:8080/api/realtime/features")
     ap.add_argument("--user-id", default="V1-REPLAY")

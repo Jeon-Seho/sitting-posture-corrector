@@ -52,6 +52,18 @@ class SecurityConfigurationTest {
 		}
 	}
 
+	/** 429의 Retry-After는 기본 노출 헤더가 아니라, 다른 출처 화면이 읽도록 실제 응답에서 열어 준다(계획 0101). */
+	@Test
+	void anAllowedOriginCanReadRetryAfter() throws Exception {
+		var source = SecurityConfiguration.corsSource(List.of(APP));
+		var request = new MockHttpServletRequest("POST", "/auth/password-reset/requests");
+		request.setServerName("api.example.test");
+		request.addHeader("Origin", APP);
+		var response = process(source, request);
+		assertEquals(APP, response.getHeader("Access-Control-Allow-Origin"));
+		assertEquals("Retry-After", response.getHeader("Access-Control-Expose-Headers"));
+	}
+
 	@Test
 	void otherOriginsMethodsAndHeadersAreRefused() throws Exception {
 		var source = SecurityConfiguration.corsSource(List.of(APP));

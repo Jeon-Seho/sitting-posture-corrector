@@ -43,7 +43,3 @@ export function AppearanceSettings() {
     <p role="status" className="fine">{message}</p>
   </Card>
 }
-export function AppearanceDiagnostics() {
-  const value = useAppearance()
-  return <p className="fine">화면 설정: {value.mode} · {value.accent} · ‘화면 꾸미기 열기’에서 실제 앱 테마를 바꿔 확인할 수 있어요.</p>
-}

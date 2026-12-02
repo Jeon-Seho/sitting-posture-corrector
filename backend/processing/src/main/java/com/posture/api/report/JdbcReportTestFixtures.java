@@ -16,10 +16,11 @@ import org.springframework.stereotype.Component;
 import com.posture.api.posture.store.DefaultPolicy;
 
 /**
- * (D-30, D-51, D-65) 시험용 계정·기준 자세·세션 행(DB V2.6) — 입출구 서버를 거치지 않고 저장 경로를 서버에서 시험하려고 둔다.
+ * (D-30, D-51, D-65) 시험용 계정·세션 행(DB V3.0) — 입출구 서버를 거치지 않고 저장 경로를 서버에서 시험하려고 둔다.
  *
- * <p>DB 회신 DB-6: 시험 계정 {@code test-*@example.invalid}, 비밀번호 해시는 가짜 값, 합성 데이터만.
- * V2.3은 세션이 기준 자세를 참조하므로(FK-27) 기준 자세 행(합성 좌표 18개)도 만든다.
+ * <p>DB 회신 DB-6: 시험 계정 {@code test-*@example.invalid}, 합성 데이터만.
+ * V3.0부터 세션은 기준 자세를 가리키지 않아(FK-27 삭제, 기준 좌표는 입출구 서버 메모리에만 — 계획 0107) 기준 자세 행을
+ * 만들지 않고 세션의 기준 칸은 비워 둔다(NULL). 이 칸이 NOT NULL인 V2.9 이하 DB에서는 세션 행을 넣지 못한다.
  * 기본 정책 행은 값 4개로 찾고, 없으면 입출구 서버와 같은 방식으로 같은 값의 행을 넣는다(정책 행은 지우지 않음).
  * 지울 때는 세션(하위 이벤트·알림·제외 구간은 FK CASCADE) → 계정(기준 자세·동의는 CASCADE) 순.
  * {@code report.test-fixtures.enabled=false}(기본)면 컨트롤러가 막는다.
@@ -29,11 +30,6 @@ public class JdbcReportTestFixtures {
 
 	static final String EMAIL_SUFFIX = "@example.invalid";
 	private static final Pattern SCHEMA_NAME = Pattern.compile("[A-Za-z0-9_]{1,64}");
-	/** 관절 9개 × x·y — 합성 좌표(정규화 0~1). */
-	private static final String[] JOINTS = {"nose", "left_eye", "right_eye", "left_ear", "right_ear", "mouth_left",
-		"mouth_right", "left_shoulder", "right_shoulder"};
-	private static final double[][] COORDS = {{0.5, 0.4}, {0.52, 0.37}, {0.48, 0.37}, {0.56, 0.38}, {0.44, 0.38},
-		{0.515, 0.45}, {0.485, 0.45}, {0.65, 0.62}, {0.35, 0.62}};
 
 	private final JdbcTemplate jdbc;
 	private final String schema;
@@ -71,51 +67,31 @@ public class JdbcReportTestFixtures {
 		return ids.get(0);
 	}
 
-	/** 시험 계정 1개 + 기준 자세 1개 + 그 계정의 세션 행 1개(측정 중). */
+	/** 시험 계정 1개 + 그 계정의 세션 행 1개(측정 중, 기준 칸 NULL). */
 	public Map<String, Object> createSession(String clientSessionUuid, boolean alertEnabled, Instant startedAt) {
 		long policyId = policyId();
 		String email = "test-" + UUID.randomUUID() + EMAIL_SUFFIX;
 		Timestamp now = Timestamp.from(Instant.now().truncatedTo(ChronoUnit.MILLIS));
+		// V2.8부터 비밀번호는 local_credential에 있다. 시험 계정은 로그인하지 않으므로 그 행을 만들지 않는다(계획 0096)
 		jdbc.update("INSERT INTO " + qualifiedTableName("user_account")
-			+ " (login_email, password_hash, display_name, joined_at, threshold_policy_id, sound_alert_enabled)"
-			+ " VALUES (?, ?, ?, ?, ?, ?)",
-			email, "test-fixture-not-a-real-hash", "시험 계정", now, policyId, alertEnabled);
+			+ " (login_email, display_name, joined_at, threshold_policy_id, sound_alert_enabled)"
+			+ " VALUES (?, ?, ?, ?, ?)",
+			email, "시험 계정", now, policyId, alertEnabled);
 		long accountId = jdbc
 			.queryForList("SELECT user_account_id FROM " + qualifiedTableName("user_account")
 				+ " WHERE login_email = ?",
 				Long.class, email)
 			.get(0);
 
-		// (D-65) V2.5부터 등록 식별자(UUID, NOT NULL, UK-16 — 사용자·등록 식별자)가 필요하다(migration 015)
-		StringBuilder cols = new StringBuilder("user_account_id, client_registration_uuid, registered_at");
-		StringBuilder marks = new StringBuilder("?, ?, ?");
-		Object[] args = new Object[3 + JOINTS.length * 2];
-		args[0] = accountId;
-		args[1] = UUID.randomUUID().toString();
-		args[2] = now;
-		for (int i = 0; i < JOINTS.length; i++) {
-			cols.append(", ").append(JOINTS[i]).append("_x, ").append(JOINTS[i]).append("_y");
-			marks.append(", ?, ?");
-			args[3 + i * 2] = COORDS[i][0];
-			args[4 + i * 2] = COORDS[i][1];
-		}
-		jdbc.update("INSERT INTO " + qualifiedTableName("baseline_posture") + " (" + cols + ") VALUES (" + marks + ")",
-			args);
-		long baselineId = jdbc.queryForList("SELECT MAX(baseline_posture_id) FROM "
-			+ qualifiedTableName("baseline_posture")
-			+ " WHERE user_account_id = ?", Long.class, accountId).get(0);
-
 		jdbc.update("INSERT INTO " + qualifiedTableName("monitor_session")
-			+ " (client_session_uuid, user_account_id, baseline_posture_id,"
-			+ " threshold_policy_id, alert_enabled, started_at)"
-			+ " VALUES (?, ?, ?, ?, ?, ?)",
-			clientSessionUuid, accountId, baselineId, policyId, alertEnabled,
+			+ " (client_session_uuid, user_account_id, threshold_policy_id, alert_enabled, started_at)"
+			+ " VALUES (?, ?, ?, ?, ?)",
+			clientSessionUuid, accountId, policyId, alertEnabled,
 			Timestamp.from(startedAt.truncatedTo(ChronoUnit.MILLIS)));
 		Map<String, Object> result = new LinkedHashMap<>();
 		result.put("client_session_uuid", clientSessionUuid);
 		result.put("user_account_id", accountId);
 		result.put("login_email", email);
-		result.put("baseline_posture_id", baselineId);
 		result.put("threshold_policy_id", policyId);
 		result.put("alert_enabled", alertEnabled);
 		return result;

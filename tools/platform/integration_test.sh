@@ -9,8 +9,8 @@
 #   tools/platform/integration_test.sh --no-e2e   # 구성요소 점검만 (데이터 재생 없음)
 #   tools/platform/integration_test.sh --restart  # 9단계(D-37)까지: 재생 도중 api-server를 재시작해 판정 상태 복원 확인 (약 1분 추가)
 #   tools/platform/integration_test.sh --kafka    # (D-57) 12~14단계를 kafka 경로로: io-api를 POSEGOOD_REALTIME_PIPELINE=kafka로
-#                                                 # 다시 띄워(좌표 적재 POSEGOOD_ARCHIVE_KEYPOINTS도 켬, D-92) 직접·화면(web)·터널(gateway)
-#                                                 # WebSocket 왕복 → 좌표 토픽 167개 → 컨슈머 lag 0·DLQ 그대로 →
+#                                                 # 다시 띄워 직접·화면(web)·터널(gateway)
+#                                                 # WebSocket 왕복 → 컨슈머 lag 0·DLQ 그대로 →
 #                                                 # 끝나면(중간에 멈춰도) .env 값(local)으로 되돌림. 그동안 실제 앱 측정도 kafka 경로를 탐
 #   EXPECT_PROJECT=platform tools/platform/integration_test.sh   # compose 프로젝트 이름까지 확인할 때
 #
@@ -22,7 +22,7 @@
 #   3. Redis       : PING, SET/GET/TTL/DEL
 #   4. HDFS        : DataNode 수, safemode, 파일 put→cat→rm
 #   5. Spark       : Spark↔HDFS Parquet 왕복 (tests/hdfs_parquet_roundtrip.py, D-64)
-#   6. 서비스      : api-server liveness/readiness(DB·Redis), inference /health, 확정 서비스 DB V2.7 준비(D-32·D-51·D-65·D-89)
+#   6. 서비스      : api-server liveness/readiness(DB·Redis), inference /health, 확정 서비스 DB V3.0 준비(D-32·D-51·D-65·D-89·D-103·D-115·D-119)
 #   7. (없음)      : 옛 posture.summary 경로 종단 시험(T-10)·posture-sink HDFS 적재는 옛 경로와 함께 지웠다(D-38, 10/21).
 #                    단계 번호는 문서·기록과 맞추려고 그대로 둔다. 종단 판정은 8단계(Kafka 판정)·11단계(저장)·12단계(WebSocket)
 #   8. Kafka 계약  : 시험용 입구 → posture.features → 추론 → posture.inference → 판정(D-22)
@@ -33,7 +33,7 @@
 #                    REST 점검 tools/platform/io_api_smoke.py(가입·로그인·토큰 갱신 → 기준 → 세션 생성·구간·종료·조회 → 기록 → 삭제
 #                    → 로그아웃 → 탈퇴, D-48·D-69 — 토큰 로그인 ADR 0031)
 #                    합성 시험 계정(test-it-*@example.invalid)은 탈퇴 접수 상태로 남고 J3가 30일 뒤 지운다.
-#  11. 결과 저장    : (REPORT_TEST_FIXTURES_ENABLED=true일 때) 시험 계정·기준 자세·세션 행 → 실시간 재생 → posture_service(V2.7)에
+#  11. 결과 저장    : (REPORT_TEST_FIXTURES_ENABLED=true일 때) 시험 계정·세션 행(기준 칸 NULL) → 실시간 재생 → posture_service(V3.0)에
 #                    세션 종료·이벤트·알림 저장 확인, 같은 decision 다시 넣기(멱등), 알림 토픽 2건(D-54), 시험 행 삭제(D-30·D-51). KEEP_D30=1이면 남김
 #  12. WebSocket   : (io-api가 있을 때) tools/platform/ws_realtime_smoke.py — 앱처럼 /realtime 왕복(D-57 3단계).
 #                    io-api의 POSEGOOD_REALTIME_PIPELINE(local·kafka)로 돌고, 13·14단계도 같은 값. --kafka면 12단계 앞에서 kafka로
@@ -80,8 +80,19 @@ envval() {
   grep -E "^$1=" "$ENV_FILE" | tail -n1 | cut -d= -f2- | sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
 }
 envor() { local v; v="$(envval "$1")"; echo "${v:-$2}"; }
+# (D-108) 가입 이메일 인증(6자리 코드)이 켜진 서버는 점검 도구가 매회 가입할 수 없다 → 고정 시험 계정으로 로그인하고 탈퇴하지 않는다.
+# 계정 파일은 JSON {"email": …, "password": …}(권한 600, Git 제외 secrets/ — 컨테이너에는 마운트하지 않음). 꺼져 있으면 지금처럼 매회 합성 가입.
+IT_ACCOUNT_FILE="infra/compose/secrets/it-test-account.json"
+ACCOPT=""
+[ "$(envval POSEGOOD_EMAIL_VERIFICATION_ENABLED)" = "true" ] && ACCOPT="--account-file $IT_ACCOUNT_FILE"
 API="${API_URL:-http://localhost:$(envor API_SERVER_HOST_PORT 8080)}"
 INFER="${INFERENCE_URL:-http://localhost:$(envor INFERENCE_HOST_PORT 8000)}"
+# (D-31) 추론 위치 — local: 이 서버의 inference-service 컨테이너 / remote: 모델 서버(GPU_PC_IP, WSL)가 Kafka 9094로 소비.
+# remote이면 1단계 컨테이너·시간대와 6단계 /health 대신 컨슈머 그룹 inference-service의 멤버 HOST를 본다.
+INFER_LOC="$(envor INFERENCE_LOCATION local)"
+MODEL_IP="$(envval GPU_PC_IP)"
+CORE_CS="kafka redis hdfs-namenode hdfs-datanode spark api-server"
+[ "$INFER_LOC" = "remote" ] || CORE_CS="$CORE_CS inference-service"
 # 기대 프로젝트 이름: 환경변수로 줄 때만 비교한다(없으면 정보로만 출력).
 EXPECTED_PROJECT="${EXPECT_PROJECT:-}"
 TS="$(date +%Y%m%d-%H%M%S)"
@@ -89,7 +100,6 @@ TS_EPOCH="$(date +%s)"
 OUT="$TOOLS/it-results/$TS"
 mkdir -p "$OUT"
 KT="docker exec kafka /opt/kafka/bin"
-DKT="docker exec -i kafka /opt/kafka/bin"   # 표준 입력을 넘길 때(D-92 시험 좌표 넣기)
 BS="--bootstrap-server localhost:9092"
 
 PASS=0; FAIL=0; SKIP=0
@@ -123,6 +133,13 @@ fi
 if [ -f "$ENV_FILE" ]; then
   BAD="$(grep -E '^[A-Z0-9_]+(_SECONDS|_SIZE|_CONCURRENCY|_PORT)=' "$ENV_FILE" | grep -vE '^[A-Z0-9_]+=[0-9]+[[:space:]]*$' | cut -d= -f1 | tr '\n' ' ')"
   if [ -n "$BAD" ]; then fail ".env 숫자 값 형식" "숫자가 아닌 값: $BAD"; else pass ".env 숫자 값 형식"; fi
+  # (D-109) 같은 키가 두 번 있으면 마지막 줄이 쓰인다 — 앞 줄을 고쳐도 반영되지 않고, 정리하다 다른 값을 남기기 쉽다(11/24 서버 4개)
+  DUP="$(grep -oE '^[A-Z_][A-Z0-9_]*=' "$ENV_FILE" | tr -d = | sort | uniq -d | tr '\n' ' ')"
+  if [ -z "$DUP" ]; then pass ".env 키 중복 없음"; else fail ".env 키 중복" "${DUP}— 마지막 줄이 쓰인다. 쓰는 값만 한 줄 남기기"; fi
+  # (D-109) 지운 기능의 옛 키 — cep 판정기(D-38·D-53 → JUDGE_*), posture_app 접속(D-38 → SERVICE_DB_SCHEMA)
+  #   (D-114) #153이 좌표 적재 토픽·스위치를 없앰 → POSEGOOD_ARCHIVE_KEYPOINTS(좌표는 posture.features 본문으로 항상 J1에)
+  OLD="$(grep -oE '^(CEP_[A-Z0-9_]+|DB_NAME|POSEGOOD_ARCHIVE_KEYPOINTS)=' "$ENV_FILE" | tr -d = | tr '\n' ' ')"
+  if [ -z "$OLD" ]; then pass ".env 옛 키 없음 (CEP_*·DB_NAME·POSEGOOD_ARCHIVE_KEYPOINTS)"; else fail ".env 옛 키" "${OLD}— 더 읽지 않는 값. 지우기(JUDGE_*·SERVICE_DB_SCHEMA를 쓴다, 좌표 적재 스위치는 #153에서 없어짐)"; fi
   if [ -n "$(tail -c1 "$ENV_FILE")" ]; then fail ".env 마지막 줄바꿈" "파일 끝에 줄바꿈이 없음 — echo >> .env 로 추가하면 앞 줄에 붙는다"; else pass ".env 마지막 줄바꿈"; fi
   # (D-24) 필수 값 — 실행 환경마다 다른 값(env.example 1·2장). 하나라도 없으면 compose도 시작하지 않는다(SERVER_LAN_IP·SERVICE_DB_SCHEMA)
   MISSING=""
@@ -131,6 +148,22 @@ if [ -f "$ENV_FILE" ]; then
     [ -n "$(envval "$k")" ] || MISSING="$MISSING $k"
   done
   if [ -n "$MISSING" ]; then fail ".env 필수 값" "없음:$MISSING (infra/compose/env.example 1·2장)"; else pass ".env 필수 값 (서버 주소·DB)"; fi
+  case "$INFER_LOC" in
+    local) pass "추론 위치 local (이 서버 inference-service)" ;;
+    remote) if [ -n "$MODEL_IP" ]; then pass "추론 위치 remote (모델 서버 $MODEL_IP, D-31)"; else fail "추론 위치 remote" ".env GPU_PC_IP(모델 서버 IP) 없음"; fi ;;
+    *) fail "추론 위치" "INFERENCE_LOCATION=$INFER_LOC — local 또는 remote" ;;
+  esac
+  # (D-111) 고정 시험 계정(이메일 인증이 켜진 서버)의 시험 세션은 J1이 적재하지 않는다 — 계정 번호가 .env와 spark 컨테이너에 같게
+  TIDS="$(envval POSEGOOD_TEST_ACCOUNT_IDS)"
+  SPARK_TIDS="$(docker exec spark printenv POSEGOOD_TEST_ACCOUNT_IDS 2>/dev/null || true)"
+  if [ -n "$TIDS" ] && ! echo "$TIDS" | grep -qE '^[0-9]+(,[0-9]+)*$'; then
+    fail ".env POSEGOOD_TEST_ACCOUNT_IDS 형식" "계정 번호를 쉼표로(공백 없이)"
+  elif [ -n "$ACCOPT" ] && [ -z "$TIDS" ]; then
+    fail ".env POSEGOOD_TEST_ACCOUNT_IDS" "고정 시험 계정을 쓰는데(이메일 인증 켜짐) 계정 번호가 없음 — 시험 세션이 매시간 J1로 HDFS에 쌓인다(D-111, env.example 6장)"
+  elif [ -n "$TIDS" ] && docker inspect spark >/dev/null 2>&1 && [ "$SPARK_TIDS" != "$TIDS" ]; then
+    fail "spark POSEGOOD_TEST_ACCOUNT_IDS" ".env와 spark 컨테이너 값이 다름 — $DC up -d --no-deps --no-build --force-recreate spark (매시 20분·00:10·04:00 배치 시각은 피해서)"
+  elif [ -n "$TIDS" ]; then pass "J1 시험 계정 제외 (POSEGOOD_TEST_ACCOUNT_IDS, .env = spark, D-111)"
+  else pass "J1 시험 계정 제외 — 해당 없음 (이메일 인증 꺼짐, 매회 합성 계정)"; fi
   # IP·바인딩 주소 형식(IPv4)과 포트 범위
   BADV=""
   for k in SERVER_LAN_IP GPU_PC_IP API_SERVER_BIND INFERENCE_BIND IO_API_BIND; do
@@ -175,12 +208,25 @@ if [ -f "$ENV_FILE" ]; then
     then pass ".env Discord 로그인 설정 (Client ID·Redirect https·APP_URL, 값은 출력 안 함)"
     else fail ".env Discord 로그인 설정" "POSEGOOD_DISCORD_REDIRECT_URI가 https://…/api/auth/social/discord/callback 이 아니거나 POSEGOOD_APP_URL 없음"; fi
   fi
-  if [ "$(envval POSEGOOD_PASSWORD_RESET_ENABLED)" = "true" ]; then
+  # (D-103) 메일은 비밀번호 재설정(링크라 APP_URL도)과 가입 이메일 인증(#144, 6자리 코드) 둘 다 쓴다
+  RESET_ON="$(envval POSEGOOD_PASSWORD_RESET_ENABLED)"; VERIFY_ON="$(envval POSEGOOD_EMAIL_VERIFICATION_ENABLED)"
+  if [ "$RESET_ON" = "true" ] || [ "$VERIFY_ON" = "true" ]; then
     MISS=""
-    for k in POSEGOOD_APP_URL POSEGOOD_MAIL_HOST POSEGOOD_MAIL_USERNAME POSEGOOD_MAIL_FROM; do
+    for k in POSEGOOD_MAIL_HOST POSEGOOD_MAIL_USERNAME POSEGOOD_MAIL_FROM; do
       [ -z "$(envval "$k")" ] && MISS="$MISS $k"
     done
-    if [ -z "$MISS" ]; then pass ".env 비밀번호 재설정 메일 설정"; else fail ".env 비밀번호 재설정 메일 설정" "비어 있음:$MISS"; fi
+    [ "$RESET_ON" = "true" ] && [ -z "$(envval POSEGOOD_APP_URL)" ] && MISS="$MISS POSEGOOD_APP_URL"
+    if [ -z "$MISS" ]; then pass ".env 메일 설정 (재설정 ${RESET_ON:-false} · 가입 인증 ${VERIFY_ON:-false})"
+    else fail ".env 메일 설정 (재설정 ${RESET_ON:-false} · 가입 인증 ${VERIFY_ON:-false})" "비어 있음:$MISS"; fi
+  fi
+  # (D-108) 가입 인증이 켜지면 10·12·13·14단계 점검 도구는 고정 시험 계정으로 로그인한다(가입·탈퇴 검사는 SKIP)
+  if [ "$VERIFY_ON" = "true" ]; then
+    if python3 -c "import json,sys;d=json.load(open(sys.argv[1]));sys.exit(0 if isinstance(d,dict) and d.get('email') and d.get('password') else 1)" \
+        "$IT_ACCOUNT_FILE" 2>/dev/null; then
+      pass "고정 시험 계정 파일 (가입 인증 켜짐 — 점검 도구는 로그인, 값은 출력 안 함)"
+    else
+      fail "고정 시험 계정 파일" "$IT_ACCOUNT_FILE 없음·형식 다름 — {\"email\": …, \"password\": …} JSON, chmod 600 (D-108)"
+    fi
   fi
   if $DC config --quiet >>"$OUT/run.log" 2>&1; then pass "compose 설정 해석 (.env 값 치환)"
   else fail "compose 설정 해석" "$DC config 실패 — $OUT/run.log"; fi
@@ -202,16 +248,24 @@ else
   skip "JWT 서명 키 파일" "io-api 없음(compose --profile io를 쓰지 않음)"
 fi
 # (D-87) Discord Client Secret·SMTP 비밀번호 파일 — 기능을 꺼도 파일은 있어야 한다(빈 파일 가능, 없이 띄우면 폴더가 생김).
-# 켠 기능의 파일은 비어 있으면 안 된다(Client ID 있음 → client-secret, 재설정 true → spring.mail.password).
+# 켠 기능의 파일은 비어 있으면 안 된다(Client ID 있음 → client-secret, 재설정·가입 인증 true → spring.mail.password).
+# (D-103) 메일 비밀번호는 재설정이나 가입 이메일 인증 중 하나라도 켜면 필요하다.
 for pair in "posegood.auth.discord.client-secret:POSEGOOD_DISCORD_CLIENT_ID" "spring.mail.password:POSEGOOD_PASSWORD_RESET_ENABLED"; do
   name="${pair%%:*}"; key="${pair##*:}"; SF="infra/compose/secrets/$name"
-  on="$(envval "$key" 2>/dev/null || true)"; [ "$key" = POSEGOOD_PASSWORD_RESET_ENABLED ] && [ "$on" != "true" ] && on=""
+  on="$(envval "$key" 2>/dev/null || true)"; what="$key"
+  if [ "$key" = POSEGOOD_PASSWORD_RESET_ENABLED ]; then
+    what="POSEGOOD_PASSWORD_RESET_ENABLED 또는 POSEGOOD_EMAIL_VERIFICATION_ENABLED"
+    if [ "$on" = "true" ] || [ "$(envval POSEGOOD_EMAIL_VERIFICATION_ENABLED 2>/dev/null || true)" = "true" ]; then on="true"; else on=""; fi
+  fi
   if [ -d "$SF" ]; then
     fail "비밀값 파일 $name" "$SF 이 폴더임(파일 없이 io-api를 띄움) — rmdir 뒤 파일로 만들고 io-api 다시 만들기(infra/README.md 입출구 서버)"
   elif [ -f "$SF" ]; then
     n="$(wc -c <"$SF" | tr -d ' ')"
-    if [ -n "$on" ] && [ "$n" -eq 0 ]; then fail "비밀값 파일 $name" "기능을 켰는데($key) 파일이 비어 있음"
+    if [ -n "$on" ] && [ "$n" -eq 0 ]; then fail "비밀값 파일 $name" "기능을 켰는데($what) 파일이 비어 있음"
     elif [ -n "$on" ]; then pass "비밀값 파일 $name (기능 켬, ${n}바이트, 값은 출력 안 함)"
+    # (D-95) Secret은 넣었는데 .env Client ID가 빠지면 Discord 로그인이 소리 없이 꺼진다(11/16 서버에서 겪음)
+    elif [ "$key" = POSEGOOD_DISCORD_CLIENT_ID ] && [ "$n" -gt 0 ]; then
+      fail "비밀값 파일 $name" "파일에 Secret이 있는데 .env POSEGOOD_DISCORD_CLIENT_ID가 비어 Discord 로그인이 꺼져 있음 — Client ID를 넣고 io-api 다시 만들기(끌 생각이면 파일을 비운다)"
     else pass "비밀값 파일 $name (기능 꺼짐 — 파일만 확인)"; fi
   elif docker inspect io-api >/dev/null 2>&1; then
     fail "비밀값 파일 $name" "$SF 없음 — 빈 파일이라도 만든 뒤 io-api 다시 만들기(infra/README.md 입출구 서버)"
@@ -219,6 +273,21 @@ for pair in "posegood.auth.discord.client-secret:POSEGOOD_DISCORD_CLIENT_ID" "sp
     skip "비밀값 파일 $name" "io-api 없음(compose --profile io를 쓰지 않음)"
   fi
 done
+# (D-110) 메일을 쓰면(재설정·가입 인증) io-api와 같은 값으로 SMTP 로그인만 시험한다 — 메일은 보내지 않고 값은 출력하지 않는다.
+# 11/25 운영 메일 실패(Gmail 앱 비밀번호가 아닌 값)는 위 「파일 있음·비어 있지 않음」만으로는 못 잡았다.
+# 틀린 값으로 자주 로그인하면 메일 서버가 잠시 막을 수 있어, 값을 고치는 중에는 IT_SKIP_SMTP=1로 건너뛴다.
+if [ "$(envval POSEGOOD_PASSWORD_RESET_ENABLED 2>/dev/null || true)" = "true" ] \
+    || [ "$(envval POSEGOOD_EMAIL_VERIFICATION_ENABLED 2>/dev/null || true)" = "true" ]; then
+  if [ "${IT_SKIP_SMTP:-0}" = "1" ]; then
+    skip "SMTP 로그인 (메일 켜짐)" "IT_SKIP_SMTP=1"
+  elif [ -s infra/compose/secrets/spring.mail.password ]; then
+    if SMTP_MSG="$(python3 -I tools/platform/smtp_login_check.py --env-file "$ENV_FILE" 2>&1)"; then
+      pass "SMTP 로그인 (메일 켜짐 — $SMTP_MSG)"
+    else
+      fail "SMTP 로그인 (메일 켜짐)" "$SMTP_MSG — 재설정·가입 인증 메일이 나가지 않음. 값을 고치고 io-api 다시 만들기(infra/README.md 입출구 서버)"
+    fi
+  fi  # 파일이 비었거나 없으면 바로 위 「비밀값 파일」이 이미 FAIL
+fi
 PROJ="$(docker inspect kafka --format '{{index .Config.Labels "com.docker.compose.project"}}' 2>/dev/null || true)"
 log "  compose 프로젝트: ${PROJ:-?} ($DC ps/down은 이 프로젝트 이름으로 동작)"
 if [ -n "$EXPECTED_PROJECT" ]; then
@@ -232,7 +301,7 @@ STRAY="$(docker volume ls --format '{{.Name}}' | grep -E '_(kafka-data|redis-dat
 
 # ---------------------------------------------------------------------
 step "1. 컨테이너 상태"
-for c in kafka redis hdfs-namenode hdfs-datanode spark api-server inference-service; do
+for c in $CORE_CS; do
   st="$(docker inspect "$c" --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}}' 2>/dev/null || echo "없음 -")"
   run="${st%% *}"; health="${st##* }"
   if [ "$run" = "running" ] && { [ "$health" = "healthy" ] || [ "$health" = "-" ]; }; then pass "$c ($st)"
@@ -240,11 +309,16 @@ for c in kafka redis hdfs-namenode hdfs-datanode spark api-server inference-serv
 done
 # (D-20) 컨테이너 시간대 = 한국 시각(+0900)
 TZ_BAD=""
-for c in kafka redis hdfs-namenode hdfs-datanode spark api-server inference-service; do
+for c in $CORE_CS; do
   z="$(docker exec "$c" date +%z 2>/dev/null || echo '?')"
   [ "$z" = "+0900" ] || TZ_BAD="$TZ_BAD $c($z)"
 done
-if [ -z "$TZ_BAD" ]; then pass "컨테이너 시간대 KST(+0900) 7개 (D-20)"
+if [ "$INFER_LOC" = "remote" ]; then
+  ST_LOCAL="$(docker inspect inference-service --format '{{.State.Status}}' 2>/dev/null || echo 없음)"
+  if [ "$ST_LOCAL" = "running" ]; then fail "메인 서버 inference-service" "추론 위치 remote인데 이 서버 추론도 running — 모델 서버와 파티션을 나눠 받음(docker stop inference-service, infra/model-server/README.md 6장)"
+  else pass "메인 서버 inference-service 정지 (추론 위치 remote — $ST_LOCAL)"; fi
+fi
+if [ -z "$TZ_BAD" ]; then pass "컨테이너 시간대 KST(+0900) $(echo $CORE_CS | wc -w)개 (D-20)"
 else fail "컨테이너 시간대" "KST 아님:$TZ_BAD — $DC up -d --force-recreate 필요(D-20)"; fi
 
 # ---------------------------------------------------------------------
@@ -272,7 +346,7 @@ for t in posture.features posture.inference posture.episodes posture.alerts post
   else fail "토픽 $t 파티션" "$PC개 (3개 필요)"; fi
 done
 # (D-82) 보존 주기 — 실시간 토픽 3일·DLQ 7일, 세그먼트 1일(토픽에 직접 설정된 값만 본다)
-for t in posture.features posture.inference posture.episodes posture.alerts posture.stored posture.keypoints posture.dlq; do
+for t in posture.features posture.inference posture.episodes posture.alerts posture.stored posture.dlq; do
   WANT=259200000; [ "$t" = posture.dlq ] && WANT=604800000
   CFG="$($KT/kafka-configs.sh $BS --describe --entity-type topics --entity-name "$t" 2>/dev/null)"
   RET="$(echo "$CFG" | grep -oE 'retention.ms=[0-9]+' | head -1 | cut -d= -f2)"
@@ -345,7 +419,7 @@ for comp in db redis; do
   if echo "$RD" | python3 -c "import json,sys;d=json.load(sys.stdin);sys.exit(0 if d['components']['$comp']['status']=='UP' else 1)" 2>/dev/null
   then pass "readiness: $comp UP"; else fail "readiness: $comp" "$RD"; fi
 done
-# (D-32·D-51·D-65) 확정 서비스 DB(posture_service V2.7, D-89) — 판(V2.3~V2.6이면 적용할 migration, V2.6이면 017)·필요한 테이블·판정 결과 컬럼·지운 컬럼 없음·
+# (D-32·D-51·D-65) 확정 서비스 DB(posture_service V3.0, D-119 — #165) — 판(V2.9면 적용할 migration 021)·필요한 테이블·판정 결과 컬럼·지운 컬럼 없음·
 # 기본 정책(값 4개)·계정 권한
 SDB="$(curl -s -m 15 "$API/store/service-db")"
 echo "서비스 DB: ${SDB:-응답 없음}" >>"$OUT/run.log"
@@ -358,8 +432,17 @@ elif echo "$SDB" | python3 -c "import json,sys;sys.exit(0 if json.load(sys.stdin
 else
   fail "서비스 DB (D-32·D-51)" "$(echo "$SDB" | python3 -c "import json,sys;print('; '.join(json.load(sys.stdin).get('problems',[])))")"
 fi
-IH="$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$INFER/health")"
-if [ "$IH" = "200" ]; then pass "inference-service /health"; else fail "inference-service /health" "HTTP $IH"; fi
+if [ "$INFER_LOC" = "remote" ]; then
+  # (D-31) 모델 서버 추론 — /health는 모델 서버 안(127.0.0.1)에서만 열려 있어 그룹 멤버로 확인한다
+  MEMB="$($KT/kafka-consumer-groups.sh $BS --describe --group inference-service --members 2>/dev/null | awk 'NR>1 && $3 ~ /^\// {print $3}' | sort -u | tr '\n' ' ')"
+  if [ -z "$MODEL_IP" ]; then fail "원격 추론 (모델 서버)" ".env GPU_PC_IP(모델 서버 IP)가 비어 있음"
+  elif [ "$MEMB" = "/$MODEL_IP " ]; then pass "원격 추론 — 그룹 inference-service 멤버 $MODEL_IP 만 (모델 서버)"
+  elif [ -z "$MEMB" ]; then fail "원격 추론 (모델 서버)" "그룹 inference-service에 활성 멤버 없음 — 모델 서버 REALTIME_ENABLED=true·setup_wsl.sh status 확인"
+  else fail "원격 추론 (모델 서버)" "그룹 멤버 HOST: $MEMB(기대 /$MODEL_IP 하나)"; fi
+else
+  IH="$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$INFER/health")"
+  if [ "$IH" = "200" ]; then pass "inference-service /health"; else fail "inference-service /health" "HTTP $IH"; fi
+fi
 GRP="$($KT/kafka-consumer-groups.sh $BS --describe --group judge 2>/dev/null)"
 echo "$GRP" >>"$OUT/run.log"
 NC="$(echo "$GRP" | awk '$2=="posture.inference" && $7 ~ /consumer/ {print $7}' | sort -u | wc -l)"
@@ -408,6 +491,13 @@ else
   elif echo "$RT_VIEW" | judge_expected; then pass "판정: 확정(8.0s) → 재알림(68.0s) → 복귀(78.0s, 지속 73.0s) → 세션 종료, event_id 1~4, 요약 일치"
   else fail "판정 결과" "$(echo "$RT_VIEW" | head -c 600) (기대: 확정 8000·재알림 68000·복귀 78000·종료, 붕괴 1·알림 2)"; fi
 
+  # (D-105) 판정기 정책 — session_started 없이 관측부터 받은 세션은 서비스 DB의 세션 정책으로(못 읽으면 기본 정책 + 횟수).
+  # 정상 흐름(시작 메시지 먼저)에서는 둘 다 늘지 않는다. 값은 api-server가 켜진 뒤 누적
+  JS="$(curl -s -m 5 "$API/judge/status")"
+  if echo "$JS" | grep -q '"policyFallbacks"'; then
+    pass "판정기 정책 계수 (D-105: DB $(echo "$JS" | grep -o '"policiesFromDb":[0-9]*' | cut -d: -f2) · 기본 정책으로 대체 $(echo "$JS" | grep -o '"policyFallbacks":[0-9]*' | cut -d: -f2))"
+  else fail "판정기 정책 계수" "/judge/status에 policyFallbacks 없음 — api-server가 D-105 전 판인지 확인"; fi
+
   # (D-37) 세션이 끝나면 Redis의 판정 상태 키를 지운다
   if [ -n "$RT_SID" ]; then
     RK1="$(docker exec redis redis-cli EXISTS "posture:judge:$RT_SID" 2>/dev/null)"
@@ -436,16 +526,37 @@ else
   fi
 
   # (D-36) DLQ — 깨진 메시지를 features에 직접 넣으면 추론이 posture.dlq로 넘기고 계속 처리해야 한다
-  DLQ_MARK="it-dlq-$TS-$RANDOM"
-  echo "$DLQ_MARK" | docker exec -i kafka /opt/kafka/bin/kafka-console-producer.sh $BS --topic posture.features >>"$OUT/run.log" 2>&1
+  DLQ_BEFORE_SEND="$($KT/kafka-get-offsets.sh $BS --topic posture.features)"
+  printf '%s\n' 'synthetic-invalid-json' | docker exec -i kafka /opt/kafka/bin/kafka-console-producer.sh $BS --topic posture.features >>"$OUT/run.log" 2>&1
+  DLQ_AFTER_SEND="$($KT/kafka-get-offsets.sh $BS --topic posture.features)"
+  DLQ_SOURCE="$(python3 - "$DLQ_BEFORE_SEND" "$DLQ_AFTER_SEND" <<'PYDLQ'
+import sys
+def offsets(snapshot):
+    return {int(part): int(end) for _, part, end in (line.split(":") for line in snapshot.splitlines())}
+before, after = map(offsets, sys.argv[1:])
+added = [(part, start, after.get(part)) for part, start in before.items() if after.get(part) != start]
+if len(added) == 1 and added[0][2] == added[0][1] + 1:
+    print(*added[0][:2])
+PYDLQ
+)"
   GOTDLQ=""
-  for _ in $(seq 1 10); do
-    GOTDLQ="$(timeout 30 $KT/kafka-console-consumer.sh $BS --topic posture.dlq --from-beginning --timeout-ms 5000 2>/dev/null | grep -F "$DLQ_MARK" | head -1)"
-    [ -n "$GOTDLQ" ] && break; sleep 2
-  done
-  echo "DLQ: ${GOTDLQ:-없음}" >>"$OUT/run.log"
-  if echo "$GOTDLQ" | grep -q '"source_topic": *"posture.features"'; then pass "DLQ: 깨진 메시지 → posture.dlq (D-36)"
-  else fail "DLQ" "posture.dlq에 $DLQ_MARK 없음 — docker logs inference-service 확인"; fi
+  if [ -n "$DLQ_SOURCE" ]; then
+    for _ in $(seq 1 10); do
+      GOTDLQ="$(timeout 30 $KT/kafka-console-consumer.sh $BS --topic posture.dlq --from-beginning --timeout-ms 5000 2>/dev/null | python3 -c '
+import json, sys
+partition, offset = map(int, sys.argv[1].split())
+expected = {"reason": "JSON 파싱 실패", "source_topic": "posture.features",
+            "source_partition": partition, "source_offset": offset}
+for line in sys.stdin:
+    if line.startswith("{") and json.loads(line) == expected:
+        print("ok")
+        break
+' "$DLQ_SOURCE")"
+      [ "$GOTDLQ" = ok ] && break; sleep 2
+    done
+  fi
+  if [ "$GOTDLQ" = ok ]; then pass "DLQ: 깨진 메시지의 오류 사유와 원본 위치 확인 (D-36)"
+  else fail "DLQ" "대응하는 네 필드 메시지 없음 — docker logs inference-service 확인"; fi
 fi
 
 # ---------------------------------------------------------------------
@@ -518,7 +629,7 @@ else
     z="$(docker exec "$name" date +%z 2>/dev/null || echo '?')"
     if [ "$z" = "+0900" ]; then pass "$name 시간대 KST"; else fail "$name 시간대" "$z"; fi
   done
-  if python3 "$TOOLS/io_api_smoke.py" --base "$IO_API" >"$OUT/io-api.log" 2>&1; then
+  if python3 "$TOOLS/io_api_smoke.py" --base "$IO_API" $ACCOPT >"$OUT/io-api.log" 2>&1; then
     pass "io-api REST 점검 ($(tail -1 "$OUT/io-api.log"))"
   else
     fail "io-api REST 점검" "$(grep -m3 '^FAIL' "$OUT/io-api.log" | tr '\n' ' ')(상세 $OUT/io-api.log)"
@@ -537,7 +648,7 @@ d30_expected() {
 import json,sys
 v=json.load(sys.stdin); ev=v.get('events') or []; al=v.get('alerts') or []
 e=ev[0] if len(ev)==1 else {}
-ok=(v.get('ended_ms')==85000 and float(v.get('good_sec') or -1)==15.0 and v.get('baseline_posture_id')
+ok=(v.get('ended_ms')==85000 and float(v.get('good_sec') or -1)==15.0 and 'baseline_posture_id' not in v
     and e.get('event_seq')==1 and e.get('started_ms')==5000 and e.get('confirmed_ms')==8000
     and e.get('ended_ms')==78000 and e.get('end_kind')=='RECOVERED' and e.get('recovered_ms')==78000
     and [(a['event_seq'],a['attempted_ms'],bool(a['displayed'])) for a in al]==[(1,8000,True),(1,68000,True)])
@@ -555,7 +666,7 @@ else
   D_SID="$(python3 -c 'import uuid;print(uuid.uuid4())')"
   CR="$(curl -s -m 10 -X POST "$API/report/test/sessions/$D_SID")"
   echo "시험 세션 생성: $CR" >>"$OUT/run.log"
-  if echo "$CR" | grep -q '"baseline_posture_id"'; then pass "시험 계정·기준 자세·세션 행 생성 (DB-6, $D_SID)"
+  if echo "$CR" | grep -q '"user_account_id"'; then pass "시험 계정·세션 행 생성 (DB-6, 기준 칸 NULL — 계획 0107, $D_SID)"
   else fail "시험 계정·세션 행 생성" "$(echo "$CR" | head -c 300)"; fi
 
   python3 $TOOLS/replay_realtime.py --api "$API/api/realtime/features" --user-id "IT-D30-$TS" --session-id "$D_SID" \
@@ -649,8 +760,8 @@ step "12. 실시간 WebSocket 왕복 (D-57 3단계)"
 # (D-57) --kafka: io-api만 kafka 경로로 다시 띄운다. 끝나면(중간에 멈춰도) .env 값으로 되돌린다.
 KAFKA_SWITCHED=0
 io_api_pipeline() { docker exec io-api printenv POSEGOOD_REALTIME_PIPELINE 2>/dev/null || true; }
-io_api_up() { # $1 = kafka 이면 그 값으로(D-92 좌표 적재도 켬), 비우면 .env 값으로 io-api를 다시 만든다
-  if [ -n "${1:-}" ]; then POSEGOOD_REALTIME_PIPELINE="$1" POSEGOOD_ARCHIVE_KEYPOINTS=true \
+io_api_up() { # $1 = kafka 이면 그 값으로, 비우면 .env 값으로 io-api를 다시 만든다
+  if [ -n "${1:-}" ]; then POSEGOOD_REALTIME_PIPELINE="$1" \
     $DC --profile io --profile edge up -d --no-deps --no-build --force-recreate io-api
   else $DC --profile io --profile edge up -d --no-deps --no-build --force-recreate io-api; fi >>"$OUT/run.log" 2>&1
   for _ in $(seq 1 45); do
@@ -663,12 +774,9 @@ restore_io_api() {
   if [ "$KAFKA_SWITCHED" = 1 ]; then KAFKA_SWITCHED=0; io_api_up || true; fi
 }
 dlq_end() { $KT/kafka-get-offsets.sh $BS --topic posture.dlq 2>/dev/null | awk -F: '{s+=$3} END {print s+0}'; }
-# (D-92) 좌표 적재 토픽의 끝 위치 합 — 본문(좌표)은 읽지 않고 개수만 센다
-kp_end() { $KT/kafka-get-offsets.sh $BS --topic posture.keypoints 2>/dev/null | awk -F: '{s+=$3} END {print s+0}'; }
 if [ "$KAFKA_MODE" = 1 ] && [ "$E2E" = 1 ] && docker inspect io-api >/dev/null 2>&1; then
   trap restore_io_api EXIT
   DLQ_BEFORE="$(dlq_end)"
-  KP_BEFORE="$(kp_end)"
   KAFKA_SWITCHED=1
   if io_api_up kafka && [ "$(io_api_pipeline)" = kafka ]; then pass "io-api를 kafka 경로로 다시 띄움 (POSEGOOD_REALTIME_PIPELINE=kafka, healthy)"
   else fail "io-api kafka 전환" "healthy가 안 됨 또는 값이 kafka가 아님 — docker logs io-api"; fi
@@ -679,19 +787,10 @@ elif [ ! -f "$TOOLS/ws_realtime_smoke.py" ]; then skip "실시간 WebSocket 왕�
 else
   PIPE="$(docker exec io-api printenv POSEGOOD_REALTIME_PIPELINE 2>/dev/null || true)"
   PIPE="${PIPE:-local}"
-  if python3 "$TOOLS/ws_realtime_smoke.py" --base "$IO_API" --report "$API" --pipeline "$PIPE" >"$OUT/ws-realtime.log" 2>&1; then
+  if python3 "$TOOLS/ws_realtime_smoke.py" --base "$IO_API" --report "$API" --pipeline "$PIPE" $ACCOPT >"$OUT/ws-realtime.log" 2>&1; then
     pass "WebSocket 왕복 [$PIPE] — 확정 8.0s·재알림 68.0s·회복 78.0s·종료 85.0s, 알림 2, closed(ended), DB 제외 구간 2 ($(tail -1 "$OUT/ws-realtime.log"))"
   else
     fail "WebSocket 왕복 [$PIPE]" "$(grep -m3 '^FAIL' "$OUT/ws-realtime.log" | tr '\n' ' ')(상세 $OUT/ws-realtime.log)"
-  fi
-  # (D-92) kafka 경로 + 좌표 적재 켬: 받은 구간 167개가 그대로 posture.keypoints에(보내기는 기다리지 않으므로 잠깐 기다림)
-  if [ "$PIPE" = kafka ] && [ "$KAFKA_SWITCHED" = 1 ]; then
-    KP_N=0
-    for _ in $(seq 1 10); do
-      KP_N=$(( $(kp_end) - KP_BEFORE )); [ "$KP_N" -ge 167 ] && break; sleep 1
-    done
-    if [ "$KP_N" = 167 ]; then pass "좌표 적재 토픽 posture.keypoints — 받은 구간 167개 = 메시지 167개 (D-92, 개수만)"
-    else fail "좌표 적재 토픽 posture.keypoints" "메시지 ${KP_N}개(기대 167) — docker logs io-api | grep keypoints"; fi
   fi
 fi
 
@@ -709,13 +808,13 @@ else
   if [ -z "$b" ]; then pass "web 포트는 서버 PC 안(127.0.0.1)에만"; else fail "web 포트" "$b — .env WEB_BIND=127.0.0.1"; fi
   if curl -s -m 10 "$WEB/" | grep -qi '<div id="root"'; then pass "화면 $WEB/ (index.html)"
   else fail "화면 $WEB/" "index.html이 아님 (docker logs web)"; fi
-  if python3 "$TOOLS/io_api_smoke.py" --base "$WEB/api" >"$OUT/web-rest.log" 2>&1; then
+  if python3 "$TOOLS/io_api_smoke.py" --base "$WEB/api" $ACCOPT >"$OUT/web-rest.log" 2>&1; then
     pass "화면 경유 REST 점검 $WEB/api ($(tail -1 "$OUT/web-rest.log"))"
   else
     fail "화면 경유 REST 점검" "$(grep -m3 '^FAIL' "$OUT/web-rest.log" | tr '\n' ' ')(상세 $OUT/web-rest.log)"
   fi
   if [ "$E2E" = 1 ]; then
-    if python3 "$TOOLS/ws_realtime_smoke.py" --base "$WEB/api" --report "$API" --pipeline "${PIPE:-local}" \
+    if python3 "$TOOLS/ws_realtime_smoke.py" --base "$WEB/api" --report "$API" --pipeline "${PIPE:-local}" $ACCOPT \
       >"$OUT/web-ws.log" 2>&1; then
       pass "화면 경유 WebSocket 왕복 /api/realtime ($(tail -1 "$OUT/web-ws.log"))"
     else
@@ -779,12 +878,12 @@ else
       pass "CORS 사전 확인 OPTIONS /api/auth/login (Origin $ORIG, credentials)"
     else fail "CORS 사전 확인" "허용 헤더 없음 — 끝 /·오타, docker exec io-api printenv POSEGOOD_CORS_ALLOWED_ORIGINS"; fi
   fi
-  if python3 "$TOOLS/io_api_smoke.py" --base "$PUB/api" >"$OUT/public-rest.log" 2>&1; then
+  if python3 "$TOOLS/io_api_smoke.py" --base "$PUB/api" $ACCOPT >"$OUT/public-rest.log" 2>&1; then
     pass "터널 경유 REST 점검 $PUB/api ($(tail -1 "$OUT/public-rest.log"))"
   else fail "터널 경유 REST 점검" "$(grep -m3 '^FAIL' "$OUT/public-rest.log" | tr '\n' ' ')(상세 $OUT/public-rest.log — 403이면 Cloudflare 봇 차단·요청 제한 규칙)"; fi
   if [ "$E2E" = 1 ]; then
     WSO="$(envval POSEGOOD_REALTIME_ALLOWED_ORIGINS | cut -d, -f1)"
-    if python3 "$TOOLS/ws_realtime_smoke.py" --base "$PUB/api" --report "$API" ${WSO:+--origin "$WSO"} \
+    if python3 "$TOOLS/ws_realtime_smoke.py" --base "$PUB/api" --report "$API" ${WSO:+--origin "$WSO"} $ACCOPT \
       --pipeline "${PIPE:-local}" >"$OUT/public-ws.log" 2>&1; then
       pass "터널 경유 wss 왕복 /api/realtime (Origin ${WSO:-같은 출처}, $(tail -1 "$OUT/public-ws.log"))"
     else fail "터널 경유 wss 왕복" "$(grep -m3 '^FAIL' "$OUT/public-ws.log" | tr '\n' ' ')(상세 $OUT/public-ws.log)"; fi
@@ -924,12 +1023,12 @@ else
     if python3 - "$B0" <<'PYK'
 import json,sys
 c,d=json.loads(sys.argv[1])
-ok=(c['user_account']==1 and c['monitor_session']==1 and c['daily_stat']==1 and c['baseline_posture']==1
+ok=(c['user_account']==1 and c['monitor_session']==1 and c['daily_stat']==1 and c['baseline_posture']==0
     and c['feature_archive']==1 and c['request_status']=='REQUESTED' and c['hdfs_user_folder']
     and d['user_account']==1 and d['request_status']=='REQUESTED')
 sys.exit(0 if ok else 1)
 PYK
-    then pass "J3 준비: C 탈퇴 31일(세션·일별 통계·기준 자세·적재 기록·HDFS 폴더), D 탈퇴 29일"
+    then pass "J3 준비: C 탈퇴 31일(세션·일별 통계·적재 기록·HDFS 폴더, 기준 자세 행 없음 — 계획 0107), D 탈퇴 29일"
     else fail "J3 준비" "${B0:-확인 실패} — $OUT/j3-kit.log"; fi
     DRY="$($TOOLS/batch.sh j3 --user "$UC,$UD" --dry-run 2>>"$OUT/run.log" | grep -m1 '^{')"
     if python3 -c "import json,sys;t=[x['user_account_id'] for x in json.loads(sys.argv[1])['targets']];sys.exit(0 if t==[int(sys.argv[2])] else 1)" "$DRY" "$UC" 2>/dev/null; then
@@ -976,10 +1075,6 @@ else
   if [ -z "$UE" ]; then fail "J1 시험 세션 생성" "user_account_id 없음 — $OUT/run.log"
   else
     python3 $TOOLS/replay_realtime.py --api "$API/api/realtime/features" --user-id "IT-J1E-$TS" --session-id "$J_E" >"$OUT/j1-replay-e.log" 2>&1
-    # (D-92) 같은 세션의 좌표 구간 170개(합성)를 좌표 적재 토픽에 — 앱 경로가 아닌 시험이라 Kafka에 직접 넣는다
-    python3 $TOOLS/replay_keypoints.py --session-id "$J_E" --user-id "IT-J1E-$TS" \
-      | $DKT/kafka-console-producer.sh $BS --topic posture.keypoints --property parse.key=true --property "key.separator=|" \
-      >>"$OUT/j1-replay-e.log" 2>&1
     for _ in $(seq 1 30); do
       curl -s -m 5 "$API/report/sessions/$J_E" | python3 -c "import json,sys;sys.exit(0 if json.load(sys.stdin).get('ended_ms') is not None else 1)" 2>/dev/null && break
       sleep 2
@@ -998,11 +1093,11 @@ ok=(a['rows']==1 and a['file_uri']==f"/data/users/{uid}/{a['started_at'][:10]}/{
     and f.get('features.jsonl')=={'session_started':1,'features':170,'session_ended':1}
     and f.get('inference.jsonl')=={'session_started':1,'observation':170,'session_ended':1}
     and (f.get('episodes.jsonl') or {}).get('decision')==4 and (f.get('episodes.jsonl') or {}).get('progress',0)>0
-    and f.get('keypoints.jsonl')=={'keypoints':170}
+    and f.get('keypoints.jsonl') is None and a.get('coordinate_features')==170
     and a['started_at']<=a['range_start_at']<a['range_end_at'])
 sys.exit(0 if ok else 1)
 PYA
-    then pass "세션 폴더 파일 4개 — features 172·inference 172·episodes decision 4 + progress·keypoints 170(D-92), feature_archive 1행(경로·구간 시각)"
+    then pass "세션 폴더 파일 3개 — 좌표 포함 features 172·inference 172·episodes decision 4 + progress, feature_archive 1행(경로·구간 시각)"
     else fail "J1 적재 결과" "${AI:-확인 실패} — $OUT/j1-run1.log"; fi
     R2="$($TOOLS/batch.sh j1 --session "$J_E" --settle-sec 0 2>>"$OUT/run.log" | grep -m1 '^{')"
     if python3 -c "import json,sys;r=json.loads(sys.argv[1]);sys.exit(0 if r['archived']==[] and r['ingested']==0 else 1)" "$R2" 2>/dev/null; then

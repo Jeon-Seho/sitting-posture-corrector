@@ -7,13 +7,18 @@ import { reportConnectionLost } from '../../connection/connectionLost'
 import { CAMERA_ERRORS } from '../../camera/errors'
 import { publishMeasurementStatus, registerMeasurementEnd, type MeasurementStatus } from '../sessionControl'
 import { LiveSession, type LiveState, type Policy, type SocketLike } from './LiveSession'
+import { baselinePoints, featuresBody, record, recordingOn } from '../../judgementRecord/recorder'
+import type { BaselineLandmarks } from '../../baseline/landmarkCapture'
 
 /** A measurement as the app starts it: the id for S1 and what it is judged against. */
 export type LiveSessionDescriptor = {
   id: string
   startedAt: string
   rules: Rules
+  /** The app's id of the posture captured for this measurement (not sent; ADR 0055). */
   baselineId: string
+  /** That posture's 9 points, sent in S1 `baseline` (the server keeps them for this session only). */
+  baseline: BaselineLandmarks
 }
 
 export type LiveSessionService = {
@@ -79,11 +84,30 @@ export function useLiveSession({ session, camera, service, alertsOn = true, open
       setNote(text)
       next.end()
     }
+    // 판정 기록 (test only): the baseline this measurement is judged against, as S1 sends it.
+    const baseline = baselinePoints(session.baseline)
+    record('session_started', {
+      session_id: session.id,
+      capture_id: session.baselineId,
+      policy: policyFor(session.rules),
+      video_size: size,
+      baseline,
+    })
+    let recordedSize = size
     const next = new LiveSession({
       sessionId: session.id,
       policy: policyFor(session.rules),
-      baselineId: session.baselineId,
+      baseline: session.baseline,
       openSocket,
+      // The server's `baseline_id` for this session is not known to the app; the D-117 scripts do not need it.
+      onSent: (batch) => {
+        if (recordingOn()) record('features', featuresBody(batch, null, baseline))
+      },
+      onMessage: (message) => {
+        if (!recordingOn()) return
+        if (message.type === 'observation') record('observation', message.observation)
+        else record('server', message)
+      },
       onChange: setState,
       onAlert: (kind) => {
         if (!latest.current.alertsOn) return
@@ -97,16 +121,24 @@ export function useLiveSession({ session, camera, service, alertsOn = true, open
       // KST midnight: the server stored the previous session (R1 shows it); the measurement goes on.
       onRolledOver: () => setRolledOver(true),
       onEnded: (ended) => {
+        record('session_ended', { phase: ended.phase, message: ended.message, lost: !!ended.lost, summary: ended.summary ?? null })
         latest.current.camera.stop()
+        // The posture belonged to this measurement: the next 「측정하기」 registers again (ADR 0055).
+        latest.current.camera.forgetBaseline()
         if (ended.lost) reportConnectionLost({ reason: 'realtime', session: latest.current.service.sessionLabel })
         latest.current.service.onEnded(ended, noteRef.current || ended.message)
       },
     })
     live.current = next
     setState(next.state)
-    const unsubscribe = latest.current.camera.subscribe((frame) =>
-      next.ingest(frame.timeMs, frame.landmarks, frame.shoulders !== 'missing'),
-    )
+    const unsubscribe = latest.current.camera.subscribe((frame) => {
+      const frameSize = `${frame.width}x${frame.height}`
+      if (frameSize !== recordedSize) {
+        recordedSize = frameSize
+        record('video_size', { video_size: frameSize })
+      }
+      next.ingest(frame.timeMs, frame.landmarks, frame.shoulders !== 'missing')
+    })
     void next.start()
     const timer = setInterval(() => {
       if (next.state.phase === 'ended' || next.state.phase === 'failed') return

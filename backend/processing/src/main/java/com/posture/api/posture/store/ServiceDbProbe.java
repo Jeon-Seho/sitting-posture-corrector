@@ -15,6 +15,9 @@ interface ServiceDbProbe {
 	/** 테이블의 컬럼 이름 목록. */
 	List<String> columns(String schema, String table);
 
+	/** 테이블에서 NULL을 허용하지 않는 컬럼 이름 목록(V3.0 판 표시 — 세션 기준 칸이 NULL 허용인지 본다). */
+	List<String> notNullColumns(String schema, String table);
+
 	/** (D-51) 값 4개(threshold·hold·recover·realert, UK-03)가 같은 판정 정책의 ID. V2.3 정책에는 이름이 없다. */
 	Optional<Long> policyIdByValues(String schema, DefaultPolicy policy);
 

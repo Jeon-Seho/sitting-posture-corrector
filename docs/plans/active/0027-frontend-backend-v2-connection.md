@@ -55,6 +55,7 @@ API `POST /v2/baselines`와 DB `baseline_posture`는 관절 9개(`nose`, `left_e
 - [ ] `LocalServiceApp.register()`: localStorage(`KEYS.account`, `KEYS.profile`) 저장 대신 `POST /auth/register`에
       `{email,password,profile,consents}`를 보낸다. 로그아웃은 `POST /auth/logout`.
 - [ ] 비밀번호 변경 `PUT /auth/password`, 탈퇴 `DELETE /auth/account`를 설정 화면에 잇는다.
+      (2026-12-01: 비밀번호 변경은 메일 코드 재설정으로 바꿔 `PUT /auth/password`를 지웠다 — [계획 0062](0062-remove-unused-apis.md) 3단계.)
       탈퇴 확인 화면에 "되돌릴 수 없고 30일 뒤 완전히 삭제되며, 그 전에는 같은 이메일로 다시 가입할 수 없다"를 알리고 비밀번호로 확인받는다(공지 결정 ⑥·⑦).
 - [ ] 로그인 계정이 바뀌거나 세션이 끊기면 카메라·전송을 멈추고 메모리 기준을 비운다.
 

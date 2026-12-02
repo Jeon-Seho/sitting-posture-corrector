@@ -23,10 +23,14 @@ final class ApiClient {
 
 	ApiClient(String base) {
 		this.base = base;
-		http = HttpClient.newBuilder().cookieHandler(cookies).build();
+		http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).cookieHandler(cookies).build();
 	}
 
-	record Response(int status, JsonNode body) {
+	record Response(int status, JsonNode body, java.net.http.HttpHeaders headers) {
+		/** 응답 헤더 하나(없으면 null). */
+		String header(String name) {
+			return headers.firstValue(name).orElse(null);
+		}
 	}
 
 	Response get(String path) throws Exception {
@@ -104,6 +108,6 @@ final class ApiClient {
 		}
 		var response = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
 		JsonNode parsed = response.body().isBlank() ? null : MAPPER.readTree(response.body());
-		return new Response(response.statusCode(), parsed);
+		return new Response(response.statusCode(), parsed, response.headers());
 	}
 }

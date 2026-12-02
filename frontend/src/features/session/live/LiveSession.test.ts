@@ -3,10 +3,12 @@ import type { Landmark } from '../../../../../model/prototype/pose'
 import { setServerAuth } from '../../platform/serverAuth'
 import { LiveSession, MEASURING_ELSEWHERE, type LiveState, type SocketLike } from './LiveSession'
 import { EMPTY_SUMMARY } from './messages'
+import { BASELINE_JOINT_NAMES, type BaselineLandmarks } from '../../baseline/landmarkCapture'
 
 /** Synthetic server only: a stubbed fetch for S1·S4 and an in-memory socket. */
 const SESSION = '3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90'
-const BASELINE = '9b1c0e0a-2c4d-4f6a-8e1b-5a7c9d2e4f60'
+// The 9 points captured right before the measurement; S1 carries them (ADR 0055).
+const BASELINE = Object.fromEntries(BASELINE_JOINT_NAMES.map((name) => [name, { x: 0.5, y: 0.4 }])) as BaselineLandmarks
 const POLICY = { hold_ms: 3000, recovery_ms: 3000, reminder_ms: 60000, threshold: 0.7 }
 const view = (patch: Record<string, unknown> = {}) => ({
   schema_version: '1.0',
@@ -68,7 +70,7 @@ describe('server measurement over /realtime (synthetic server only)', () => {
     new LiveSession({
       sessionId: SESSION,
       policy: POLICY,
-      baselineId: BASELINE,
+      baseline: BASELINE,
       now: () => now,
       api: { fetch, retryDelayMs: 0 },
       openSocket: (url) => (socket = new FakeSocket(url)),
@@ -109,7 +111,7 @@ describe('server measurement over /realtime (synthetic server only)', () => {
     const init = request!
     expect(url).toBe(`/api/sessions/${SESSION}`)
     expect(init.method).toBe('PUT')
-    expect(JSON.parse(String(init.body))).toEqual({ policy: POLICY, baseline_id: BASELINE })
+    expect(JSON.parse(String(init.body))).toEqual({ policy: POLICY, baseline: BASELINE })
     expect(init.headers).toMatchObject({ Authorization: 'Bearer access', 'X-PoseGood-User-Id': '7' })
     expect(socket.url).toBe('wss://app.example.test/api/realtime')
     expect(socket.sent).toEqual([
@@ -136,7 +138,7 @@ describe('server measurement over /realtime (synthetic server only)', () => {
     const live = new LiveSession({
       sessionId: SESSION,
       policy: POLICY,
-      baselineId: BASELINE,
+      baseline: BASELINE,
       now: () => now,
       api: { fetch, retryDelayMs: 0 },
       openSocket: (url) => {
@@ -461,7 +463,7 @@ describe('server measurement over /realtime (synthetic server only)', () => {
     fetch.mockResolvedValueOnce(reply(409, { code: 'BASELINE_REQUIRED' }))
     const noBaseline = make()
     await noBaseline.start()
-    expect(noBaseline.state).toMatchObject({ phase: 'failed', message: '기준 자세가 없어요. 설정에서 자세를 등록해 주세요.', busy: false })
+    expect(noBaseline.state).toMatchObject({ phase: 'failed', message: '기준 자세가 없어요. 측정하기에서 다시 시작하면 먼저 등록해요.', busy: false })
 
     // Signed in on two devices: only one measures at a time (S1 409 MEASUREMENT_IN_PROGRESS).
     fetch.mockResolvedValueOnce(reply(409, { code: 'MEASUREMENT_IN_PROGRESS' }))

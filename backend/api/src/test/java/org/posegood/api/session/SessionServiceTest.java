@@ -2,6 +2,7 @@ package org.posegood.api.session;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,6 +12,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -25,6 +27,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
+import org.posegood.api.account.AccountRepository;
 import org.posegood.api.account.AccountService;
 import org.posegood.api.account.UserLocks;
 import org.posegood.api.common.ApiError;
@@ -41,6 +44,8 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import tools.jackson.databind.json.JsonMapper;
+
 /**
  * 측정불가가 이어지면 서버가 그 지점에서 세션을 끝내고 저장한다(2026-10-26 결정). 자정 넘김은 이전 세션을 끝내고
  * 같은 설정으로 새 세션을 만든다(BE-6 ① B안). 세션 조회(S4)는 메모리에 끝난 결과가 없으면 DB로 다시 만든 결과로 답한다
@@ -49,7 +54,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 class SessionServiceTest {
 	private static final long OWNER = 7;
 	private static final UUID ID = UUID.fromString("3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90");
-	private static final UUID BASELINE = UUID.fromString("9b1c0e0a-2c4d-3f6a-8e1b-5a7c9d2e4f60");
 	private static final Policy POLICY = new Policy(3000, 3000, 60000, 0.7);
 
 	private final SessionRepository repository = mock(SessionRepository.class);
@@ -57,7 +61,8 @@ class SessionServiceTest {
 	private final List<SessionUpdates.Progressed> published = new ArrayList<>();
 	/** DB에 끝난 값이 있는 세션(가짜 {@link EndedSessionViews}, 주인은 {@link #OWNER}). */
 	private final Map<UUID, SessionView> stored = new HashMap<>();
-	private final BaselineRepository baselines = mock(BaselineRepository.class);
+	private final AccountService accounts = mock(AccountService.class);
+	private final ThresholdPolicyRepository policies = mock(ThresholdPolicyRepository.class);
 	private LiveSessions live;
 
 	private SessionService service(Duration unmeasurableTimeout) {
@@ -74,19 +79,16 @@ class SessionServiceTest {
 		when(tx.execute(any())).thenAnswer(call -> ((TransactionCallback<?>)call.getArgument(0)).doInTransaction(null));
 		when(inference.infer(any(InferenceRequest.class))).thenAnswer(call -> {
 			InferenceRequest request = call.getArgument(0);
-			boolean valid = request.measurementQuality() == InferenceRequest.MeasurementQuality.good;
-			return new Observation("2.0", request.sequence(), request.startMs(), request.endMs(), request.phase(),
+			boolean valid = request.p() != null;
+			return new Observation("2.0", request.sequence(), request.startMs(), request.endMs(), request.observationPhase(),
 				valid, valid ? 0.1 : 0, Observation.DeviationType.none,
 				"synthetic-v1");
 		});
 		live = new LiveSessions(events, 8, Duration.ofMinutes(30), Duration.ofHours(6));
 		var locks = mock(UserLocks.class);
 		when(locks.withLock(anyLong(), any())).thenAnswer(call -> ((Supplier<?>)call.getArgument(1)).get());
-		var row = new SessionRepository.Stored(1, ID, OWNER, POLICY, BASELINE, true,
-			Instant.parse("2026-10-26T01:00:00Z"), null, null, 0, 0);
-		live.add(new LiveSession(row, new SessionEngine(ID, POLICY)));
-		return new SessionService(live, repository, baselines,
-			mock(ThresholdPolicyRepository.class), mock(AccountService.class), inference, locks,
+		live.add(new LiveSession(row(), new SessionEngine(ID, POLICY), STANDARD));
+		return new SessionService(live, repository, policies, accounts, inference, locks,
 			tx, events, (owner, id) -> owner == OWNER ? stored.get(id) : null, Duration.ofHours(24),
 			unmeasurableTimeout, measurementGrace);
 	}
@@ -96,7 +98,7 @@ class SessionServiceTest {
 		{0.51234, 0.40211}, {0.53011, 0.3712}, {0.49012, 0.372}, {0.56021, 0.39012}, {0.46011, 0.391},
 		{0.52, 0.44}, {0.5, 0.44}, {0.66011, 0.62}, {0.36012, 0.62}
 	};
-	private static final FrameFeatures.Features STANDARD = FrameFeatures.baseline(landmarks());
+	private static final SessionRequests.Landmarks STANDARD = landmarks();
 
 	private static SessionRequests.Landmarks landmarks() {
 		var points = new SessionRequests.Point[9];
@@ -128,6 +130,78 @@ class SessionServiceTest {
 	private static SessionView feed(SessionService service, UUID id, FrameInterval interval) {
 		service.frames(OWNER, id, interval, STANDARD);
 		return service.get(OWNER, id);
+	}
+
+	@Test
+	void flatAndLegacyInputsProduceTheSameObservationsEventsAndFinalSummary() {
+		var legacy = compatibilitySequence(false);
+		var legacyUpdates = List.copyOf(published);
+		published.clear();
+		var flat = compatibilitySequence(true);
+		assertEquals(legacy, flat);
+		assertEquals(legacyUpdates, published);
+		assertEquals(10500, flat.summary().totalMs());
+		assertEquals(8000, flat.summary().validMs());
+		assertEquals(4000, flat.summary().normalMs());
+		assertEquals(4000, flat.summary().deviationMs());
+		assertEquals(1000, flat.summary().unknownMs());
+		assertEquals(500, flat.summary().restMs());
+		assertEquals(500, flat.summary().awayMs());
+		assertEquals(500, flat.summary().missingMs());
+		assertEquals(1, flat.summary().collapseCount());
+		assertEquals(1, flat.summary().alertCount());
+		assertEquals(List.of("collapse_confirmed", "interrupted", "session_ended"),
+			flat.events().stream().map(SessionView.DecisionEvent::kind).toList());
+	}
+
+	/** DB·외부 추론은 대역으로 두고 좌표 계산부터 판정·알림·종료 집계까지 같은 합성 시퀀스를 통과시킨다. */
+	private SessionView compatibilitySequence(boolean flat) {
+		var service = service(Duration.ZERO);
+		when(inference.infer(any(InferenceRequest.class))).thenAnswer(call -> {
+			InferenceRequest request = call.getArgument(0);
+			boolean valid = request.p() != null;
+			double score = valid && request.p().get(0).get(1) - request.baseline().get(0).get(1) > 0.05 ? 0.8 : 0;
+			return new Observation("2.0", request.sequence(), request.startMs(), request.endMs(), request.observationPhase(),
+				valid, score, score > 0 ? Observation.DeviationType.forward_slouch : Observation.DeviationType.none,
+				"synthetic-v1");
+		});
+		var mapper = JsonMapper.builder().build();
+		for (int sequence = 0; sequence < 20; sequence++) {
+			var phase = sequence == 12 ? FrameInterval.Phase.rest
+				: sequence == 13 ? FrameInterval.Phase.away : FrameInterval.Phase.running;
+			var input = interval(sequence, phase, sequence != 10 && sequence != 11);
+			if (sequence >= 2 && sequence <= 9) {
+				var points = new ArrayList<List<Double>>();
+				for (int joint = 0; joint < 9; joint++) {
+					points.add(List.of(UPRIGHT[joint][0], UPRIGHT[joint][1] + (joint < 7 ? 0.1 : 0), 0.95));
+				}
+				input = new FrameInterval("3.0", "keypoints-9-v1", sequence, input.startMs(), input.endMs(), phase,
+					List.of(new FrameInterval.Frame(input.startMs(), points, null)));
+			}
+			if (sequence == 11) {
+				input = new FrameInterval("3.0", "keypoints-9-v1", sequence, input.startMs(), input.endMs(), phase,
+					List.of());
+			}
+			if (flat) {
+				var message = mapper.createObjectNode().put("type", "features").put("sequence", sequence)
+					.put("start_ms", input.startMs()).put("end_ms", input.endMs()).put("phase", phase.name());
+				if (phase == FrameInterval.Phase.running) {
+					var frame = input.lastFrame();
+					if (frame != null) {
+						message.put("t_ms", frame.tMs());
+					}
+					if (frame == null || frame.p() == null) {
+						message.put("phase", "unmeasurable").putNull("p");
+					} else {
+						message.set("p", mapper.valueToTree(frame.p()));
+					}
+				}
+				input = FrameInterval.readFlat(message);
+			}
+			feed(service, ID, input);
+		}
+		service.finish(OWNER, ID, 10500L);
+		return service.get(OWNER, ID);
 	}
 
 	@Test
@@ -180,7 +254,7 @@ class SessionServiceTest {
 		}
 		var midnight = Instant.parse("2026-10-26T15:00:00Z");
 		when(repository.find(any(UUID.class))).thenAnswer(call -> new SessionRepository.Stored(2, call.getArgument(0),
-			OWNER, POLICY, BASELINE, true, midnight, null, null, 0, 0));
+			OWNER, POLICY, true, midnight, null, null, 0, 0));
 
 		var result = service.rollover(OWNER, ID, midnight, 1000);
 		// 이전 세션: 마지막 구간 끝(2초)에서 끝나 저장되고, 종료 이벤트의 closed 사유는 day_changed다.
@@ -195,6 +269,9 @@ class SessionServiceTest {
 		var next = service.get(OWNER, result.sessionId());
 		assertFalse(next.ended());
 		assertEquals(POLICY, next.policy());
+		// 기준 좌표는 이전 세션 것을 메모리로 이어받고, 기준 UUID는 새 세션 ID에서 계산한다(계획 0107).
+		assertEquals(STANDARD, live.get(result.sessionId()).baseline());
+		assertEquals(BaselineIds.of(result.sessionId()), live.get(result.sessionId()).row().baselineId());
 		assertEquals(500, feed(service, result.sessionId(), interval(0, FrameInterval.Phase.running, true))
 			.summary().totalMs());
 		assertEquals(429, assertThrows(ApiError.class,
@@ -202,6 +279,27 @@ class SessionServiceTest {
 		// 이미 끝난 세션은 다시 넘기지 않는다.
 		assertEquals("SESSION_ENDED", assertThrows(ApiError.class,
 			() -> service.rollover(OWNER, ID, midnight, 1000)).code());
+	}
+
+	@Test
+	void kafkaMidnightRolloverOnlyMarksThePreviousEndedAndCreatesTheFollowingRow() {
+		// (D-104) kafka: 이전 세션 판정·저장은 처리 서비스 몫 — 이 서버 엔진을 끝내거나 결과 테이블에 쓰지 않는다
+		var service = service(Duration.ZERO);
+		var latest = new SessionView.Summary(1500, 1500, 1500, 0, 0, 0, 0, 0, 0, 0, 0, 1.0, 0.0, null, null);
+		service.useResults(id -> Optional.of(new SessionResults.Snapshot(2, latest, List.of(), false)));
+		var midnight = Instant.parse("2026-10-26T15:00:00Z");
+		when(repository.find(any(UUID.class))).thenAnswer(call -> new SessionRepository.Stored(2, call.getArgument(0),
+			OWNER, POLICY, true, midnight, null, null, 0, 0));
+
+		var result = service.followFromKafka(OWNER, ID, midnight, 1000, 2000);
+		assertEquals(latest, result.ended()); // kafka로 받은 마지막 요약
+		assertEquals(Instant.parse("2026-10-26T01:00:02Z"), result.endedAt()); // 시작 + 이전 세션 종료 위치
+		verify(repository, never()).close(any(), any());
+		verify(repository).insertFollowing(row(), result.sessionId(), KstTime.of(midnight));
+		assertEquals(midnight, result.startedAt());
+		assertFalse(service.get(OWNER, result.sessionId()).ended());
+		assertEquals(POLICY, service.get(OWNER, result.sessionId()).policy());
+		assertEquals(STANDARD, live.get(result.sessionId()).baseline()); // kafka 경로도 기준 좌표를 이어받는다
 	}
 
 	@Test
@@ -256,7 +354,7 @@ class SessionServiceTest {
 	}
 
 	private static SessionRepository.Stored row() {
-		return new SessionRepository.Stored(1, ID, OWNER, POLICY, BASELINE, true,
+		return new SessionRepository.Stored(1, ID, OWNER, POLICY, true,
 			Instant.parse("2026-10-26T01:00:00Z"), null, null, 0, 0);
 	}
 
@@ -289,10 +387,10 @@ class SessionServiceTest {
 	void anotherDeviceCannotStartWhileOneIsMeasuring() {
 		var service = service(Duration.ZERO);
 		var refused = assertThrows(ApiError.class,
-			() -> service.create(OWNER, OTHER, new SessionRequests.Create(POLICY, BASELINE)));
+			() -> service.create(OWNER, OTHER, new SessionRequests.Create(POLICY, STANDARD)));
 		assertEquals(409, refused.status());
 		assertEquals("MEASUREMENT_IN_PROGRESS", refused.code());
-		verify(repository, never()).insert(anyLong(), any(), anyLong(), anyLong(), anyBoolean(), any());
+		verify(repository, never()).insert(anyLong(), any(), anyLong(), anyBoolean(), any());
 		// 다른 계정은 막지 않는다.
 		assertNull(live.measuringOther(OWNER + 1, OTHER, Duration.ofSeconds(30).toNanos()));
 		// 측정 중인 기기가 끝내면 다른 기기가 시작할 수 있다.
@@ -305,14 +403,12 @@ class SessionServiceTest {
 	void onlyAConnectedOrJustCreatedSessionBlocksOtherDevices() {
 		var service = service(Duration.ZERO, Duration.ZERO);
 		assertNull(live.measuringOther(OWNER, OTHER, 0));
-		when(baselines.find(OWNER, BASELINE)).thenReturn(new BaselineRepository.Stored(1, OWNER,
-			Instant.parse("2026-10-26T00:00:00Z"), landmarks()));
 		service.openRealtime(OWNER, ID);
 		assertEquals(ID, live.measuringOther(OWNER, OTHER, 0).id());
 
-		var otherRow = new SessionRepository.Stored(2, OTHER, OWNER, POLICY, BASELINE, true,
+		var otherRow = new SessionRepository.Stored(2, OTHER, OWNER, POLICY, true,
 			Instant.parse("2026-10-26T01:00:00Z"), null, null, 0, 0);
-		live.add(new LiveSession(otherRow, new SessionEngine(OTHER, POLICY)));
+		live.add(new LiveSession(otherRow, new SessionEngine(OTHER, POLICY), STANDARD));
 		assertEquals("MEASUREMENT_IN_PROGRESS",
 			assertThrows(ApiError.class, () -> service.openRealtime(OWNER, OTHER)).code());
 
@@ -328,8 +424,6 @@ class SessionServiceTest {
 	@Test
 	void aReleasedKafkaSessionNoLongerBlocksAndCannotBeReopened() {
 		var service = service(Duration.ZERO); // 유예 30초 — 방금 만든 세션이라 연결이 없어도 유예 안
-		when(baselines.find(OWNER, BASELINE)).thenReturn(new BaselineRepository.Stored(1, OWNER,
-			Instant.parse("2026-10-26T00:00:00Z"), landmarks()));
 		long grace = Duration.ofSeconds(30).toNanos();
 		service.openRealtime(OWNER, ID);
 		assertEquals(ID, live.measuringOther(OWNER, OTHER, grace).id());
@@ -348,8 +442,6 @@ class SessionServiceTest {
 	@Test
 	void aDisconnectedSessionStopsBlockingAfterTheGrace() {
 		var service = service(Duration.ZERO, Duration.ZERO);
-		when(baselines.find(OWNER, BASELINE)).thenReturn(new BaselineRepository.Stored(1, OWNER,
-			Instant.parse("2026-10-26T00:00:00Z"), landmarks()));
 		service.openRealtime(OWNER, ID);
 		assertEquals(ID, live.measuringOther(OWNER, OTHER, 0).id());
 		service.disconnected(OWNER + 1, ID); // 남의 세션은 건드리지 않는다
@@ -365,10 +457,10 @@ class SessionServiceTest {
 	@Test
 	void aReleasedSessionMakesRoomAndFollowsTheEndedRetention() {
 		ApplicationEventPublisher events = event -> { };
-		var row = new SessionRepository.Stored(1, ID, OWNER, POLICY, BASELINE, true,
+		var row = new SessionRepository.Stored(1, ID, OWNER, POLICY, true,
 			Instant.parse("2026-10-26T01:00:00Z"), null, null, 0, 0);
 		var sessions = new LiveSessions(events, 1, Duration.ZERO, Duration.ofHours(6));
-		var session = new LiveSession(row, new SessionEngine(ID, POLICY));
+		var session = new LiveSession(row, new SessionEngine(ID, POLICY), STANDARD);
 		sessions.add(session);
 		assertEquals(429, assertThrows(ApiError.class, sessions::ensureRoom).status());
 		sessions.evict();
@@ -381,5 +473,47 @@ class SessionServiceTest {
 		sessions.add(session);
 		sessions.ensureRoom();
 		assertNull(sessions.get(ID));
+	}
+
+	/**
+	 * (계획 0107) S1은 기준 좌표를 받아 메모리에만 둔다: 세션 행 INSERT에는 기준 칸이 없고, 실시간 연결은 그 좌표를 쓴다.
+	 * 같은 S1 재전송은 같은 정책·같은 좌표면 그대로, 좌표가 다르면 409다. 기준 UUID는 세션 UUID에서 계산한다.
+	 */
+	@Test
+	void createKeepsTheBaselineInMemoryAndComparesRetriesByCoordinates() {
+		var service = service(Duration.ZERO);
+		service.finish(OWNER, ID, 0L); // 미리 넣어 둔 세션을 끝내 다른 세션을 시작할 수 있게 한다
+		when(accounts.requireActive(OWNER)).thenReturn(
+			new AccountRepository.Account(OWNER, "test@example.invalid", null, null, true, 3, true));
+		when(policies.read(3)).thenReturn(ThresholdPolicyRepository.Values.of(POLICY));
+		var otherRow = new SessionRepository.Stored(2, OTHER, OWNER, POLICY, true,
+			Instant.parse("2026-10-26T02:00:00Z"), null, null, 0, 0);
+		when(repository.find(OTHER)).thenReturn(null, otherRow); // 시작 전에는 없고, INSERT 뒤에 읽힌다
+
+		var created = service.create(OWNER, OTHER, new SessionRequests.Create(POLICY, STANDARD));
+		assertEquals(-1, created.lastSequence());
+		verify(repository).insert(eq(OWNER), eq(OTHER), eq(3L), eq(true), any());
+		assertEquals(STANDARD, live.get(OTHER).baseline());
+		assertEquals(STANDARD, service.openRealtime(OWNER, OTHER).baseline());
+		assertEquals(BaselineIds.of(OTHER), live.get(OTHER).row().baselineId());
+
+		// 같은 요청 재전송은 같은 세션, 좌표가 다르면 409(정책 확인은 처음 한 번만).
+		assertEquals(-1, service.create(OWNER, OTHER, new SessionRequests.Create(POLICY, STANDARD)).lastSequence());
+		var moved = new SessionRequests.Landmarks(new SessionRequests.Point(0.6, 0.4), STANDARD.leftEye(),
+			STANDARD.rightEye(), STANDARD.leftEar(), STANDARD.rightEar(), STANDARD.mouthLeft(),
+			STANDARD.mouthRight(), STANDARD.leftShoulder(), STANDARD.rightShoulder());
+		assertEquals(409, assertThrows(ApiError.class,
+			() -> service.create(OWNER, OTHER, new SessionRequests.Create(POLICY, moved))).status());
+		verify(repository, times(1)).insert(anyLong(), any(), anyLong(), anyBoolean(), any());
+	}
+
+	/** 기준 UUID는 세션 UUID만으로 정해진다(공유 문서 「기준 UUID 변경」의 예시 값과 같다). */
+	@Test
+	void baselineIdIsDerivedFromTheSessionId() {
+		var session = UUID.fromString("4e485e6b-da3c-454c-ac86-ac651013b99a");
+		assertEquals(UUID.fromString("a2b70354-a2eb-3386-a750-d04f99cbd8b2"), BaselineIds.of(session));
+		assertEquals(BaselineIds.of(session), BaselineIds.of(UUID.fromString(session.toString())));
+		assertNotEquals(BaselineIds.of(session), BaselineIds.of(OTHER));
+		assertEquals(BaselineIds.of(ID), row().baselineId());
 	}
 }

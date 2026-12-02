@@ -3,6 +3,7 @@ package org.posegood.api.realtime;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -25,7 +26,6 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
-import org.apache.kafka.clients.producer.Callback;
 import org.apache.kafka.clients.producer.Producer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
@@ -35,7 +35,8 @@ import org.posegood.api.common.ApiError;
 import org.posegood.api.common.Json;
 import org.posegood.api.contract.FrameInterval;
 import org.posegood.api.contract.Policy;
-import org.posegood.api.session.FrameFeatures;
+import org.posegood.api.contract.SessionRequests;
+import org.posegood.api.session.BaselineIds;
 import org.posegood.api.session.LiveSession;
 import org.posegood.api.session.SessionRepository;
 import org.posegood.api.session.SessionService;
@@ -66,10 +67,14 @@ class KafkaPipelineTest {
 	private static final Json JSON = new Json(MAPPER);
 	private static final long OWNER = 7;
 	private static final UUID SESSION = UUID.fromString("3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90");
-	private static final UUID BASELINE_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+	/** 기준 UUID는 세션 UUID에서 계산한다(계획 0107). */
+	private static final UUID BASELINE_ID = BaselineIds.of(SESSION);
 	private static final Instant STARTED = Instant.parse("2026-11-10T01:00:00Z");
 	private static final Policy POLICY = new Policy(3000, 3000, 60000, 0.7);
-	private static final FrameFeatures.Features BASELINE = new FrameFeatures.Features(0.9, 0, 0, 1, 0);
+	private static final SessionRequests.Point CENTER = new SessionRequests.Point(0.5, 0.4);
+	private static final SessionRequests.Landmarks BASELINE = new SessionRequests.Landmarks(
+		CENTER, CENTER, CENTER, CENTER, CENTER, CENTER, CENTER,
+		new SessionRequests.Point(0.66, 0.6), new SessionRequests.Point(0.34, 0.6));
 
 	private SessionService sessions;
 	private Producer<String, String> producer;
@@ -81,7 +86,7 @@ class KafkaPipelineTest {
 	void setup() {
 		sessions = mock(SessionService.class);
 		var session = mock(LiveSession.class);
-		var row = new SessionRepository.Stored(1, SESSION, OWNER, POLICY, BASELINE_ID, true, STARTED, null,
+		var row = new SessionRepository.Stored(1, SESSION, OWNER, POLICY, true, STARTED, null,
 			BigDecimal.ZERO, 0, 0);
 		when(session.row()).thenReturn(row);
 		when(session.locked(any())).thenAnswer(call -> ((Supplier<?>)call.getArgument(0)).get());
@@ -97,8 +102,12 @@ class KafkaPipelineTest {
 	}
 
 	private static FrameInterval interval(long sequence, long startMs, long endMs) throws Exception {
-		var item = (ObjectNode)MAPPER.readTree(Files.readString(APP.resolve("ws-features.json"))).get("items").get(0);
+		var item = (ObjectNode)MAPPER.readTree(Files.readString(APP.resolve("legacy/ws-features.json")))
+			.get("items").get(0);
 		item.put("sequence", sequence).put("start_ms", startMs).put("end_ms", endMs);
+		var first = item.get("frames").get(0).deepCopy();
+		((ObjectNode)first).put("t_ms", startMs);
+		item.putArray("frames").add(first);
 		return JSON.convert(item, FrameInterval.class);
 	}
 
@@ -144,7 +153,12 @@ class KafkaPipelineTest {
 		assertEquals("7", message(0).get("user_id").asString());
 		assertEquals("2026-11-10T01:00:01Z", message(0).get("produced_at").asString());
 		assertEquals(3000, message(0).get("body").get("policy").get("hold_ms").asLong());
+		assertEquals(BASELINE_ID.toString(), message(0).get("body").get("baseline_id").asString());
 		assertEquals(BASELINE_ID.toString(), message(1).get("body").get("baseline_id").asString());
+		var request = message(1).get("body");
+		assertEquals(JSON.tree(BASELINE.points().stream().map(point -> List.of(point.x(), point.y())).toList()),
+			request.get("baseline"));
+		assertEquals(JSON.tree(interval(0, 0, 100).lastFrame().p()), request.get("p"));
 		assertEquals(1, message(2).get("body").get("sequence").asLong());
 		assertEquals(600, message(3).get("body").get("end_ms").asLong());
 	}
@@ -177,69 +191,26 @@ class KafkaPipelineTest {
 		assertEquals(3, sent.size()); // 시작 2(파이프라인마다) + 구간 1
 	}
 
-	/** (D-92) 적재 켬: features 뒤 같은 구간을 좌표 토픽으로 — 같은 키, 본문은 앱이 보낸 구간 그대로(valid는 있을 때만). */
 	@Test
-	void archiveSendsTheCoordinateIntervalAsItIsAfterFeatures() throws Exception {
-		when(producer.send(any(), any())).thenAnswer(call -> {
-			sent.add(call.getArgument(0));
-			return CompletableFuture.completedFuture((RecordMetadata)null);
-		});
-		var archiving = new KafkaPipeline(sessions, producer, "posture.features", "posture.keypoints", JSON,
-			Duration.ofSeconds(3), Duration.ofHours(24), Clock.fixed(Instant.parse("2026-11-10T01:00:01Z"),
-			ZoneOffset.UTC));
-		archiving.open(OWNER, SESSION);
-		var interval = interval(3, 1500, 2000);
-		assertEquals(3, archiving.frames(OWNER, SESSION, interval, BASELINE).lastSequence());
-
-		assertEquals(3, sent.size()); // 시작, features, keypoints
-		assertEquals("posture.features", sent.get(1).topic());
-		assertEquals("posture.keypoints", sent.get(2).topic());
-		assertEquals(SESSION.toString(), sent.get(2).key());
-		var keypoints = message(2);
-		sameShape("keypoints-keypoints.json", keypoints);
-		assertEquals("keypoints", keypoints.get("kind").asString());
-		var body = keypoints.get("body");
-		var item = MAPPER.readTree(Files.readString(APP.resolve("ws-features.json"))).get("items").get(0);
-		assertEquals(3, body.get("sequence").asLong());
-		assertEquals(1500, body.get("start_ms").asLong());
-		assertEquals(2000, body.get("end_ms").asLong());
-		assertEquals(item.get("phase").asString(), body.get("phase").asString());
-		assertEquals(item.get("feature_version").asString(), body.get("feature_version").asString());
-		assertEquals(item.get("frames").size(), body.get("frames").size());
-		for (int index = 0; index < item.get("frames").size(); index++) {
-			var expected = item.get("frames").get(index);
-			var actual = body.get("frames").get(index);
-			assertEquals(expected.get("t_ms").asLong(), actual.get("t_ms").asLong());
-			assertEquals(expected.get("p").isNull(), actual.get("p").isNull());
-			assertEquals(expected.has("valid"), actual.has("valid"));
-			if (!expected.get("p").isNull()) {
-				assertEquals(expected.get("p").get(0).get(0).asDouble(), actual.get("p").get(0).get(0).asDouble());
-				assertEquals(expected.get("p").get(8).get(2).asDouble(), actual.get("p").get(8).get(2).asDouble());
+	void featuresPreserveNullAndDistinguishNoObservationFromRest() throws Exception {
+		pipeline.open(OWNER, SESSION);
+		var names = List.of("ws-unmeasurable.json", "ws-no-observation.json", "ws-rest.json", "ws-away.json");
+		for (int i = 0; i < names.size(); i++) {
+			var input = (ObjectNode)MAPPER.readTree(Files.readString(APP.resolve(names.get(i))));
+			input.put("sequence", i).put("start_ms", i * 500).put("end_ms", (i + 1) * 500);
+			if (input.has("t_ms")) {
+				input.put("t_ms", i * 500 + 100);
+			}
+			pipeline.frames(OWNER, SESSION, FrameInterval.readFlat(input), BASELINE);
+			assertEquals(i + 2, sent.size());
+			var internal = message(i + 1).get("body");
+			assertEquals(input.get("phase"), internal.get("phase"));
+			assertEquals(input.has("t_ms"), internal.has("t_ms"));
+			assertEquals(input.has("p"), internal.has("p"));
+			if (input.has("p")) {
+				assertTrue(internal.get("p").isNull());
 			}
 		}
-		assertEquals(0, archiving.keypointsFailed());
-	}
-
-	/** (D-92) 적재는 기다리지 않는다 — 실패해도 구간은 받고(ack) 실패 수만 센다. 기본(스위치 꺼짐)은 보내지 않는다. */
-	@Test
-	void archiveFailureDoesNotBlockTheIntervalAndOffSendsNothing() throws Exception {
-		var callbacks = new ArrayList<Callback>();
-		when(producer.send(any(), any())).thenAnswer(call -> {
-			callbacks.add(call.getArgument(1));
-			return CompletableFuture.completedFuture((RecordMetadata)null);
-		});
-		var archiving = new KafkaPipeline(sessions, producer, "posture.features", "posture.keypoints", JSON,
-			Duration.ofSeconds(3), Duration.ofHours(24), Clock.systemUTC());
-		archiving.open(OWNER, SESSION);
-		assertEquals(0, archiving.frames(OWNER, SESSION, interval(0, 0, 100), BASELINE).lastSequence());
-		callbacks.get(0).onCompletion(null, new IllegalStateException("down"));
-		when(producer.send(any(), any())).thenThrow(new IllegalStateException("buffer full"));
-		assertEquals(1, archiving.frames(OWNER, SESSION, interval(1, 100, 200), BASELINE).lastSequence());
-		assertEquals(2, archiving.keypointsFailed());
-
-		pipeline.open(OWNER, SESSION); // 기본 생성자 = 꺼짐
-		pipeline.frames(OWNER, SESSION, interval(0, 0, 100), BASELINE);
-		verify(producer, times(2)).send(any(), any()); // 켠 파이프라인의 구간 2개뿐
 	}
 
 	@Test
@@ -277,5 +248,51 @@ class KafkaPipelineTest {
 		verify(sessions).release(OWNER, SESSION);
 		pipeline.finish(OWNER, SESSION, null); // 이미 끝났으면 다시 보내지도 표시하지도 않는다
 		verify(sessions, times(1)).release(OWNER, SESSION);
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void midnightRolloverEndsThePreviousSessionThenStartsTheNextOne() throws Exception {
+		// (D-104) session_ended(이전, 마지막 구간 끝) → 새 세션 행(SessionService) → session_started(새) 순서
+		UUID next = UUID.fromString("5d0b8f3a-1c2e-4a6b-9d7f-0e1a2b3c4d5e");
+		Instant midnight = Instant.parse("2026-11-10T15:00:00Z");
+		var nextSession = mock(LiveSession.class);
+		var nextRow = new SessionRepository.Stored(2, next, OWNER, POLICY, true, midnight, null,
+			BigDecimal.ZERO, 0, 0);
+		when(nextSession.row()).thenReturn(nextRow);
+		when(nextSession.locked(any())).thenAnswer(call -> ((Supplier<?>)call.getArgument(0)).get());
+		when(sessions.require(OWNER, next)).thenReturn(nextSession);
+		when(sessions.openRealtime(OWNER, next)).thenReturn(new SessionService.Realtime(BASELINE, true, midnight));
+		var rolled = new SessionService.Rollover(null, STARTED.plusMillis(200), next, midnight, true);
+		when(sessions.followFromKafka(OWNER, SESSION, midnight, 1000L, 200L)).thenReturn(rolled);
+
+		pipeline.open(OWNER, SESSION);
+		pipeline.frames(OWNER, SESSION, interval(0, 0, 100), BASELINE);
+		pipeline.frames(OWNER, SESSION, interval(1, 100, 200), BASELINE);
+		assertEquals(rolled, pipeline.rollover(OWNER, SESSION, midnight, 1000L));
+
+		assertEquals(5, sent.size());
+		assertEquals("session_ended", message(3).get("kind").asString());
+		assertEquals(SESSION.toString(), sent.get(3).key());
+		assertEquals(200, message(3).get("body").get("end_ms").asLong());
+		assertEquals("session_started", message(4).get("kind").asString());
+		assertEquals(next.toString(), sent.get(4).key());
+		pipeline.finish(OWNER, SESSION, null); // 이전 세션은 다시 끝내지 않음
+		assertEquals(5, sent.size());
+	}
+
+	@Test
+	void rolloverThatCannotCreateTheNextSessionReportsThePreviousEnd() throws Exception {
+		// (D-104) 이전 세션은 넘겼는데 새 행을 못 만들면 PreviousEnded(종료 위치) — 핸들러가 closed(day_changed)
+		Instant midnight = Instant.parse("2026-11-10T15:00:00Z");
+		when(sessions.followFromKafka(OWNER, SESSION, midnight, 1000L, 100L))
+			.thenThrow(ApiError.limit("live session capacity reached"));
+		pipeline.open(OWNER, SESSION);
+		pipeline.frames(OWNER, SESSION, interval(0, 0, 100), BASELINE);
+		var failed = assertThrows(MeasurementPipeline.PreviousEnded.class,
+			() -> pipeline.rollover(OWNER, SESSION, midnight, 1000L));
+		assertEquals(100, failed.endMs());
+		assertEquals("session_ended", message(2).get("kind").asString());
+		verify(sessions).release(OWNER, SESSION);
 	}
 }

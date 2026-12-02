@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
@@ -28,7 +29,10 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.posegood.api.account.AccountContracts;
+import org.posegood.api.account.AccountRepository;
 import org.posegood.api.account.AccountService;
+import org.posegood.api.account.SocialIdentityRepository;
 import org.posegood.api.policy.ThresholdPolicyRepository;
 import org.posegood.api.session.LiveSessions;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +40,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -74,6 +79,14 @@ class MySqlIntegrationTest {
 	JdbcTemplate jdbc;
 	@Autowired
 	TransactionTemplate tx;
+	@Autowired
+	AccountService accountService;
+	@Autowired
+	AccountRepository accounts;
+	@Autowired
+	SocialIdentityRepository identities;
+	@Autowired
+	PasswordEncoder passwords;
 
 	@DynamicPropertySource
 	static void properties(DynamicPropertyRegistry registry) throws Exception {
@@ -111,9 +124,11 @@ class MySqlIntegrationTest {
 			.put("threshold", 0.7);
 	}
 
-	private static ObjectNode create(UUID baseline) {
-		var body = MAPPER.createObjectNode().put("baseline_id", baseline.toString());
+	/** S1 본문: 정책 + 이 측정 직전에 찍은 기준 좌표(계획 0107 — 서버는 메모리에만 두고 DB에 저장하지 않는다). */
+	private static ObjectNode create(ObjectNode baseline) {
+		var body = MAPPER.createObjectNode();
 		body.set("policy", policy());
+		body.set("baseline", baseline.deepCopy());
 		return body;
 	}
 
@@ -146,17 +161,29 @@ class MySqlIntegrationTest {
 		return body;
 	}
 
-	private static UUID baseline(ApiClient api) throws Exception {
-		var response = api.post("/baselines", registration(0.5));
-		assertEquals(200, response.status());
-		return UUID.fromString(response.body().get("baseline_id").asString());
+	/** 측정 직전에 찍은 기준 좌표(S1 {@code baseline}, B1 {@code landmarks}와 같은 모양). B1은 부르지 않는다(계획 0107). */
+	private static ObjectNode baseline(double noseX) {
+		return (ObjectNode)registration(noseX).get("landmarks");
 	}
 
-	/** 합성 기준 좌표 UPRIGHT로 등록한 기준 자세. 실시간 측정의 {@link #frame} 치우침은 이 기준과 비교한다. */
-	private static UUID upright(ApiClient api) throws Exception {
-		var response = api.post("/baselines", registration(UPRIGHT));
-		assertEquals(200, response.status());
-		return UUID.fromString(response.body().get("baseline_id").asString());
+	/** 합성 기준 좌표 UPRIGHT. 실시간 측정의 {@link #frame} 치우침은 이 기준과 비교한다. */
+	private static ObjectNode upright() {
+		return (ObjectNode)registration(UPRIGHT).get("landmarks");
+	}
+
+	/** S1은 기준 좌표를 DB에 저장하지 않는다: 그 사용자의 세션 행 기준 칸은 모두 NULL, 기준 자세 행은 0(DB V3.0). */
+	private void assertNoBaselineStored(ApiClient api) throws Exception {
+		try (var connection = database.connect(); var statement = connection.createStatement()) {
+			var rows = statement.executeQuery("SELECT COUNT(*),SUM(baseline_posture_id IS NOT NULL)"
+				+ " FROM monitor_session WHERE user_account_id=" + api.userId);
+			assertTrue(rows.next());
+			assertTrue(rows.getInt(1) > 0);
+			assertEquals(0, rows.getInt(2));
+			var baselines = statement.executeQuery(
+				"SELECT COUNT(*) FROM baseline_posture WHERE user_account_id=" + api.userId);
+			assertTrue(baselines.next());
+			assertEquals(0, baselines.getInt(1));
+		}
 	}
 
 	/**
@@ -164,7 +191,7 @@ class MySqlIntegrationTest {
 	 *
 	 * 특징 입력(S2)은 2026-10-28 삭제했다(계획 0062). 끝난 세션의 조회 응답(S4)을 돌려준다.
 	 */
-	private JsonNode measure(ApiClient api, UUID id, UUID baseline) throws Exception {
+	private JsonNode measure(ApiClient api, UUID id, ObjectNode baseline) throws Exception {
 		assertEquals(200, api.put("/sessions/" + id, create(baseline)).status());
 		var socket = Socket.open(port);
 		socket.send(helloMessage(api, "measure", id));
@@ -189,18 +216,19 @@ class MySqlIntegrationTest {
 
 	@Test
 	void unusedRoutesAreRemoved() {
-		// 계획 0062: 앱 기능이 없는 S2·S5·S6·R2(2026-10-28)와 앱이 부르지 않는 S3·R3·C1(2026-11-12)을 지웠다.
+		// 계획 0062: 앱 기능이 없는 S2·S5·S6·R2(2026-10-28), 앱이 부르지 않는 S3·R3·C1(2026-11-12),
+		// 메일 코드 재설정으로 대신한 A6 비밀번호 변경(2026-12-01)을 지웠다.
 		var routes = new ArrayList<String>();
 		mappings.getHandlerMethods().keySet().forEach(info -> info.getPatternValues().forEach(
 			pattern -> info.getMethodsCondition().getMethods().forEach(method -> routes.add(method + " " + pattern))));
 		for (var removed : List.of(
 			"POST /sessions/{id}/features", "GET /sessions/{id}/metadata", "DELETE /sessions/{id}",
 			"POST /records", "POST /sessions/{id}/end", "DELETE /records/{id}",
-			"PUT /consents/optional-profile")) {
+			"PUT /consents/optional-profile", "PUT /auth/password")) {
 			assertFalse(routes.contains(removed), removed);
 		}
 		for (var kept : List.of(
-			"PUT /sessions/{id}", "GET /sessions/{id}", "GET /records")) {
+			"PUT /sessions/{id}", "GET /sessions/{id}", "GET /records", "POST /auth/password-reset/confirm")) {
 			assertTrue(routes.contains(kept), kept);
 		}
 	}
@@ -285,7 +313,7 @@ class MySqlIntegrationTest {
 			.put("threshold", 0.7);
 		assertEquals(200, api.put("/workspace", update).status());
 		UUID quiet = UUID.randomUUID();
-		UUID quietBaseline = upright(api);
+		var quietBaseline = upright();
 		assertEquals(200, api.put("/sessions/" + quiet, create(quietBaseline)).status());
 		var stale = client();
 		assertEquals(200, stale.login(email, "synthetic-password-1").status());
@@ -296,10 +324,10 @@ class MySqlIntegrationTest {
 			socket.send(frames(sequence, "running", 0.09));
 		}
 		socket.next("decision", "collapse_confirmed");
-		JsonNode ack;
+		JsonNode progress;
 		do {
-			ack = socket.next("ack");
-		} while (ack.get("last_sequence").asLong() != 6);
+			progress = socket.next("progress");
+		} while (progress.get("last_sequence").asLong() != 6);
 		try (var connection = database.connect(); var statement = connection.createStatement()) {
 			var alert = statement.executeQuery(
 				"SELECT m.alert_enabled,a.attempted_at FROM monitor_session m JOIN"
@@ -310,11 +338,12 @@ class MySqlIntegrationTest {
 			assertNotNull(alert.getObject(2)); // OFF여도 판정 엔진의 알림 시도 이력은 남는다.
 		}
 
-		var change = MAPPER.createObjectNode()
-			.put("current_password", "synthetic-password-1")
-			.put("new_password", "synthetic-password-2");
-		assertEquals(204, api.put("/auth/password", change).status());
-		// 그 계정의 refresh 토큰이 모두 철회됐다(V2.6, ADR 0031).
+		// V2.8: 비밀번호는 local_credential 한 행에만 있다.
+		assertEquals(1, jdbc.queryForObject(
+			"SELECT COUNT(*) FROM local_credential WHERE user_account_id=?", Integer.class, api.userId));
+
+		// 탈퇴 접수: 그 계정의 refresh 토큰이 모두 철회되고(V2.6, ADR 0031) 열린 실시간 연결도 닫힌다.
+		assertEquals(204, api.delete("/auth/account", null).status());
 		try (var connection = database.connect();
 			var query = connection.prepareStatement(
 				"SELECT COUNT(*),SUM(revoked_at IS NULL) FROM refresh_token WHERE user_account_id=?")) {
@@ -324,12 +353,63 @@ class MySqlIntegrationTest {
 			assertTrue(row.getInt(1) >= 2);
 			assertEquals(0, row.getInt(2));
 		}
-		// access 토큰은 철회하지 않는다: 남은 시간(최대 30분)은 통하고, 로그인 유지(refresh)는 바로 막힌다.
-		assertEquals(200, stale.get("/auth/me").status());
 		assertEquals(401, stale.refresh().status());
 		assertEquals("unauthorized", socket.next("closed").get("reason").asString());
+	}
+
+	/**
+	 * V2.8(계획 0096): 비밀번호 없는 계정(Discord 가입)은 local_credential 행이 없고, 비밀번호 변경·재설정으로 새로 만들지
+	 * 않는다. 저장소의 비밀번호 바꾸기도 행이 없으면 예외로 끝나 같은 트랜잭션이 되돌아간다.
+	 * 비밀번호 행·소셜 연결은 계정 행을 지우면 함께 지워진다(FK-31·FK-29 CASCADE).
+	 */
+	@Test
+	void passwordlessAccountNeverGainsAPasswordAndCredentialsGoWithTheAccount() throws Exception {
+		String email = email();
+		var consents = List.of("TERMS", "ACCOUNT_INFO", "POSE_COORDINATES", "MEASUREMENT_RECORD", "AGE_14_OVER",
+			"OPTIONAL_PROFILE").stream().map(type -> new AccountContracts.Consent(type, "service-v2")).toList();
+		var account = accountService.registerSocial(email, new AccountContracts.Profile("합성 소셜", 30, "합성 시험"),
+			consents, SocialIdentityRepository.DISCORD, "synthetic-" + UUID.randomUUID(), identities);
+		long id = account.id();
+		assertFalse(account.hasPassword());
+		assertEquals(0, credentials(id));
 		assertEquals(401, client().login(email, "synthetic-password-1").status());
-		assertEquals(200, client().login(email, "synthetic-password-2").status());
+
+		// 재설정 완료(applyResetPassword)와 같은 저장 경로: 행이 없으면 실패하고, 같은 트랜잭션의 다른 변경도 되돌아간다.
+		assertThrows(IllegalStateException.class, () -> tx.executeWithoutResult(status -> {
+			jdbc.update("UPDATE user_account SET display_name='되돌려져야 함' WHERE user_account_id=?", id);
+			accounts.changePassword(id, passwords.encode("synthetic-password-1"));
+		}));
+		assertFalse(accounts.find(id).hasPassword());
+		assertEquals("합성 소셜", accounts.find(id).profile().name());
+		assertEquals(0, credentials(id));
+
+		// 탈퇴 접수 뒤 최종 삭제(Spark J3의 마지막 두 단계)는 social_identity를 따로 지우지 않아도 된다.
+		tx.executeWithoutResult(status -> accounts.close(id, LocalDateTime.now()));
+		deleteClosed(id);
+		assertEquals(0, jdbc.queryForObject(
+			"SELECT COUNT(*) FROM social_identity WHERE user_account_id=?", Integer.class, id));
+
+		// 비밀번호 계정은 행 하나로 시작하고, 탈퇴 뒤 최종 삭제로 local_credential도 함께 지워진다.
+		String other = email();
+		var api = client();
+		assertEquals(200, api.register(other).status());
+		long owner = jdbc.queryForObject(
+			"SELECT user_account_id FROM user_account WHERE login_email=?", Long.class, other);
+		assertEquals(1, credentials(owner));
+		assertEquals(204, api.delete("/auth/account", null).status());
+		deleteClosed(owner);
+		assertEquals(0, credentials(owner));
+	}
+
+	private int credentials(long id) {
+		return jdbc.queryForObject("SELECT COUNT(*) FROM local_credential WHERE user_account_id=?", Integer.class, id);
+	}
+
+	/** Spark J3의 마지막 두 단계(삭제 요청 행, 계정 행)만 흉내 낸다. 측정 기록이 없는 계정에만 쓴다. */
+	private void deleteClosed(long id) {
+		jdbc.update("DELETE FROM deletion_request WHERE user_account_id=?", id);
+		assertEquals(1, jdbc.update(
+			"DELETE FROM user_account WHERE user_account_id=? AND account_status='CLOSED'", id));
 	}
 
 	private HttpRequest preflight(String path, String origin, String headers) {
@@ -392,8 +472,7 @@ class MySqlIntegrationTest {
 		String email = email();
 		api.register(email);
 		UUID id = UUID.randomUUID();
-		UUID baseline = upright(api);
-		var view = measure(api, id, baseline);
+		var view = measure(api, id, upright());
 
 		assertTrue(view.get("ended").asBoolean());
 		var summary = view.get("summary");
@@ -485,7 +564,10 @@ class MySqlIntegrationTest {
 		assertEquals(6, rebuilt.get("valid").asDouble());
 		assertEquals(3, rebuilt.get("good").asDouble());
 		assertTrue(rebuilt.get("server").get("confirmed").asBoolean());
-		assertEquals(baseline.toString(), rebuilt.get("server").get("baselineId").asString());
+		// 기준 UUID는 저장하지 않고 세션 UUID에서 계산한다(계획 0107).
+		assertEquals(org.posegood.api.session.BaselineIds.of(id).toString(),
+			rebuilt.get("server").get("baselineId").asString());
+		assertNoBaselineStored(api);
 		var rebuiltView = rebuilt.get("server").get("view");
 		assertEquals(view.get("summary"), rebuiltView.get("summary"));
 		assertEquals(view.get("events").size(), rebuiltView.get("events").size());
@@ -516,7 +598,7 @@ class MySqlIntegrationTest {
 		var api = client();
 		api.register(email());
 		UUID id = UUID.randomUUID();
-		assertEquals(200, api.put("/sessions/" + id, create(upright(api))).status());
+		assertEquals(200, api.put("/sessions/" + id, create(upright())).status());
 		String path = "/sessions/" + id;
 
 		// 저장 전: 메모리의 빈 상태(D-57 ⑧ 전 kafka 응답 재현 — 이 시험은 local이라 받아 둔 결과가 없다).
@@ -569,39 +651,36 @@ class MySqlIntegrationTest {
 	void baselinesOwnershipLossAndInferenceFailure() throws Exception {
 		var api = client();
 		api.register(email());
-		UUID first = baseline(api);
+		var first = baseline(0.5);
 		UUID firstSessionId = UUID.randomUUID();
 		UUID secondSessionId = UUID.randomUUID();
 		assertEquals(200, api.put("/sessions/" + firstSessionId, create(first)).status());
 		assertEquals(200, api.put("/sessions/" + firstSessionId, create(first)).status());
+		// 같은 세션 재전송은 처음 받은 좌표와 같아야 한다(계획 0107).
+		assertEquals(409, api.put("/sessions/" + firstSessionId, create(baseline(0.51))).status());
 		var otherPolicy = create(first);
 		((ObjectNode)otherPolicy.get("policy")).put("hold_ms", 4000);
 		assertEquals(409, api.put("/sessions/" + firstSessionId, otherPolicy).status());
-		UUID second = baseline(api);
-		assertEquals(200, api.put("/sessions/" + secondSessionId, create(second)).status());
-		assertEquals(409, api.put("/sessions/" + UUID.randomUUID(), create(first)).status());
-		// 과거 기준은 불변이며 세션 FK가 각각 원래 기준을 가리킨다.
-		try (var connection = database.connect(); var statement = connection.createStatement()) {
-			var rows = statement.executeQuery("SELECT b.baseline_posture_id,b.nose_x,b.right_shoulder_y "
-				+ "FROM baseline_posture b WHERE user_account_id=" + api.userId + " ORDER BY baseline_posture_id");
-			for (var expected : List.of(first, second)) {
-				assertTrue(rows.next());
-				assertEquals(expected,
-					org.posegood.api.session.BaselineRepository.publicId(Long.parseLong(api.userId), rows.getLong(1)));
-				assertEquals(new BigDecimal("0.50000"), rows.getBigDecimal(2));
-				assertEquals(new BigDecimal("0.62346"), rows.getBigDecimal(3));
-			}
-			assertFalse(rows.next());
-		}
-		try (var connection = database.connect(); var statement = connection.createStatement()) {
-			var rows = statement
-				.executeQuery("SELECT baseline_posture_id FROM monitor_session WHERE client_session_uuid='"
-					+ firstSessionId + "'");
-			assertTrue(rows.next());
-			assertEquals(first,
-				org.posegood.api.session.BaselineRepository.publicId(Long.parseLong(api.userId), rows.getLong(1)));
-		}
-		assertEquals(second.toString(), api.get("/baselines/current").body().get("baseline_id").asString());
+		// S1 직후 연결 전 유예에도 다른 세션은 막는다. 첫 세션을 정상 종료하면 새 측정을 시작할 수 있다.
+		var reserved = api.put("/sessions/" + secondSessionId, create(first));
+		assertEquals(409, reserved.status());
+		assertEquals("MEASUREMENT_IN_PROGRESS", reserved.body().get("code").asString());
+		var closing = Socket.open(port);
+		closing.send(helloMessage(api, "measure", firstSessionId));
+		closing.next("ready");
+		var measuring = api.put("/sessions/" + secondSessionId, create(first));
+		assertEquals(409, measuring.status());
+		assertEquals("MEASUREMENT_IN_PROGRESS", measuring.body().get("code").asString());
+		closing.send(endMessage(0));
+		closing.next("decision", "session_ended");
+		assertEquals("ended", closing.next("closed").get("reason").asString());
+		// 다음 측정은 새로 찍은 기준으로 시작한다. 기준은 세션마다 따로이고 DB에는 남지 않는다(계획 0107).
+		assertEquals(200, api.put("/sessions/" + secondSessionId, create(baseline(0.52))).status());
+		var busy = api.put("/sessions/" + UUID.randomUUID(), create(first));
+		assertEquals(409, busy.status());
+		assertEquals("MEASUREMENT_IN_PROGRESS", busy.body().get("code").asString());
+		assertNoBaselineStored(api);
+		assertEquals(404, api.get("/baselines/current").status());
 		var missingSetup = MAPPER.createObjectNode();
 		missingSetup.set("policy", policy());
 		assertEquals(400, api.put("/sessions/" + UUID.randomUUID(), missingSetup).status());
@@ -626,7 +705,7 @@ class MySqlIntegrationTest {
 		}
 		assertEquals(-1, api.get("/sessions/" + secondSessionId).body().get("last_sequence").asLong());
 		socket.send(frames(1, "running", 0.09));
-		assertEquals(1, socket.next("ack").get("last_sequence").asLong());
+		assertEquals(1, socket.next("observation").get("observation").get("sequence").asLong());
 
 		// 재시작하면 판정 상태가 사라진다: 행은 남고 API는 404 SESSION_LOST로 답한다.
 		live.remove(secondSessionId, "session_lost");
@@ -634,14 +713,8 @@ class MySqlIntegrationTest {
 		assertEquals(404, lost.status());
 		assertEquals("SESSION_LOST", lost.body().get("code").asString());
 
-		// 진행 중 세션은 앱처럼 WS end로 끝낸다(S3 세션 종료 REST는 2026-11-12 삭제). 판정 상태를 잃은 세션 행은
-		// 닫는 경로가 없어 기록 목록에 나오지 않는다(기록 저장 R2가 닫던 것, 2026-10-28 삭제 — 계획 0062 남은 일).
-		var closing = Socket.open(port);
-		closing.send(helloMessage(api, "measure", firstSessionId));
-		closing.next("ready");
-		closing.send(endMessage(0));
-		closing.next("decision", "session_ended");
-		assertEquals("ended", closing.next("closed").get("reason").asString());
+		// 첫 세션은 정상 종료됐고, 판정 상태를 잃은 두 번째 세션 행은 닫는 경로가 없어 기록 목록에 나오지 않는다
+		// (기록 저장 R2가 닫던 것, 2026-10-28 삭제 — 계획 0062 남은 일).
 		try (var connection = database.connect(); var statement = connection.createStatement()) {
 			var rows = statement.executeQuery(
 				"SELECT client_session_uuid,ended_at FROM monitor_session WHERE"
@@ -697,7 +770,10 @@ class MySqlIntegrationTest {
 		var api = client();
 		api.register(email());
 		assertEquals(404, api.get("/baselines/current").status());
-		assertEquals(409, api.put("/sessions/" + UUID.randomUUID(), create(UUID.randomUUID())).status());
+		// 옛 S1 본문({policy, baseline_id})은 기준 좌표가 없어 400이다(계획 0107 — 새 FE와 같은 때 배포).
+		var oldShape = MAPPER.createObjectNode().put("baseline_id", UUID.randomUUID().toString());
+		oldShape.set("policy", policy());
+		assertEquals(400, api.put("/sessions/" + UUID.randomUUID(), oldShape).status());
 		var registration = registration(0.5);
 		var before = java.time.Instant.now().minusSeconds(1);
 		var saved = api.post("/baselines", registration);
@@ -717,10 +793,9 @@ class MySqlIntegrationTest {
 		assertNotEquals(saved.body().get("baseline_id").asString(), second.body().get("baseline_id").asString());
 		registration.remove("registration_id");
 		assertEquals(400, api.post("/baselines", registration).status());
-		UUID baseline = UUID.fromString(second.body().get("baseline_id").asString());
 		UUID id = UUID.randomUUID();
 		String path = "/sessions/" + id;
-		assertEquals(200, api.put(path, create(baseline)).status());
+		assertEquals(200, api.put(path, create(baseline(0.5))).status());
 		// 구간 없이 끝낸 측정도 WS end로 닫힌다(S3 세션 종료 REST는 2026-11-12 삭제). API는 daily_stat에 쓰지 않는다.
 		var socket = Socket.open(port);
 		socket.send(helloMessage(api, "measure", id));
@@ -745,7 +820,7 @@ class MySqlIntegrationTest {
 		var api = client();
 		String email = email();
 		api.register(email);
-		measure(api, UUID.randomUUID(), upright(api));
+		measure(api, UUID.randomUUID(), upright());
 		// 비밀번호 없이 본문 없이 받는다(BE-25). 실수는 앱의 확인 창이 막는다.
 		assertEquals(204, api.delete("/auth/account", null).status());
 
@@ -780,7 +855,7 @@ class MySqlIntegrationTest {
 
 	/**
 	 * BE-25: 탈퇴는 비밀번호를 확인하지 않는다. 옛 앱이 보내는 {@code password} 본문은 틀린 값이어도 무시하고 받고,
-	 * 비밀번호 없는 계정(Discord 가입과 같은 고정값)도 로그인 상태만으로 탈퇴한다.
+	 * 비밀번호 없는 계정(Discord 가입처럼 {@code local_credential} 행 없음)도 로그인 상태만으로 탈퇴한다.
 	 */
 	@Test
 	void withdrawalNeedsNoPasswordAndIgnoresAnOldAppBody() throws Exception {
@@ -794,7 +869,8 @@ class MySqlIntegrationTest {
 		var social = client();
 		String other = email();
 		social.register(other);
-		jdbc.update("UPDATE user_account SET password_hash=? WHERE login_email=?", AccountService.NO_PASSWORD, other);
+		jdbc.update("DELETE c FROM local_credential c JOIN user_account u ON u.user_account_id=c.user_account_id"
+			+ " WHERE u.login_email=?", other);
 		assertEquals(204, social.delete("/auth/account", null).status());
 		assertEquals("CLOSED", jdbc.queryForObject(
 			"SELECT account_status FROM user_account WHERE login_email=?", String.class, other));
@@ -855,20 +931,46 @@ class MySqlIntegrationTest {
 			.put("access_token", api.accessToken());
 	}
 
+	/** 신형은 동일한 합성 좌표 한 장을 평탄화하고 낮은 visibility도 서버에서 채점하도록 확인한다. */
+	private static ObjectNode frames(long sequence, Double shift, boolean flat) {
+		var legacy = frames(sequence, "running", shift);
+		if (!flat) {
+			return legacy;
+		}
+		var item = legacy.get("items").get(0);
+		var frame = item.get("frames").get(0);
+		var message = MAPPER.createObjectNode().put("type", "features").put("sequence", sequence)
+			.put("start_ms", sequence * 500).put("end_ms", sequence * 500 + 500)
+			.put("phase", shift == null ? "unmeasurable" : "running").put("t_ms", sequence * 500);
+		message.set("p", frame.get("p"));
+		if (shift != null) {
+			for (var joint : message.get("p")) {
+				((tools.jackson.databind.node.ArrayNode)joint).set(2, 0.1);
+			}
+		}
+		return message;
+	}
+
 	private static ObjectNode endMessage(long endMs) {
 		return MAPPER.createObjectNode().put("type", "end").put("end_ms", endMs);
 	}
 
 	@Test
 	void realtimeV2MeasuresUntilEnd() throws Exception {
+		measureUntilEnd(false);
+	}
+
+	@Test
+	void flatRealtimeMeasuresUntilEnd() throws Exception {
+		measureUntilEnd(true);
+	}
+
+	private void measureUntilEnd(boolean flat) throws Exception {
 		var api = client();
 		api.register(email());
 
-		// 자세 등록은 B1뿐이다(WebSocket 등록은 2026-10-27 삭제). 합성 기준 좌표 UPRIGHT를 앱이 낸 평균으로 보낸다.
-		var registration = registration(UPRIGHT);
-		var saved = api.post("/baselines", registration);
-		assertEquals(200, saved.status());
-		UUID baseline = UUID.fromString(saved.body().get("baseline_id").asString());
+		// 기준 좌표는 S1에 싣는다(계획 0107, WebSocket 등록은 2026-10-27 삭제). 합성 기준 좌표 UPRIGHT를 앱이 낸 평균으로 보낸다.
+		var baseline = upright();
 
 		// WebSocket 등록을 요청하면 계약 위반으로 닫는다.
 		var calibration = Socket.open(port);
@@ -879,10 +981,14 @@ class MySqlIntegrationTest {
 		UUID id = UUID.randomUUID();
 		assertEquals(200, api.put("/sessions/" + id, create(baseline)).status());
 		var socket = Socket.open(port);
-		socket.send(helloMessage(api, "measure", id));
+		var hello = helloMessage(api, "measure", id);
+		if (flat) {
+			hello.remove("schema_version");
+		}
+		socket.send(hello);
 		assertEquals(id.toString(), socket.next("ready").get("session_id").asString());
 		for (long sequence = 0; sequence < 7; sequence++) {
-			socket.send(frames(sequence, "running", 0.09));
+			socket.send(frames(sequence, 0.09, flat));
 		}
 		var observation = socket.next("observation").get("observation");
 		assertEquals("4.0", observation.get("schema_version").asString());
@@ -900,11 +1006,11 @@ class MySqlIntegrationTest {
 		var decision = socket.next("decision", "collapse_confirmed");
 		assertEquals(3000, decision.get("event").get("timestamp_ms").asLong());
 		assertFalse(decision.has("session_id"));
-		JsonNode ack;
+		JsonNode progress;
 		do {
-			ack = socket.next("ack");
-		} while (ack.get("last_sequence").asLong() != 6);
-		socket.send(frames(7, "running", null));
+			progress = socket.next("progress");
+		} while (progress.get("last_sequence").asLong() != 6);
+		socket.send(frames(7, null, flat));
 		JsonNode unmeasurable;
 		do {
 			unmeasurable = socket.next("observation").get("observation");
@@ -915,7 +1021,6 @@ class MySqlIntegrationTest {
 		assertEquals(0, unmeasurable.get("hold_ms").asLong());
 		assertEquals(0, unmeasurable.get("recovery_ms").asLong());
 		assertEquals("unmeasurable", unmeasurable.get("invalid_reason").asString());
-		JsonNode progress;
 		do {
 			progress = socket.next("progress");
 		} while (progress.get("last_sequence").asLong() != 7);
@@ -933,14 +1038,15 @@ class MySqlIntegrationTest {
 		assertEquals("session_lost", again.next("closed").get("reason").asString());
 
 		try (var connection = database.connect(); var statement = connection.createStatement()) {
+			// 기준 좌표는 측정 동안 메모리에만 있고 DB에는 남지 않는다(계획 0107).
 			var row = statement.executeQuery(
-				"SELECT COUNT(*),MAX(b.nose_x),MAX(b.right_shoulder_x) FROM baseline_posture b JOIN"
-					+ " monitor_session m ON m.user_account_id=b.user_account_id WHERE"
-					+ " m.client_session_uuid='" + id + "'");
+				"SELECT COUNT(*) FROM baseline_posture WHERE user_account_id=" + api.userId);
 			assertTrue(row.next());
-			assertEquals(1, row.getInt(1));
-			assertEquals(0, new BigDecimal("0.51234").compareTo(row.getBigDecimal(2)));
-			assertEquals(0, new BigDecimal("0.36012").compareTo(row.getBigDecimal(3)));
+			assertEquals(0, row.getInt(1));
+			var reference = statement.executeQuery(
+				"SELECT baseline_posture_id IS NULL FROM monitor_session WHERE client_session_uuid='" + id + "'");
+			assertTrue(reference.next());
+			assertTrue(reference.getBoolean(1));
 
 			var session = statement.executeQuery(
 				"SELECT monitor_session_id,started_at,ended_at,good_sec FROM monitor_session"
@@ -975,18 +1081,17 @@ class MySqlIntegrationTest {
 		var api = client();
 		api.register(email());
 		UUID id = UUID.randomUUID();
-		UUID baseline = baseline(api);
-		assertEquals(200, api.put("/sessions/" + id, create(baseline)).status());
+		assertEquals(200, api.put("/sessions/" + id, create(baseline(0.5))).status());
 		var socket = Socket.open(port);
 		socket.send(helloMessage(api, "measure", id));
 		socket.next("ready");
 		for (long sequence = 0; sequence < 4; sequence++) {
 			socket.send(frames(sequence, "running", 0.0));
 		}
-		JsonNode ack;
+		JsonNode progress;
 		do {
-			ack = socket.next("ack");
-		} while (ack.get("last_sequence").asLong() != 3);
+			progress = socket.next("progress");
+		} while (progress.get("last_sequence").asLong() != 3);
 		socket.abort();
 
 		long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
@@ -1030,6 +1135,7 @@ class MySqlIntegrationTest {
 				if (message == null) {
 					continue;
 				}
+				assertNotEquals("ack", message.get("type").asString());
 				if (!type.equals(message.get("type").asString())) {
 					continue;
 				}

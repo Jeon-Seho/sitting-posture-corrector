@@ -38,6 +38,14 @@ class JdbcServiceDbProbe implements ServiceDbProbe {
 	}
 
 	@Override
+	public List<String> notNullColumns(String schema, String table) {
+		return jdbc.queryForList(
+			"SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?"
+				+ " AND IS_NULLABLE = 'NO'",
+			String.class, schema, table);
+	}
+
+	@Override
 	public Optional<Long> policyIdByValues(String schema, DefaultPolicy policy) {
 		List<Long> ids = jdbc.queryForList(
 			"SELECT threshold_policy_id FROM `" + schema + "`.threshold_policy"
