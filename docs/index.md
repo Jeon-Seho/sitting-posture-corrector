@@ -36,9 +36,7 @@
 - [kafka 모드에서 끝낸 측정이 「측정 중」으로 남는 문제](plans/active/0098-kafka-measurement-release.md)(0098, BE, 11/19, D-98): 같은 계정의 새 측정이 409로 막히던 것을 고침. 단위 시험 완료, 서버 kafka 모드 통신 시험 전.
 - [실시간 판정 Kafka 전환](plans/active/0031-realtime-kafka-transition.md)(0031, 아키텍처 v5.2): API 안 판정을 Kafka 경로로 옮기는 단계·담당·차이 목록. 지운 계획 0022를 대신한다.
 - [Spark 배치 J2 → J3 → J1](plans/active/0085-spark-batch-jobs.md)(0085, DevOps/BE, 11/01): 일별 통계 `daily_stat`(J2, 매일 00:10)·탈퇴 최종 삭제(J3, 04:00)·HDFS 적재(J1, 매시간). 실행·cron은 [bigdata/README.md](../bigdata/README.md).
-- [데스크톱 앱 사용자 시나리오 확인표](design/fe/desktop-app-scenario-check.md)(FE, 11/29): 가입·로그인·측정·기록·탈퇴 등 10가지(A~J). 11/29 로컬 시험 결과를 가설로 두고 11/30 운영·설치판·실제 카메라로 확인.
 - [FE 예외 처리 모음](design/fe/fe-exception-log.md)(FE, 11/13): 오류·예외 때 띄우는 화면과 문구를 사용자 입장으로 나눔(A 사용자가 해결, B 기다리거나 다시, C 알 수도 고칠 수도 없음, D 규칙 안내), 그 안을 그림 있는 오류 화면과 그림 없는 안내로.
-- [FE 예외 처리 방안](design/fe/fe-exception-handling-plan.md)(FE, 11/11~): 서버가 늦거나 결과를 잃었을 때의 앱 동작. 해결할 문제: 끝내 저장되지 않는 기록(S4 404는 오류 화면, 이 기기에는 남기지 않음). 지금 동작(종료 뒤 5초·`stalled`·저장 중 표시·늦은 결과 안내·강제 종료), D-57 회의에 낸 BE 요청·시험 항목.
 - [백엔드 재작성](plans/active/0026-backend-v2-rebuild.md): DB V2.2·프론트 계약 기준 단일 API. [서비스 DB 전환(V1.1)](removed-docs.md)은 이 계획으로 대체됐다.
 - [프론트–API v2 연결](plans/active/0027-frontend-backend-v2-connection.md): 되돌린 프론트를 계정·기준 자세·세션 v2와 DB V2.3에 다시 잇는 수정 목록. FE 설계(실시간 v2·WS 자세 등록)와 다른 곳은 [계획 0029](plans/completed/0029-merge-backend-data-platform.md) D1~D9.
 - [백엔드 Java 17·Spring Boot 4·Gradle 전환](plans/active/0028-backend-java17-boot4-gradle.md)([ADR 0020](decisions/0020-single-api-decision-engine.md) 1절): 백엔드·개발 도구 변경과 Docker·CI 팀원 작업 요청.
@@ -56,9 +54,9 @@
   - BE: [ADR 0020 판정은 API 하나 안에서(구조·시간 정책·특징·계정)](decisions/0020-single-api-decision-engine.md) / 서버 운영: [ADR 0015 Compose·배포](decisions/0015-compose-and-deployment.md)
   - ML: [ADR 0007 추적 모델과 수집](decisions/0007-lite-pose-tracker.md), [ADR 0047 이탈 확률을 서버가 좋음/나쁨으로](decisions/0047-posture-from-deviation-probability.md)(채택 10/30 BE, 10/31 ADR 0045 2클래스에 맞춤), [ADR 0054 프레임 RF 서비스 추론](decisions/0054-frame-rf-service-inference.md) / 공통: [ADR 0001 하네스](decisions/0001-repository-harness.md), [ADR 0009 검증 진입점](decisions/0009-cross-platform-dev-entry.md)
 - **기능 명세:** [FE 기능 명세](design/fe/fe-feature-spec.md) — 앱 기능, 시작·종료 상태, 구현 상태.
-- **연동 명세:** [앱 ↔ 입출구 서버 연동 명세](design/fe/api-ws-spec.md) — 필드·본문은 [BE API 명세](design/api-spec.md), 이 문서는 앱이 언제 부르고 어떻게 움직이는지(10/22 정리). 로그인·설정·기록·자세 등록(B1)은 REST, 실시간 판정은 WebSocket `/realtime`.
+- **연동 명세:** [앱 ↔ 입출구 서버 연동 명세](design/fe/api-ws-spec.md) — 필드·본문은 [BE API 명세](design/api-spec.md), 이 문서는 앱이 언제 부르고 어떻게 움직이는지(10/22 정리). 로그인·설정·기록·측정 시작(S1, 기준 자세 9점 포함)은 REST, 실시간 판정은 WebSocket `/realtime`.
 - **계약:** [WebSocket](../contracts/realtime/realtime-ws.schema.json)·[합성 예시](../contracts/realtime/examples-ws/), [좌표 구간](../contracts/realtime/frames/posture-frames.schema.json).
-- **FE 제안서:** [서버 판정 이전과 연동](design/fe/fe-server-proposal.md) — 0장 다른 파트에 요청(요구 1~12, 급한 순), 1장 FE 할 일, 2장 지금 FE·서버·DB·배포 구조, 3장 FE가 정한 앱 동작, 4장 판정 규칙과 시험 데이터.
+- **FE 제안서:** [서버 판정 이전과 연동](design/fe/fe-server-proposal.md) — 0장 다른 파트에 요청(12/02 기준 남은 요구 11·13, 닫은 요구 목록), 1장 FE 할 일과 지금 하지 않는 것, 2장 지금 FE·서버·DB·배포 구조, 3장 FE가 정한 앱 동작, 4장 판정 규칙과 시험 데이터.
 - **배포:** [도메인 + Vercel + Cloudflare 터널](design/fe/fe-server-proposal.md)(FE 제안서 2.4, 10/29 공개 연결 끝남, 남은 일은 0·1장) — 화면은 Vercel(`app.`), 서버는 DevOps의 이름 있는 터널(`api.`). 운영 화면은 포크 develop을 Vercel이 배포한다(FE 제안서 2.4). BE와 다른 곳은 [FE 제안서](design/fe/fe-server-proposal.md) 0장.
 - **동의:** [FE 기능 명세 회원가입](design/fe/fe-feature-spec.md#회원가입) — 회원가입 2단계(약관 동의 C1~C6 → 계정 정보, 12/01 자세 등록 단계 삭제 — ADR 0055), 보유 기간 탈퇴 후 30일.
 - **10/12~14 결정 요약(통계 표시 10/22 보완):** 가입·프로필 입력은 서버와 같게 이름 1~30자(FE·BE·DB 모두), 나이 14~120, 비밀번호 72바이트는 앱이 검사하고 12자 검사는 서버를 붙일 때 켠다(10/14). 판정 불가는 측정이 안 되는 모든 경우를 넓게 하나로(앱이 `valid:false`, DB `UNMEASURABLE`). 세션 판정·사건·요약과 어제까지의 일별 통계는 서버가 계산한다. 방금 끝난 세션은 결과 화면에 따로 표시하고, 오늘 목록·합산·달력·그래프는 로컬에 수집한 서버 결과로 표시한다. 기간 화면은 서버의 과거 통계와 로컬 오늘 값을 함께 사용한다. **11/13 바뀜:** 기록은 오늘 것까지 R1 하나로 보고 이 기기에 모으지 않으며, 판정 불가 프레임은 `valid:false` 없이 `p: null`만 보낸다([연동 명세 4.5](design/fe/api-ws-spec.md#45-기록통계-r1r1bt1), ADR 0027). 카메라는 640×480 고정(팀 결정). 5분 미만 세션도 저장하고 "붕괴까지 걸린 시간" 통계에서만 뺀다(DB V2.3, 10/14 정정). 기록·달력 화면은 lellon0403 담당(10/14 개편). 계정 서버 연결(F12)은 BE 담당(10/14).
@@ -70,7 +68,7 @@
 - **측정 중 WS 줄이기·결과는 API로:** [계획 0059](plans/completed/0059-slim-realtime-results-over-api.md)(10/27 제안, 두 단계, 팀장·BE와 정하기 전. 정한 것: 측정 시계는 앱이 전체 시간으로, 측정 중 `keep_rate` 남김, S1 `policy` 빼기 BE-11): 측정 중에는 점수·판정 불가·`alerting`·`keep_rate`·알림만, 나머지는 끝난 뒤 S4로. 측정 시간은 앱이 더함
 - **빠른 점수 전송·지속 이탈 판정:** [계획 0084](plans/active/0084-server-3s-frame-batch-inference.md)(11/02 방향 변경, 구현 전): 추론 결과에서 점수는 빠르게 FE에 전달하고, 판정 서버는 촬영 시각 `t_ms`로 이탈 지속을 별도 판정한다. 기존 구현은 결과를 약 3초 모아 처리한다. 새 메시지 계약·FE 연동과 검증은 남았다.
 - **데스크톱 작은 카메라 창:** [계획 0057](plans/active/0057-native-camera-window-and-design-review.md)(lellon0403, develop PR #64, 10/26): 주소 없는 Electron 창, 접기·앱으로 돌아가기. V3의 [계획 0055](plans/active/0055-desktop-camera-window.md)는 10/27 이것으로 바꿈
-- **카메라 여러 대:** [내장 + USB 카메라](plans/active/0053-multiple-cameras.md)(0053, 10/16: 측정하기에서 메인 카메라 선택, 기준 자세는 카메라와 상관없이 하나, 쓰던 카메라가 빠지면 측정 종료·저장. 10/21부터 기준 자세는 서버(B1·B2)에 있고, 앱이 닫힌 측정은 서버가 저장한다. 남은 것: 외장 자동 우선, 꽂으면 알림, 640×480 아니면 시작 안 함).
+- **카메라 여러 대:** [내장 + USB 카메라](plans/active/0053-multiple-cameras.md)(0053, 10/16: 측정하기에서 메인 카메라 선택, 기준 자세는 카메라와 상관없이 하나, 쓰던 카메라가 빠지면 측정 종료·저장. 12/01부터 기준 자세는 측정마다 등록해 S1에 싣고(ADR 0055), 앱이 닫힌 측정은 서버가 저장한다. 남은 것: 외장 자동 우선, 꽂으면 알림, 640×480 아니면 시작 안 함).
 - **기본 검사:** [품질 기준](quality.md), [과거 실패 분석](plans/active/0030-make-check-failures.md)의 smoke 복구 과제는 삭제 결정으로 대체했다. 빌드는 BE 설정(Gradle Wrapper)을 따른다.
 - **명령과 검사:** [개발 흐름](development.md)·[품질 기준](quality.md)·[frontend README](../frontend/README.md)(FE 작업 명령과 검사 문서는 10/30 지움, [지운 문서 기록](removed-docs.md)), 설치할 프로그램 [requirements-front.txt](../requirements-front.txt).
 - **수집:** 자세 데이터 수집 CSV는 [v3](research/guided-collection-v2.md). 측정 결과 내보내기([session-export](research/session-export.md))는 10/21 앱에서 지웠다(예전 파일을 읽을 때만).

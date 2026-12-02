@@ -51,7 +51,7 @@ class FakeSocket implements SocketLike {
     this.onclose?.({})
   }
   features() {
-    return this.sent.filter((m) => m.type === 'features').map((m) => (m.items as Record<string, unknown>[])[0])
+    return this.sent.filter((m) => m.type === 'features').map(({ type: _type, ...interval }) => interval as Record<string, unknown>)
   }
 }
 
@@ -115,7 +115,7 @@ describe('server measurement over /realtime (synthetic server only)', () => {
     expect(init.headers).toMatchObject({ Authorization: 'Bearer access', 'X-PoseGood-User-Id': '7' })
     expect(socket.url).toBe('wss://app.example.test/api/realtime')
     expect(socket.sent).toEqual([
-      { type: 'hello', schema_version: '2.0', purpose: 'measure', session_id: SESSION, access_token: 'access' },
+      { type: 'hello', purpose: 'measure', session_id: SESSION, access_token: 'access' },
     ])
   })
 
@@ -168,15 +168,10 @@ describe('server measurement over /realtime (synthetic server only)', () => {
     const sent = socket.features()
     // 12 frames: each interval ends when the next frame arrives, the last one is still open.
     expect(sent.map((b) => b.sequence)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
-    expect(sent[0]).toMatchObject({
-      schema_version: '3.0',
-      feature_version: 'keypoints-9-v1',
-      start_ms: 0,
-      end_ms: 100,
-      phase: 'running',
-    })
-    expect(sent.every((b) => (b.frames as unknown[]).length === 1)).toBe(true)
-    expect(socket.sent.filter((m) => m.type === 'features').every((m) => (m.items as unknown[]).length === 1)).toBe(true)
+    expect(sent[0]).toMatchObject({ start_ms: 0, end_ms: 100, phase: 'running', t_ms: 0 })
+    // Flattened: one frame at the top level, no items/frames and no contract version.
+    expect(socket.sent.filter((m) => m.type === 'features').every((m) => !('items' in m) && !('schema_version' in m))).toBe(true)
+    expect(sent.every((b) => (b.p as unknown[]).length === 9)).toBe(true)
   })
 
   it('marks frames the app cannot place and sends rest without frames while paused', async () => {
@@ -190,9 +185,8 @@ describe('server measurement over /realtime (synthetic server only)', () => {
     live.tick()
     live.resume()
     const [first, rest] = socket.features()
-    expect(first).toMatchObject({ phase: 'running', end_ms: 300 })
-    expect((first.frames as Record<string, unknown>[])[0]).toEqual({ t_ms: 100, p: null })
-    expect(rest).toMatchObject({ phase: 'rest', start_ms: 300, end_ms: 800, frames: [] })
+    expect(first).toMatchObject({ phase: 'unmeasurable', end_ms: 300, t_ms: 100, p: null })
+    expect(rest).toEqual({ sequence: 1, phase: 'rest', start_ms: 300, end_ms: 800 })
     expect(live.state.phase).toBe('running')
   })
 
@@ -466,10 +460,11 @@ describe('server measurement over /realtime (synthetic server only)', () => {
     socket.drop()
     expect(dropped.state).toMatchObject({ phase: 'failed', serverDown: true })
 
-    fetch.mockResolvedValueOnce(reply(409, { code: 'BASELINE_REQUIRED' }))
-    const noBaseline = make()
-    await noBaseline.start()
-    expect(noBaseline.state).toMatchObject({ phase: 'failed', message: '기준 자세가 없어요. 측정하기에서 다시 시작하면 먼저 등록해요.', busy: false })
+    // The 판정 기준 changed elsewhere (S1 409 CONFLICT); the posture rides in S1, so only settings can differ.
+    fetch.mockResolvedValueOnce(reply(409, { code: 'CONFLICT' }))
+    const changed = make()
+    await changed.start()
+    expect(changed.state).toMatchObject({ phase: 'failed', message: '설정이 바뀌었어요. 다시 확인한 뒤 측정해 주세요.', busy: false })
 
     // Signed in on two devices: only one measures at a time (S1 409 MEASUREMENT_IN_PROGRESS).
     fetch.mockResolvedValueOnce(reply(409, { code: 'MEASUREMENT_IN_PROGRESS' }))

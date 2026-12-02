@@ -64,7 +64,6 @@ export type ClosedReason =
   | 'unauthorized'
   | 'not_owner'
   | 'session_lost'
-  | 'no_baseline'
   | 'bad_message'
   | 'server_shutdown'
   | 'limit_reached'

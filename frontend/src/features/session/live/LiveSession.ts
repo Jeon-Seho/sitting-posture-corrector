@@ -120,7 +120,8 @@ export const END_TIMEOUT_MS = 5_000
 const MESSAGES: Record<ApiErrorKind, string> = {
   signed_out: '로그인이 필요해요. 다시 로그인한 뒤 측정해 주세요.',
   invalid: '측정을 시작하지 못했어요. 앱을 새로 고친 뒤 다시 시작해 주세요.',
-  conflict: '설정이나 기준 자세가 바뀌었어요. 다시 확인한 뒤 측정해 주세요.',
+  // S1 409 CONFLICT: the 판정 기준 changed on another device or tab after W1 (the posture rides in S1).
+  conflict: '설정이 바뀌었어요. 다시 확인한 뒤 측정해 주세요.',
   not_found: '서버에서 이 측정을 찾지 못했어요.',
   busy: '서버가 다른 작업을 처리하고 있어요. 잠시 뒤 다시 시작해 주세요.',
   limit: '사람이 몰려 지금은 측정을 시작할 수 없어요. 잠시 뒤 다시 시작해 주세요.',
@@ -134,7 +135,6 @@ const CLOSED: Record<string, { message: string; failed: boolean; lost?: boolean 
   unauthorized: { message: '로그인이 만료됐어요. 다시 로그인해 주세요.', failed: true },
   not_owner: { message: '측정을 이어갈 수 없어요. 다시 시작해 주세요.', failed: true },
   bad_message: { message: '측정을 이어갈 수 없어요. 다시 시작해 주세요.', failed: true },
-  no_baseline: { message: '기준 자세가 없어요. 측정하기에서 다시 시작하면 먼저 등록해요.', failed: true },
   session_lost: { message: '서버에서 측정이 끝났어요. 저장이 확인되면 기록에 나와요.', failed: false, lost: true },
   server_shutdown: { message: '서버 연결이 끊겨 측정을 마쳤어요. 저장이 확인되면 기록에 나와요.', failed: false, lost: true },
   limit_reached: { message: '한 번에 측정할 수 있는 시간을 넘어 측정을 마쳤어요.', failed: false },
@@ -262,12 +262,7 @@ export class LiveSession {
     } catch (cause) {
       console.error('[features/session/live/LiveSession.ts:start] Operation failed', cause)
       const error = cause instanceof ApiError ? cause : new ApiError('server', MESSAGES.server)
-      const message =
-        error.code === 'BASELINE_REQUIRED'
-          ? '기준 자세가 없어요. 측정하기에서 다시 시작하면 먼저 등록해요.'
-          : error.code === 'MEASUREMENT_IN_PROGRESS'
-            ? MEASURING_ELSEWHERE
-            : error.message
+      const message = error.code === 'MEASUREMENT_IN_PROGRESS' ? MEASURING_ELSEWHERE : error.message
       // 5xx or no answer at all: the server could not be reached or could not open it.
       this.finish({
         phase: 'failed',
@@ -309,8 +304,8 @@ export class LiveSession {
     socket.onopen = () => {
       socket.send(
         JSON.stringify({
+          // No contract version (FE reply to the flattened contract, 11/19).
           type: 'hello',
-          schema_version: '2.0',
           purpose: 'measure',
           session_id: sessionId,
           access_token: accessToken,
@@ -469,7 +464,7 @@ export class LiveSession {
       return
     }
     if (this.socket?.readyState !== OPEN) return
-    this.socket.send(JSON.stringify({ type: 'features', items: [batch] }))
+    this.socket.send(JSON.stringify({ type: 'features', ...batch }))
     this.options.onSent?.(batch)
   }
 

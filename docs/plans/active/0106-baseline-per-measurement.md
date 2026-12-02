@@ -35,8 +35,9 @@
 - [x] 결과 화면 「다시 측정」, 데스크톱 실행 시 자동 측정을 「등록 → 시작」으로(측정하기 흐름을 그대로 탐)
 - [x] 회원가입 3단계 「자세 등록 (선택)」 삭제, 1/2·2/2, 가입 뒤 홈
 - [x] 설정의 기준 자세 줄·「다시 등록」 정리(안내 한 줄로)
-- [x] 시험·문서(ADR 0021, 연동 명세, FE 기능 명세, 예외 처리 모음, 데스크톱 시나리오 점검표, README, 코드 구조, 계정 계약 한 줄) 동기화
-- [ ] 실제 카메라로 웹·데스크톱에서 흐름 확인
+- [x] 시험·문서(ADR 0021, 연동 명세, FE 기능 명세, 예외 처리 모음, README, 코드 구조, 계정 계약 한 줄) 동기화
+- [x] develop 병합(BE #165 12/01, FE #167 12/02 squash `0e6d4914`)
+- [ ] 운영 배포 뒤 실제 카메라로 웹·데스크톱에서 흐름 확인
 
 ## 결정과 진행 기록
 
@@ -60,3 +61,4 @@
 - **(12/01) BE #165가 develop에 들어왔다.** 서버 S1이 `{policy, baseline}`을 받는다(옛 `{policy, baseline_id}`는 400). 운영에는 DB 021 적용 → API·이 FE를 같은 때 배포한다(계획 0107). 이 브랜치는 #165가 들어간 develop(775032ab)에서 다시 시작해 기준 자세 변경만 한 커밋으로 얹었다(처음 브랜치는 `backup/fe-baseline-per-measurement-1201`). 충돌은 연동 명세의 S1 요약·5.4·6.1·S1 표뿐이었고, BE가 정한 문장에 앱 흐름(측정마다 등록, B1·B2 안 부름)을 합쳤다. 다시 얹은 뒤 `npx vitest run` 1060개, `tsc -b`, `npm run lint` 통과. 실제 서버(#165 API)로는 아직 확인하지 않았다.
 - (12/01 BE 답변, 동의) 서버의 `baseline_id`는 무작위 더미 대신 세션 UUID에서 계산한다(`nameUUIDFromBytes("posegood:baseline:" + 세션 UUID)`). 저장할 곳이 없고 자정 넘김·R1에서도 값이 흔들리지 않는다. 앱은 이 값을 만들지도 보내지도 않는다. 형식 검사(추론 `schemas.py`, 처리 서비스 검사기)만 하고 기능으로 쓰는 곳은 없음을 확인했다. 칸 자체를 빼는 것은 BE 안정 뒤 별도로 한다. 그래서 기록 비교의 「개인 기준 ID가 서로 다릅니다」·「기준 ID가 없어」 경고(`lib/comparison.ts`, 화면에서 호출하지 않던 코드)를 지웠다.
 - **(12/01 확인) BE가 정한 S1 필드 이름·모양이 FE 가정과 같다**(`baseline`, B1 `landmarks`와 같은 `{nose:{x,y}, …}` 9곳). 코드는 고치지 않았다. 이름이 들어간 곳은 — 코드 `frontend/src/features/session/live/LiveSession.ts` `start`, `frontend/scripts/fake-server.mjs`, 시험 `LiveSession.test.ts`·`ServiceApp.test.tsx`, 문서 [연동 명세](../../design/fe/api-ws-spec.md) S1 요약·S1 표. ADR·기능 명세·계획은 이름 없이 원칙만 적었다.
+- (12/02) develop 병합 뒤 정리: 서버가 보내지 않게 된 `BASELINE_REQUIRED`·`closed(no_baseline)` 처리를 앱에서 지우고, S1 409 문구를 「설정이 바뀌었어요」로 줄였다(기준 자세는 S1에 실려 다른 기기에서 바뀔 수 없음). 브라우저 점검 도구의 B2 흔적(`console-policy.mjs`, `account-mail.mjs`)도 지웠다. 데스크톱 시나리오 점검표는 쓰지 않아 지웠다.

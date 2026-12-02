@@ -28,7 +28,7 @@
    - 비밀번호 찾기: 이메일과 코드(결정 5)가 유효한지 먼저 확인하고(A20, 소비하지 않음) 새 비밀번호를 두 번 받는다. 기존 비밀번호와 같으면 400 `PASSWORD_REUSED`.
 3. **서버와 앱 둘 다 켜야 동작한다(기본 꺼짐).** 서버 `POSEGOOD_EMAIL_VERIFICATION_ENABLED`·`POSEGOOD_PASSWORD_RESET_ENABLED`와 앱 `VITE_EMAIL_VERIFICATION_ENABLED`·`VITE_PASSWORD_RESET_ENABLED`·`VITE_DISCORD_LOGIN_ENABLED`. 꺼진 기능은 성공한 척하지 않고 아직 쓸 수 없다고 안내한다.
 4. **Discord로만 가입한 계정에는 비밀번호를 붙이지 않는다**(2026-11-18 결정, 계획 0096). 비밀번호가 없는 계정은 `local_credential` 행이 없다(V2.8).
-   - 같은 이메일로 이메일 가입을 하면 409 `ACCOUNT_EXISTS`다. 비밀번호 로그인은 401 `INVALID_CREDENTIALS`, 비밀번호 변경은 400이다.
+   - 같은 이메일로 이메일 가입을 하면 409 `ACCOUNT_EXISTS`다. 비밀번호 로그인은 401 `INVALID_CREDENTIALS`다(로그인 중 비밀번호 변경 A6는 12/02 #170으로 지웠다).
    - 비밀번호 찾기 요청은 다른 계정과 같은 202지만 메일을 보내지 않는다. 코드 확인(A20)·완료 모두 410이다.
    - 탈퇴는 비밀번호 없이 로그인 상태만 확인한다(BE-25, #131·#132).
 5. **비밀번호 찾기는 이메일 + 손으로 입력하는 대문자·숫자 6자리 코드 하나로 한다. 메일에 링크를 넣지 않는다**(2026-11-29 결정, 2026-11-30 링크 삭제, 계획 0101).

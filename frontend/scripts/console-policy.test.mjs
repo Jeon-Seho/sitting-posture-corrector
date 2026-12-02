@@ -1,22 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createConsolePolicy } from '../../tools/browser/console-policy.mjs'
-const log = [{ value: '[features/baseline/client.ts:fetchCurrentBaseline] Operation failed' }, {}, { value: 'expected:baseline-missing' }]
-test('only matching 404 and diagnostic counts are accepted', () => {
-  const policy = createConsolePolicy()
-  policy.response({ status: 404, url: 'http://127.0.0.1/api/baselines/current' })
-  assert.throws(() => policy.verify())
-  assert.equal(policy.expected(log), true)
-  policy.verify()
-  policy.expected(log)
-  assert.throws(() => policy.verify())
-})
-test('unexpected errors and unbacked expected errors cannot pass', () => {
+
+test('unexpected errors cannot pass', () => {
   const policy = createConsolePolicy()
   assert.equal(policy.expected([{ value: 'TypeError' }]), false)
-  assert.equal(policy.expected([{ value: 'other' }, {}, log[2]]), false)
-  policy.expected(log)
-  assert.throws(() => policy.verify())
+  assert.equal(policy.expected([{ value: 'other' }, {}, { value: 'expected:auth-renew-401' }]), false)
+  policy.verify()
 })
 
 test('signed-out startup diagnostics need a matching refresh response and bounded duplication', () => {

@@ -167,30 +167,19 @@ export function trackInfo(stream: MediaStream) {
 }
 
 /**
- * One interval as the server puts it on Kafka (`posture.features`, BE `InferenceRequest.from`):
- * the interval's last frame when it lies inside it, `unmeasurable` when there is no tracked frame.
+ * One interval as the server puts it on Kafka (`posture.features`, BE `InferenceRequest.from`).
+ * The app already sends the flat interval (ADR 0053), so the server only adds the baseline.
  */
 export function featuresBody(batch: FrameBatch, baselineId: string | null, baseline: number[][] | null) {
-  let phase: string = batch.phase
-  let tMs: number | null = null
-  let points: [number, number, number][] | null = null
-  if (batch.phase === 'running') {
-    const frame = batch.frames.at(-1)
-    if (frame && frame.t_ms >= batch.start_ms && frame.t_ms < batch.end_ms) {
-      tMs = frame.t_ms
-      points = frame.p
-    }
-    if (!points) phase = 'unmeasurable'
-  }
   const body: Record<string, unknown> = {
     baseline_id: baselineId,
     sequence: batch.sequence,
     start_ms: batch.start_ms,
     end_ms: batch.end_ms,
-    phase,
+    phase: batch.phase,
     baseline,
   }
-  if (tMs !== null) body.t_ms = tMs
-  if (phase === 'running' || phase === 'unmeasurable') body.p = points
+  if (batch.t_ms !== undefined) body.t_ms = batch.t_ms
+  if (batch.p !== undefined) body.p = batch.p
   return body
 }

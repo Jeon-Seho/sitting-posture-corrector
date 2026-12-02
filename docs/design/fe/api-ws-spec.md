@@ -2,9 +2,9 @@
 
 > 작성자: klaod-tech(FE) · 작성: 2026-10-13
 > **이 문서의 역할:** FE의 API 명세다. **앱이 언제 무엇을 부르고, 응답·메시지마다 어떻게 움직이는지**를 적고, API별 표는 3장, 요청·처리·응답은 7장에 둔다. 필드 규칙이 어긋나면 [BE API 명세](../api-spec.md)(이 저장소 `docs/design/api-spec.md`)가 기준이다.
-> 결정의 근거는 ADR([0021](../../decisions/0021-app-sends-information-server-judges.md) 앱은 판정하지 않음·항상 서버로 측정·자세 등록 B1·판정 불가 신호, [0024](../../decisions/0024-session-ends-on-lost-connection.md) 끊기면 세션 종료, [0027](../../decisions/0027-today-records-from-collected-server-results.md) 오늘 기록은 모은 서버 결과), 할 일과 지금 상태는 [FE 제안서](fe-server-proposal.md)다.
+> 결정의 근거는 ADR([0021](../../decisions/0021-app-sends-information-server-judges.md) 앱은 판정하지 않음·항상 서버로 측정·자세 등록(12/01부터 S1에 실음, [ADR 0055](../../decisions/0055-baseline-per-measurement.md))·판정 불가 신호, [0024](../../decisions/0024-session-ends-on-lost-connection.md) 끊기면 세션 종료, [0027](../../decisions/0027-today-records-from-collected-server-results.md) 오늘 기록은 모은 서버 결과), 할 일과 지금 상태는 [FE 제안서](fe-server-proposal.md)다.
 > **코드 읽는 법:** A1·S1처럼 글자+숫자는 BE 명세의 API 번호이고 3장 표에 경로와 부르는 때가 있다. 남은 요구와 BE 요청(BE-n)은 [FE 제안서](fe-server-proposal.md) 0장, 지금 구조는 2장. 회원가입 동의 항목 C1~C6([FE 기능 명세 회원가입](fe-feature-spec.md#회원가입))은 API C1과 다른 번호다.
-> 계약: [WebSocket](../../../contracts/realtime/realtime-ws.schema.json), [좌표 구간 posture.frames](../../../contracts/realtime/frames/posture-frames.schema.json), [합성 예시](../../../contracts/realtime/examples-ws). 앱 코드: `frontend/src/features/session/live/`(측정), `features/baseline/`(등록), `features/platform/api.ts`(요청 공통).
+> 계약: [WebSocket](../../../contracts/realtime/realtime-ws.schema.json), 좌표 구간 — 앱이 보내는 평탄화 형식 [posture-frame](../../../contracts/realtime/frames/posture-frame.schema.json)(팀장 PR #143, ADR 0053), 서버가 호환 기간에 함께 받는 옛 묶음 형식 [posture-frames](../../../contracts/realtime/frames/posture-frames.schema.json), [합성 예시](../../../contracts/realtime/examples-ws). 앱 코드: `frontend/src/features/session/live/`(측정), `features/baseline/`(등록), `features/platform/api.ts`(요청 공통).
 
 ## 1. 공통 규칙
 
@@ -36,7 +36,7 @@
 | `hello` → `ready` | 5초 | 연결을 닫고 「지금은 측정을 시작할 수 없어요」 화면([FE 예외 처리 모음](fe-exception-log.md) 4번). 그 세션은 끝난 것으로 보고 **다시 쓰지 않는다.** 다시 할 때는 **새 `session_id`로 S1부터**. 버려진 빈 세션 행은 서버에 열린 채 남지만 기록(R1)·통계에는 나오지 않는다(서버가 닫게 하는 요청은 하지 않기로 함, [FE 제안서](fe-server-proposal.md) 0장, 11/16) |
 | `features` | **프레임마다 구간 1개**(5.1). `t_ms` 0(S1 응답)부터 구간을 만들고, `ready` 전에 만든 구간은 `ready` 뒤 순번대로 1개씩 연달아 보낸다. 쉬는 중·카메라 영상 멈춤 중에도 빈 구간을 계속 보낸다 | — |
 | 카메라 영상 | 프레임이 1초 넘게 없으면 `away` | 카메라가 돌아와야 「측정 재개」 |
-| 측정 `end` → `closed(ended)` | 5초 (local은 1초 미만, kafka는 정상 1~3초) | S4로 결과(실패하면 마지막 `progress`로 종료 화면, 404면 「서버에서 이번 측정을 찾지 못했어요」 화면, 이 기기에는 남기지 않음). kafka 모드에서 `end` 뒤 `stalled`(3초)가 오면 5초를 기다리지 않고 바로 S4. 이 동안 화면 전체를 덮는 「측정 결과를 저장하고 있어요」 창을 띄워 다른 조작을 막고(`EndingDialog`, Esc로 닫히지 않음), 결과가 오면 바로 닫는다. 창 닫기는 측정 중부터 `beforeunload`로 막는다. 데스크톱 앱에서는 앱 본체가 같은 역할의 「측정 중이에요. 정말 닫을까요?」를 묻는다 |
+| 측정 `end` → `closed(ended)` | 5초 (local은 1초 미만, kafka는 정상 1~3초) | S4로 결과(실패하면 마지막 `progress`로 종료 화면, 404면 「서버에서 이번 측정을 찾지 못했어요」 화면, 이 기기에는 남기지 않음). kafka 모드에서 `end` 뒤 `stalled`(3초)가 오면 5초를 기다리지 않고 바로 S4. 이 동안 카메라 칸 안에 돌아가는 표시와 「측정 결과를 저장하고 있어요」를 띄우고 카메라 칸 안 버튼만 막는다(`EndingNotice`, 나머지 화면은 그대로). 결과가 오면 바로 닫는다. 창 닫기는 측정 중부터 `beforeunload`로 막는다. 데스크톱 앱에서는 앱 본체가 같은 역할의 「측정 중이에요. 정말 닫을까요?」를 묻는다 |
 | 자세 등록 촬영 | 끊기지 않은 3초, 판정 가능 프레임 20장 이상. 추적 속도가 낮으면 20장까지 이어 찍는다 | 15초가 지나면 실패 안내 |
 
 ## 2. 오류 코드별 앱 동작
@@ -52,11 +52,9 @@
 | 403 | `ACCESS_DENIED` | 접근 거부. 일반 오류로 안내(토큰 로그인 뒤 CSRF는 없다) |
 | 403 | `ACCOUNT_CLOSED` | 탈퇴했고 최종 삭제 전인 계정(비밀번호가 맞을 때만 온다). 「탈퇴한 계정입니다. 되돌릴 수 없고 탈퇴 30일 뒤 삭제됩니다.」 |
 | 404 | `SESSION_NOT_FOUND`·`SESSION_LOST` | 측정 종료 뒤 S4면 「서버에서 이번 측정을 찾지 못했어요」 화면(500 그림). 이 기기에는 아무것도 남기지 않는다 |
-| 404 | `BASELINE_NOT_FOUND` | 측정하기에서 자세 등록부터 |
 | 409 | `AUTH_CHANGED` | A4로 계정을 다시 받고 화면을 새로 그린다 |
 | 409 | `ACCOUNT_EXISTS` | 가입 2단계 이메일 칸 아래 안내 |
-| 409 | `BASELINE_REQUIRED` | 「기준 자세가 없어요. 측정하기에서 다시 시작하면 먼저 등록해요.」 |
-| 409 | `CONFLICT` | S1이면 설정·기준이 바뀐 것이라 W1을 다시 받고 사용자가 다시 시작(기준은 측정하기에서 새로 등록) |
+| 409 | `CONFLICT` | S1이면 판정 기준(설정)이 바뀐 것이라 「설정이 바뀌었어요」. W1을 다시 받고 사용자가 다시 시작(기준은 측정하기에서 새로 등록) |
 | 409 | `MEASUREMENT_IN_PROGRESS` | S1(또는 `hello`)에서 같은 계정이 다른 기기에서 측정 중(그 기기의 측정 연결이 열려 있거나 그 기기 S1 뒤 30초 안). 「다른 기기에서 측정 중이에요. 그 기기에서 측정을 끝낸 뒤 다시 시작해 주세요.」 로그인은 여러 기기에서 그대로 된다 |
 | 410 | `EMAIL_VERIFICATION_REQUIRED` | 가입 이메일 인증을 켰을 때: 인증 안 함·만료·이메일 바꿈(A2), 코드 틀림·만료·5번 초과(A19). 메일 화면으로 보내 다시 인증 |
 | 429 | `LIMIT_REACHED` | S1이면 서버가 받을 수 있는 측정 수(진행 중 512개)를 넘은 것. 측정 실패 화면 「사람이 몰려 지금은 측정을 시작할 수 없어요…」와 「다시 시도」(바로 새 측정). 측정 중 시간 상한은 `closed(limit_reached)`로 온다 |
@@ -181,7 +179,7 @@ S3(세션 종료 `POST /sessions/{id}/end`)·R3(기록 삭제 `DELETE /records/{
 | 최근 7일·30일 등 기간 화면 | 지금은 R1 기록을 집계한다. T1을 붙이면 어제까지는 T1, 오늘은 R1로 하고 같은 날짜를 겹쳐 더하지 않는다 |
 | 서버 확인 없이 끝난 측정 | R1에 나오거나 S4가 `ended: true`면 끝. S4 404면 「사용자 잘못이 아니에요. 서버 문제로 지난 측정이 기록에 남지 않았어요.」 |
 
-**T1 데이터가 생기는 시각:** T1의 `daily_stat`은 Spark J2가 **매일 00:10**(KST)에 어제부터 7일 전까지를 다시 계산해 바뀐 날만 쓴다(D-81, 계획 0085). 00:00~00:10에는 앱의 「오늘」이 이미 바뀌었는데 T1은 어제를 0으로 준다. 어떻게 보일지(그 10분만 어제를 로컬 기록으로 보이기 — 위 「더하지 않는다」의 예외로 적어야 함 — 또는 「집계 중」 표시 뒤 다시 부르기)는 T1을 붙일 때 정한다. 「아직 집계 전」을 구별할 값이 필요한지도 그때 BE와 정한다(지금 T1 형식에는 없다). J2는 그 시각에 끝난 세션만 세므로, 서버 자정 넘김이 꺼져 있으면 자정을 넘긴 측정은 끝난 다음 날의 J2가 시작 날짜에 넣을 때까지 T1에 없다. 7일보다 늦게 닫힌 세션은 자동으로 들어가지 않는다(운영에서 켜는 일은 FE 제안서 요구 7).
+**T1 데이터가 생기는 시각:** T1의 `daily_stat`은 Spark J2가 **매일 00:10**(KST)에 어제부터 7일 전까지를 다시 계산해 바뀐 날만 쓴다(D-81, 계획 0085). 00:00~00:10에는 앱의 「오늘」이 이미 바뀌었는데 T1은 어제를 0으로 준다. 어떻게 보일지(그 10분만 어제를 로컬 기록으로 보이기 — 위 「더하지 않는다」의 예외로 적어야 함 — 또는 「집계 중」 표시 뒤 다시 부르기)는 T1을 붙일 때 정한다. 「아직 집계 전」을 구별할 값이 필요한지도 그때 BE와 정한다(지금 T1 형식에는 없다). J2는 그 시각에 끝난 세션만 세므로, 서버 자정 넘김이 꺼져 있으면 자정을 넘긴 측정은 끝난 다음 날의 J2가 시작 날짜에 넣을 때까지 T1에 없다. 7일보다 늦게 닫힌 세션은 자동으로 들어가지 않는다(운영 자정 넘김은 11/26부터 켜져 있다).
 
 오늘·어제는 서버 통계와 같은 KST 날짜로 나눈다. 측정은 자정에 서버가 끊으므로 세션의 시작 날짜 = 끝난 날짜이고, 기록은 시작 시각(`ready.started_at`)의 KST 날짜에 넣는다. 오늘이 며칠인지는 가장 최근에 받은 서버 시각으로 정한다(ADR 0029). 같은 세션 UUID는 덮어써 중복으로 쌓지 않는다. 서버가 보낸 결과를 모아 보이는 것이며 앱이 자세를 다시 판정하지 않는다.
 
@@ -189,17 +187,18 @@ S3(세션 종료 `POST /sessions/{id}/end`)·R3(기록 삭제 `DELETE /records/{
 
 순서(BE 명세 11.1): `hello` → `ready` → `features` × N → `end` → `decision(session_ended)` → `closed(ended)`. 연결 하나가 측정 한 번이고 재연결은 없다(ADR 0024).
 
-### 5.1 좌표 구간 (`posture.frames`)
+### 5.1 좌표 구간 (`features`)
 
-**프레임마다 구간 1개**. 구간 `[start_ms, end_ms)`에는 프레임 1장이 들어 있고 다음 프레임이 찍힐 때 끝난다(보통 약 0.1초, 초당 약 10개, 하나에 약 0.5KB). 0.5초 동안 새 프레임이 없으면 그때 구간을 닫아 시간이 끊기지 않게 한다(빈 구간 포함). `items`에는 항상 구간 1개. 서버는 구간을 받으면 바로 추론·판정해 `observation` → (`decision` → `alert`) → `ack` → `progress` 순서로 보낸다(구간마다, 프레임마다). 판정 시간은 구간 `start_ms`·`end_ms`로 센다(`t_ms`는 서버가 형식만 검사한다, BE 명세 11.2). 필드와 예시는 BE 명세 11.2와 계약.
+**프레임마다 구간 1개**. 구간 `[start_ms, end_ms)`에는 프레임이 많아야 1장 들어 있고 다음 프레임이 찍힐 때 끝난다(보통 약 0.1초, 초당 약 10개, 하나에 약 0.5KB). 0.5초 동안 새 프레임이 없으면 그때 구간을 닫아 시간이 끊기지 않게 한다(빈 구간 포함). **구간 필드와 프레임 한 장을 메시지 최상위에 둔다**(`sequence`·`start_ms`·`end_ms`·`phase`·`t_ms`·`p`, `items[]`·`frames[]`·`schema_version`·`feature_version`·`valid` 없음 — 팀장 계약안 11/18, [ADR 0052](../../decisions/0052-flat-realtime-features.md)). **운영 서버는 아직 구형(`items[]`)만 받는다.** 신형·구형을 모두 받는 서버는 팀장 PR #143(계약 `frames/posture-frame.schema.json`, ADR 0053)이고, 그 서버가 운영에 올라간 뒤에 이 판의 앱을 배포한다. 서버는 `items`가 있으면 구형, 없으면 신형으로 검사하고 섞인 형식은 `bad_message`로 거절한다. 서버는 구간을 받으면 바로 추론·판정해 `observation` → (`decision` → `alert`) → `progress` 순서로 보낸다(구간마다, 프레임마다). 판정 시간은 구간 `start_ms`·`end_ms`로 센다(`t_ms`는 서버가 형식만 검사한다, BE 명세 11.2). 필드와 예시는 BE 명세 11.2와 계약.
 
-- **관절:** 9개 `[x, y, visibility]` — 코·왼눈·오른눈·왼귀·오른귀·입 왼쪽·입 오른쪽·왼어깨·오른어깨(MediaPipe 0·2·5·7·8·9·10·11·12). 사람이 없으면 `p: null`(이때 `valid`는 넣지 않는다).
+- **관절:** 9개 `[x, y, visibility]` — 코·왼눈·오른눈·왼귀·오른귀·입 왼쪽·입 오른쪽·왼어깨·오른어깨(MediaPipe 0·2·5·7·8·9·10·11·12). 사람이 없으면 `phase: "unmeasurable"`, `p: null`이다.
 - **좌표:** MediaPipe 원본. x, y는 영상 크기에 대한 비율(소수 5자리), visibility는 소수 2자리. y는 아래로 커진다. 영상은 반전하지 않아 사용자 왼어깨가 화면 오른쪽(큰 x)에 있다.
-- **범위:** 서버는 x·y가 -1~2, visibility가 0~1을 벗어난 관절이 하나라도 있으면 그 구간을 거절하고 `closed(bad_message)`로 측정을 끝낸다(BE `FrameInterval`). 그래서 앱이 범위 안으로 자르고, 추적기가 주지 않았거나 숫자가 아닌 관절은 `[0, 0, 0]`으로 채운 뒤 그 프레임을 `valid:false`로 보낸다(서버는 귀 좌표를 visibility 없이 쓰므로 채운 값이 실제 위치로 판정에 들어가지 않게).
-- **가려진 관절도 좌표는 온다.** MediaPipe가 위치를 추정해 준다. 어깨가 화면 안에 있고 9개 관절 값이 모두 있으면 좌표를 보내고, 쓸지 말지(정확도·가장자리·거리·고개 돌림)는 서버가 정한다.
+- **범위:** 서버는 x·y가 -1~2, visibility가 0~1을 벗어난 관절이 하나라도 있으면 그 구간을 거절하고 `closed(bad_message)`로 측정을 끝낸다(BE `FrameInterval`). 그래서 앱이 범위 안으로 자르고, 추적기가 주지 않았거나 숫자가 아닌 관절이 있는 프레임은 좌표 없이 `unmeasurable`로 보낸다(채운 값이 실제 위치로 판정·학습에 들어가지 않게). 부분 좌표를 채워 `running`으로 보내는 경우는 없다.
+- **가려진 관절도 좌표는 온다.** MediaPipe가 위치를 추정해 준다. 어깨가 화면 안에 있고 9개 관절 값이 모두 있으면 좌표를 보내고, **고개 돌림은 거르지 않는다**: 서버가 채점하고 ML이 판별한다(11/19 팀장 확인). 얼굴 점의 visibility가 낮아도 어깨가 보이면 `running`이다.
 - **프레임 간격은 일정하지 않다.** 보통 초당 약 10~16장, 느린 PC는 6~10장이라 구간 길이도 그만큼 달라진다. 시간은 개수가 아니라 `t_ms`로 센다. 시각은 앱 시계(`t_ms`·`start_ms`·`end_ms`) 기준이다. 서버는 3초 확정·회복·다시 알림을 구간 시간으로 센다(서버 현재 시각을 쓰지 않음 — 도착 시각이 아니라 찍은 시각이라 네트워크 지연이 섞이지 않는다).
-- **판정 불가 프레임:** 앱이 사용자 위치를 판별하지 못한 프레임(어깨가 하나라도 안 보임, 2026-10-22부터 유예 없이 바로)과 추적기가 관절을 주지 않은 프레임은 좌표 없이 `{ t_ms, p: null }`만 보낸다(10/27부터 좌표 없음, [ADR 0021](../../decisions/0021-app-sends-information-server-judges.md) — 관절이 빠진 프레임은 판정에도 학습에도 쓸 수 없고 채운 좌표는 가짜 데이터로 남음). 사람이 없는 프레임과 같은 모양이다. 11/13부터 `valid: false` 표시는 보내지 않는다: 서버는 `p`가 null인지만 보고 판정 불가(`UNMEASURABLE`)로 센다(`FrameInterval.Frame.tracked`, [FE 제안서](fe-server-proposal.md) 요구 5). 서버는 아직 이 칸을 선택 칸으로 받는다.
-- **왜 프레임마다 보내나:** 여러 장을 묶으면 서버가 쓸 수 있는 장을 평균해 판정하는데(BE `FrameFeatures.interval`), 고개를 돌린 장·손에 가려진 장이 섞이면 평균이 판정을 흐린다. 프레임마다 보내면 장마다 따로 판정되고, 판별 가능 시간(`valid_ms`)도 프레임 단위로 정확해진다. 서버 부담(추론·저장이 초당 약 10번)은 감수하기로 했다.
+- **측정 불가(`unmeasurable`):** 앱이 사용자 위치를 판별하지 못한 프레임(양 어깨 중 하나라도 안 보임 — visibility 0.65 미만 또는 화면 가장자리 2% 안, 2026-10-22부터 유예 없이 바로), 사람이 없는 프레임, 추적기가 관절을 주지 않은 프레임은 `phase: "unmeasurable"`, `t_ms`, `p: null`로 보낸다(관절이 빠진 프레임은 판정에도 학습에도 쓸 수 없고 채운 좌표는 가짜 데이터로 남음, [ADR 0021](../../decisions/0021-app-sends-information-server-judges.md)). 새 프레임이 없이 0.5초가 지난 구간은 `t_ms` 없이 `phase: "unmeasurable"`, `p: null`이다.
+- **한 구간에 한 장:** 같은 시각에 프레임이 두 장 오면 나중 것을 보낸다. 추적이 늦어 이미 닫힌 구간보다 앞선 시각의 프레임이 오면 버린다(그 시간은 이미 보냄).
+- **왜 프레임마다 보내나:** 여러 장을 묶으면 서버가 쓸 수 있는 장을 평균해 판정했는데(#143 전 BE `FrameFeatures.interval`. #143 뒤에는 구형 묶음도 평균하지 않고 마지막 한 장만 쓴다), 고개를 돌린 장·손에 가려진 장이 섞이면 평균이 판정을 흐린다. 프레임마다 보내면 장마다 따로 판정되고, 판별 가능 시간(`valid_ms`)도 프레임 단위로 정확해진다. 서버 부담(추론·저장이 초당 약 10번)은 감수하기로 했다.
 
 ### 5.2 쉬기·자리 비움·판정 불가·종료
 
@@ -207,12 +206,12 @@ S3(세션 종료 `POST /sessions/{id}/end`)·R3(기록 삭제 `DELETE /records/{
 
 | 처리 | 원인 | 앱이 보내는 것 | DB 제외 사유 |
 |---|---|---|---|
-| ① 계속 측정, 그 프레임만 판정 불가 | 어깨가 안 보임, 얼굴·양쪽 어깨를 못 찾음, 사람이 없음 | `phase: "running"` 그대로, 프레임 `p: null` | `UNMEASURABLE` |
-| ② 일시정지, 「측정 재개」로 이어 감 | 사용자 「잠시 쉬기」 | `phase: "rest"`, `frames: []` | `PAUSE` |
-| | 카메라 영상이 1초 넘게 안 들어옴(연결은 그대로, 예: 다른 USB를 꽂음). 안내 「인식 중입니다. 3초 후에 측정 재개 버튼을 눌러주세요.」 | `phase: "away"`, `frames: []` | `ABSENCE` |
+| ① 계속 측정, 그 프레임만 판정 불가 | 어깨가 안 보임, 관절을 못 찾음, 사람이 없음, 새 프레임 없이 0.5초 | `phase: "unmeasurable"`, `p: null`(프레임이 있으면 `t_ms`) | `UNMEASURABLE` |
+| ② 일시정지, 「측정 재개」로 이어 감 | 사용자 「잠시 쉬기」 | `phase: "rest"`(`t_ms`·`p` 없음) | `PAUSE` |
+| | 카메라 영상이 1초 넘게 안 들어옴(연결은 그대로, 예: 다른 USB를 꽂음). 안내 「인식 중입니다. 3초 후에 측정 재개 버튼을 눌러주세요.」 | `phase: "away"`(`t_ms`·`p` 없음) | `ABSENCE` |
 | ③ 측정 종료, 그때까지 저장 | 사용자 「측정 종료」, 작은 카메라 창 X(데스크톱 앱), 쓰던 카메라가 빠짐, 측정 중 영상 크기가 바뀜 | `end {end_ms}` | — |
 | | 앱을 닫거나 새로 고침, 네트워크 끊김 | (연결이 끊김) 서버가 마지막 구간 끝에서 끝내고 저장. 앱은 다시 연결하지 않는다 | — |
-| | 쉬기가 오래 이어짐 | **아직 아무도 하지 않음** — 판정 불가 30분과 같은 방식으로 서버가 쉬기 30분에 끝내는 안을 BE와 정한다(FE 제안서 요구 9, BE-13). 앱에는 타이머가 없다 | — |
+| | 쉬기가 오래 이어짐 | **아직 아무도 하지 않음** — 판정 불가 30분과 같은 방식으로 서버가 쉬기 30분에 끝내는 안이 있다(FE 제안서 「지금 하지 않는 것」, BE-13). 앱에는 타이머가 없다 | — |
 | | KST 00:00(팀 회의, ADR 0029) | 서버가 자기 시계로 이전 세션을 저장하고 같은 연결을 서버가 만든 새 세션으로 잇는다(`decision(session_ended)` → `session_rollover`, BE-6 ① B안). 새 세션을 못 만들면 `closed(day_changed)` | — |
 | | 서버가 닫음: `limit_reached`, `unauthorized`, `session_lost`, `server_shutdown` | 5.3 | — |
 
@@ -229,12 +228,12 @@ DB 규칙(V2.3)에 맞춰 앱이 지킬 것:
 | `type` | 앱이 하는 일 |
 |---|---|
 | `ready` | `features`를 보내기 시작한다(밀린 구간부터). `started_at`(서버가 S1을 받은 시각)을 기록의 시작 시각·오늘 날짜로 |
-| `ack` | 읽지 않는다(모르는 메시지로 버림). 서버도 보내지 않기로 했다([FE 제안서](fe-server-proposal.md) 요구 4) |
-| `observation` | **4.0**: `sequence`·`valid`·`posture`·`collapse_probability`·`hold_ms`·`recovery_ms`·`invalid_reason`. 구간마다 바로 온다(프레임 속도만큼). 판정 불가면 `posture`·`collapse_probability`는 `null`, `hold_ms`·`recovery_ms`는 0. 경고 중 good이면 회복 상자 「좋아요, 그대로 있어 주세요」와 게이지(`recovery_ms` ÷ 정책 회복 시간, 열린 사건에서만 값이 있음). 앱은 `sequence`가 화면에 있는 결과보다 작거나 같으면 버린다. `hold_ms`(서버가 3초 확정에 쓰는 이탈 연속 시간)는 주의 상자의 게이지(÷ 정책 hold 시간)로 그대로 그린다 — 앱은 시간을 세지 않는다. 운영 서버 재배포 전까지 3.0도 읽는다(`valid`·`collapse_probability`·`invalid_reason`만 필수, 3.0이면 주의·게이지 없음). 상태 알약과 점수. 점수 = `100 × (1 − collapse_probability)`(`valid`일 때만, 표시용 변환). `posture: 'bad'`(서버가 `threshold`를 적용한 순간 판정)이면 확정 전이라도 주의 「자세가 흐트러지고 있어요」 — 소리·팝업 없음, 3초 확정은 `decision`. `valid`·`invalid_reason`은 서버만 아는 판정 불가(고개 돌림, 코·어깨 정확도 0.65 미만, 화면 가장자리, 어깨 폭 10% 미만)를 위해서만 본다 — 앱이 정한 판정 불가(어깨 안 보임·관절 빠짐·사람 없음)는 서버를 기다리지 않고 바로 표시. `invalid_reason`은 서버가 보내는 코드이고 문구는 앱: `head_turn` 「고개를 돌린 동안은 판정하지 않아요」, 그 밖 「얼굴과 어깨가 보이지 않아요」(`settling`은 서버가 아직 안 보냄). 기록에 모델 버전을 저장하지 않는다(4.0에 없음, 예전 기록의 `modelVersion`은 그대로 읽음) |
+| `ack` | 읽지 않는다(모르는 메시지로 버림). 서버는 PR #143부터 보내지 않는다([FE 제안서](fe-server-proposal.md) 요구 4). 그 전 서버가 보내도 앱 동작은 같다 |
+| `observation` | **4.0**: `sequence`·`valid`·`posture`·`collapse_probability`·`hold_ms`·`recovery_ms`·`invalid_reason`. 구간마다 바로 온다(프레임 속도만큼). 판정 불가면 `posture`·`collapse_probability`는 `null`, `hold_ms`·`recovery_ms`는 0. 경고 중 good이면 회복 상자 「좋아요, 그대로 있어 주세요」와 게이지(`recovery_ms` ÷ 정책 회복 시간, 열린 사건에서만 값이 있음). 앱은 `sequence`가 화면에 있는 결과보다 작거나 같으면 버린다. `hold_ms`(서버가 3초 확정에 쓰는 이탈 연속 시간)는 주의 상자의 게이지(÷ 정책 hold 시간)로 그대로 그린다 — 앱은 시간을 세지 않는다. 3.0도 읽는다(`valid`·`collapse_probability`·`invalid_reason`만 필수, 3.0이면 주의·게이지 없음. 운영 서버는 11/10부터 4.0). 상태 알약과 점수. 점수 = `100 × (1 − collapse_probability)`(`valid`일 때만, 표시용 변환). `posture: 'bad'`(서버가 `threshold`를 적용한 순간 판정)이면 확정 전이라도 주의 「자세가 흐트러지고 있어요」 — 소리·팝업 없음, 3초 확정은 `decision`. `valid`는 서버만 아는 판정 불가를 위해서만 본다 — 앱이 정한 판정 불가(어깨 안 보임·관절 빠짐·사람 없음)는 서버를 기다리지 않고 바로 표시. 서버의 `valid: false`는 PR #143 뒤에는 측정 불가·`rest`·`away`·특징 계산 불가(예: 어깨 폭 0)뿐이고(고개 돌림·visibility만으로는 거짓이 되지 않음), 그 전 서버는 고개 돌림·코·어깨 정확도 0.65 미만·화면 가장자리·어깨 폭 10% 미만도 거짓으로 보낸다. `valid: true`인 `bad`도 유효한 측정이다(`valid`는 바른 자세 여부가 아님). 문구는 사유(`invalid_reason`)와 상관없이 「얼굴과 어깨가 보이지 않아요」(고개 돌림 전용 문구는 11/19 뺌). 기록에 모델 버전을 저장하지 않는다(4.0에 없음, 예전 기록의 `modelVersion`은 그대로 읽음) |
 | `progress` | 측정 시간·유지율·알림 수(`summary`). `paused_reason` |
 | `decision` | 사건 표와 숫자. `collapse_confirmed`·`reminder`면 「자세가 흐트러졌어요」, `recovery_confirmed`·`interrupted`·`session_ended`면 해제 |
 | `alert` | 토스트·소리·데스크톱 팝업. 다만 그 사건이 이미 닫힌 뒤(`event_id`가 마지막 `recovery_confirmed`·`interrupted`·`session_ended`의 `event_id`보다 작음)나 「측정 종료」 뒤에 온 것은 울리지 않는다. kafka 모드에서는 `alert`가 저장 서비스를 거쳐 다른 토픽으로 와서 늦게 도착할 수 있다 |
-| `stalled` | 측정 화면의 카메라 칸 가운데에 겹친 띠(화면 배치는 그대로)와 「연결 상태」 칸에 「서버에 문제가 생겨 잠시 분석을 멈췄어요. 측정은 계속돼요」. 점수와 마지막 자세 표시는 그대로 두고 확정·회복 게이지만 숨긴다(멈춰 보이지 않게, 회색 화면은 쓰지 않음). 「측정 종료」 뒤에 오는 것(kafka 모드에서 저장이 3초 넘게 걸릴 때)은 문구로 보이지 않고, 앱이 바로 S4를 읽어 결과 화면으로 넘어가는 신호로 쓴다(아래 S4). 연결은 유지되고 다음 `observation`·`progress`가 오면 지운다. 추론 호출이 실패하면(502·503) 그 구간은 누락으로 하고 온다. kafka 모드에서는 구간을 Kafka에 못 쓸 때(그 구간 누락)와, 입력 접수(`ack`) 뒤 5초 넘게 판정 결과가 없을 때도 온다(결과가 다시 오기 전까지 한 번만, `RealtimeHandler.checkStalled`) |
+| `stalled` | 측정 화면의 카메라 칸 가운데에 겹친 띠(화면 배치는 그대로)와 「연결 상태」 칸에 「서버에 문제가 생겨 잠시 분석을 멈췄어요. 측정은 계속돼요」. 점수와 마지막 자세 표시는 그대로 두고 확정·회복 게이지만 숨긴다(멈춰 보이지 않게, 회색 화면은 쓰지 않음). 「측정 종료」 뒤에 오는 것(kafka 모드에서 저장이 3초 넘게 걸릴 때)은 문구로 보이지 않고, 앱이 바로 S4를 읽어 결과 화면으로 넘어가는 신호로 쓴다(아래 S4). 연결은 유지되고 다음 `observation`·`progress`가 오면 지운다. 추론 호출이 실패하면(502·503) 그 구간은 누락으로 하고 온다. kafka 모드에서는 구간을 Kafka에 못 쓸 때(그 구간 누락)와, 구간을 받은 뒤 5초 넘게 판정 결과가 없을 때도 온다(결과가 다시 오기 전까지 한 번만, `RealtimeHandler.checkStalled`) |
 | `closed` | 아래 표 |
 
 | `closed.reason` | 앱 |
@@ -245,8 +244,7 @@ DB 규칙(V2.3)에 맞춰 앱이 지킬 것:
 | `unmeasurable_timeout` | 판별 불가·자리 비움이 30분(서버 기본, `POSEGOOD_UNMEASURABLE_TIMEOUT`) 이어져 서버가 저장하고 끝냄. 종료 화면 + 「자세를 확인할 수 없는 상태가 30분 이어져 측정을 마쳤어요. 그때까지 저장됐어요.」 |
 | `session_lost`·`server_shutdown` | 측정 중(`ready` 뒤)이면 종료 화면(끊기기 전까지 저장됨 안내). `ready` 전 `session_lost`(kafka 모드에서 서버가 Kafka에 시작을 못 씀)는 측정이 없으므로 「지금은 측정을 시작할 수 없어요」 화면 |
 | `unauthorized` | 측정 중(`ready` 뒤)이면 서버가 그때까지 저장하므로 「저장됨」(`lost`)으로 기록을 남기고 「비밀번호 변경이나 탈퇴로 로그인이 끝나 측정을 마쳤어요. 그때까지 저장됐어요」. `ready` 전이면 「로그인이 만료됐어요」, 로그인 화면 |
-| `no_baseline` | 「기준 자세가 없어요」, 자세 등록으로 |
-| `not_owner`·`bad_message` | 「측정을 이어갈 수 없어요」, 앱 버그로 기록. `bad_message`가 측정 중(`ready` 뒤)이면 서버가 그때까지 저장하므로 기록을 「저장됨」(`lost`)으로 남긴다. 모르는 사유도 `bad_message`로 본다 |
+| `not_owner`·`bad_message` | 「측정을 이어갈 수 없어요」, 앱 버그로 기록. `bad_message`가 측정 중(`ready` 뒤)이면 서버가 그때까지 저장하므로 기록을 「저장됨」(`lost`)으로 남긴다. 모르는 사유도 `bad_message`로 본다. 계약에 남은 `no_baseline`은 서버가 보내지 않아(기준은 S1로 받음) 앱도 따로 다루지 않는다 |
 
 측정 화면의 상태(`features/session/live/LiveSessionPage.tsx`): 확정·회복까지의 게이지는 서버 값(`hold_ms`·`recovery_ms`)으로 그린다.
 
@@ -258,7 +256,7 @@ DB 규칙(V2.3)에 맞춰 앱이 지킬 것:
 | 흐트러지기 시작 | 자세가 흐트러지고 있어요(주의 색, 소리 없음). 주의 상자에 게이지(`hold_ms` ÷ 정책 hold 시간) | `observation.posture: 'bad'`, 열린 사건 없음(확정 전, 4.0 서버만) |
 | 자세가 흐트러짐 | 자세가 흐트러졌어요(카메라 테두리 강조) | `decision(collapse_confirmed·reminder)` 뒤 해제 전 |
 | 회복 중 | 자세가 흐트러졌어요(확정 전까지 유지). 회복 상자에 게이지(`recovery_ms` ÷ 정책 회복 시간) | 위 상태 + `observation.posture: 'good'` |
-| 판정 불가 | 자세를 확인할 수 없어요 | 앱이 정한 판정 불가(어깨가 안 보임·사람 없음 — 프레임 `p: null`)는 서버를 기다리지 않고 바로(`LiveState.placeable`). 서버만 아는 판정 불가(고개 돌림·정확도·가장자리·거리)는 `observation.valid: false`. 사유(`invalid_reason`, 서버는 아직 `head_turn`도 보냄)와 상관없이 같은 문구 |
+| 판정 불가 | 자세를 확인할 수 없어요 | 앱이 정한 판정 불가(어깨가 안 보임·사람 없음 — `phase: "unmeasurable"`, `p: null`)는 서버를 기다리지 않고 바로(`LiveState.placeable`). 서버만 아는 판정 불가는 `observation.valid: false`. 서버 PR #143(ADR 0053) 뒤에는 특징을 계산할 수 없을 때(예: 어깨 폭 0)뿐이고, 그 전 서버는 고개 돌림·정확도·가장자리·거리로도 보낸다. 사유(`invalid_reason`, #143 전 서버는 `head_turn`도 보냄)와 상관없이 같은 문구 |
 | 쉬는 중 | 쉬는 중 | 앱의 `rest` |
 | 영상 기다림 | 카메라 영상을 기다리고 있어요 | 앱의 `away` |
 | 분석 멈춤 | 연결 상태 칸에 안내 | `stalled` |
@@ -286,7 +284,7 @@ DB 규칙(V2.3)에 맞춰 앱이 지킬 것:
 | 1 | 측정하기에서 자세 등록(5.4, 앱 안에서 끝남) | — |
 | 2 | 등록이 끝나면 바로 S1 `PUT /sessions/{id}` `{policy, baseline}`([S1](#api-s1)) | 200 `SessionView` (= `t_ms` 0) |
 | 3 | WS 연결 → `hello {purpose:"measure", session_id}` | `ready` (5초 안) |
-| 4 | 프레임마다 `features {items:[구간 1개]}`(밀린 구간부터) | 구간마다 `observation` → (사건이 있으면 `decision` → `alert`) → `ack` → `progress` |
+| 4 | 프레임마다 `features {sequence, start_ms, end_ms, phase, t_ms, p}`(밀린 구간부터) | 구간마다 `observation` → (사건이 있으면 `decision` → `alert`) → `progress` |
 | 5 | 「측정 종료」 → `end {end_ms}` | `decision(session_ended)` → `closed(ended)` (5초 안) |
 | 6 | 5초 안에 `closed`가 없으면 S4 | 저장된 결과 |
 
@@ -299,10 +297,10 @@ sequenceDiagram
   A->>S: WS 연결, hello {purpose:"measure", session_id}
   S-->>A: ready
   loop 프레임마다
-    A->>S: features {items:[구간 1개]}
+    A->>S: features {sequence, start_ms, end_ms, phase, t_ms, p}
     S-->>A: observation
     S-->>A: decision · alert (사건이 있을 때)
-    S-->>A: ack · progress
+    S-->>A: progress
   end
   A->>S: end {end_ms}
   S-->>A: decision(session_ended) → closed(ended)
@@ -932,8 +930,7 @@ refresh 쿠키로 새 access 토큰과 새 refresh 토큰을 받아 로그인을
 |---|---|---|
 | 400 | `INVALID_CONTRACT` | 형식·범위 위반 |
 | 404 | `SESSION_LOST` | DB 행은 있지만 서버 재시작으로 판정 상태가 사라짐 |
-| 409 | `CONFLICT` | 재시도 본문 불일치, 설정·기준 변경 |
-| 409 | `BASELINE_REQUIRED` | 기준 자세 없이 세션 생성 |
+| 409 | `CONFLICT` | 재시도 본문 불일치, 설정 변경 |
 | 409 | `MEASUREMENT_IN_PROGRESS` | 같은 계정이 다른 기기에서 측정 중(그 기기의 측정 연결이 열려 있거나 그 기기 S1 뒤 30초 안). `hello`도 같은 이유로 거절되고, 다른 기기가 먼저 연결했으면 `closed(session_lost)` |
 | 429 | `LIMIT_REACHED` | 진행 중 세션 512개 초과 |
 | 503 | `ACCOUNT_BUSY` | 같은 계정 작업이 진행 중 |
@@ -1047,38 +1044,32 @@ refresh 쿠키로 새 access 토큰과 새 refresh 토큰을 받아 로그인을
 ```json
 {
   "type": "hello",
-  "schema_version": "2.0",
   "purpose": "measure",
   "session_id": "41878c98-8d18-4c9c-a0c6-651d43064c8f",
   "access_token": "<access_token>"
 }
 ```
 
-**`features`** — `ready` 뒤에 프레임마다 구간 1개를 보낸다. `p`는 관절 9개의 `[x, y, visibility]`이다. `rest`·`away` 구간은 `frames: []`다.
+**`features`** — `ready` 뒤에 프레임마다 구간 1개를 보낸다. `p`는 관절 9개의 `[x, y, visibility]`이다. 구간 필드와 프레임을 최상위에 둔다(5.1).
 
 ```json
 {
   "type": "features",
-  "items": [
-    {
-      "schema_version": "3.0",
-      "feature_version": "keypoints-9-v1",
-      "sequence": 5,
-      "start_ms": 2500,
-      "end_ms": 2625,
-      "phase": "running",
-      "frames": [
-        { "t_ms": 2500, "p": [[0.59, 0.4, 0.95], [0.61, 0.37, 0.95], [0.57, 0.37, 0.95], [0.65, 0.38, 0.95], [0.53, 0.38, 0.95], [0.605, 0.45, 0.95], [0.575, 0.45, 0.95], [0.65, 0.62, 0.95], [0.35, 0.62, 0.95]] }
-      ]
-    }
-  ]
+  "sequence": 5,
+  "start_ms": 2500,
+  "end_ms": 2625,
+  "phase": "running",
+  "t_ms": 2500,
+  "p": [[0.59, 0.4, 0.95], [0.61, 0.37, 0.95], [0.57, 0.37, 0.95], [0.65, 0.38, 0.95], [0.53, 0.38, 0.95], [0.605, 0.45, 0.95], [0.575, 0.45, 0.95], [0.65, 0.62, 0.95], [0.35, 0.62, 0.95]]
 }
 ```
 
-판정 불가 프레임은 좌표 없이 보낸다.
+측정 불가 프레임은 좌표 없이, 새 프레임이 없던 구간은 `t_ms`도 없이 보낸다. 쉬기·자리 비움은 `t_ms`·`p`가 없다.
 
 ```json
-{ "t_ms": 7000, "p": null }
+{ "type": "features", "sequence": 6, "start_ms": 2625, "end_ms": 2700, "phase": "unmeasurable", "t_ms": 2625, "p": null }
+{ "type": "features", "sequence": 7, "start_ms": 2700, "end_ms": 3200, "phase": "unmeasurable", "p": null }
+{ "type": "features", "sequence": 8, "start_ms": 3200, "end_ms": 3700, "phase": "rest" }
 ```
 
 **`end`**
@@ -1090,8 +1081,8 @@ refresh 쿠키로 새 access 토큰과 새 refresh 토큰을 받아 로그인을
 #### 시스템 처리
 
 1. `hello`에서 토큰, 세션 주인, 진행 중 여부, 기준 자세를 확인하고 `ready`를 보낸다.
-2. 구간마다 특징을 계산해 추론하고(`POST /infer`) 판정 엔진에 넣는다. 지금 서버 기본값(local)의 경로다. kafka 모드(D-57, 아직 develop 전)에서는 특징을 `posture.features`로 보내고 처리 서비스가 판정한다.
-3. 새 사건을 DB에 쓴 뒤 `observation` → `decision` → `alert` → `ack` → `progress` 순서로 보낸다. 사건이 없으면 `decision`과 `alert`는 없다. kafka 모드에서는 `ack`가 먼저 오고, `progress`는 약 1초마다, `alert`는 `decision` 앞뒤 어디든 올 수 있다. 앱은 이 순서에 기대지 않는다.
+2. 구간마다 특징을 계산해 추론하고(`POST /infer`) 판정 엔진에 넣는다. #143 뒤에는 구간의 프레임 한 장으로 계산하고(평균 없음), 서버의 품질·위치·고개 돌림 거르기는 없다(앱의 양 어깨 기준만). 지금 서버 기본값(local)의 경로다. kafka 모드(D-57, `POSEGOOD_REALTIME_PIPELINE=kafka`로 켬, develop #134, 운영은 아직 local)에서는 특징을 `posture.features`로 보내고 처리 서비스가 판정한다.
+3. 새 사건을 DB에 쓴 뒤 `observation` → `decision` → `alert` → `progress` 순서로 보낸다. 사건이 없으면 `decision`과 `alert`는 없다. `ack`는 서버 PR #143부터 보내지 않는다(FE 제안서 요구 4). 그 전 서버는 `alert` 뒤에 `ack`를 보내고, 앱은 읽지 않고 버린다. kafka 모드에서는 `progress`가 약 1초마다, `alert`는 `decision` 앞뒤 어디든 올 수 있다. 앱은 이 순서에 기대지 않는다.
 4. 추론·DB 일시 장애는 `stalled`만 보내고 연결을 유지한다.
 5. `end`면 저장한 뒤 `decision(session_ended)` → `closed(ended)`를 보낸다.
 6. 연결이 끊기면 마지막으로 받은 구간 끝에서 세션을 끝내 저장한다.
@@ -1129,14 +1120,10 @@ refresh 쿠키로 새 access 토큰과 새 refresh 토큰을 받아 로그인을
 }
 ```
 
-**`alert`**, **`ack`**
+**`alert`**
 
 ```json
 { "type": "alert", "event_id": 1, "kind": "collapse_confirmed", "deviation_type": "left_lean" }
-```
-
-```json
-{ "type": "ack", "last_sequence": 5 }
 ```
 
 **`decision`** — `summary`는 S1·S4의 `summary`와 같은 형식이다. `progress`는 `event` 대신 `last_sequence`, `paused_reason`을 담는다.
