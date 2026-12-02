@@ -11,7 +11,7 @@ else
     # Executed rather than sourced: use the init server's local socket as root.
     docker_process_sql() { mysql --protocol=socket -uroot -p"${MYSQL_ROOT_PASSWORD}"; }
   fi
-  for file in /posegood-db/schema/schema_V3_0.sql /posegood-db/seed/seed_0*.sql; do
+  for file in /posegood-db/schema/schema_V3_1.sql /posegood-db/seed/seed_0*.sql; do
     echo "posegood: applying ${file#/posegood-db/}"
     docker_process_sql < "$file"
   done

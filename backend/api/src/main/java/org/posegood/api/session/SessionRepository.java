@@ -36,8 +36,8 @@ public class SessionRepository {
 	}
 
 	/**
-	 * 세션 행을 넣는다. 기준 자세 칸({@code baseline_posture_id})은 넣지 않아 NULL이다(DB V3.0, 계획 0107 — 기준 좌표는
-	 * {@link LiveSession} 메모리에만 있다).
+	 * 세션 행을 넣는다. 기준 자세 칸({@code baseline_posture_id})은 넣지 않는다 — V3.0 DB에서는 NULL, V3.1 DB(022)에는 칸이 없다
+	 * (계획 0107 — 기준 좌표는 {@link LiveSession} 메모리에만 있다).
 	 */
 	public void insert(long owner, UUID id, long policy, boolean alerts, LocalDateTime at) {
 		jdbc.update("INSERT INTO monitor_session(client_session_uuid,user_account_id,"

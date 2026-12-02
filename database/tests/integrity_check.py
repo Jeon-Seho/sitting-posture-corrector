@@ -1,6 +1,6 @@
 """DB 무결성 검사 — 키·CHECK·FK 삭제 동작과 DB-04 삭제 시나리오를 실제로 실행해 확인한다.
 
-대상: 최신 스키마(schema_V*.sql)와 시드만 적용한 **빈 DB** (명세서 V3.0 기준). 테스트 계정(test-*@example.invalid)으로 행을 넣고 지우므로
+대상: 최신 스키마(schema_V*.sql)와 시드만 적용한 **빈 DB** (명세서 V3.1 기준). 테스트 계정(test-*@example.invalid)으로 행을 넣고 지우므로
 운영·개발 DB에서 실행하지 않는다. 사용자 행이 이미 있으면 시작하지 않는다.
 
 실행 (DB CI가 실행한다):
@@ -235,32 +235,13 @@ check("계정을 지워도 인증 행은 남음 (FK 없음 — 매일 정리로 
 ok("매일 정리 — 만료된 지 하루 지난 행 삭제", "DELETE FROM email_verification_token WHERE expires_at < %s - INTERVAL 1 DAY", ("2026-10-04 00:00:00",))
 check("매일 정리 뒤 그 이메일의 인증 행 0행", one("SELECT COUNT(*) FROM email_verification_token WHERE login_email=%s", (NEW,)) == 0)
 
-# ===================================================================== 기준 자세·세션
-# 관절 좌표 18개 (MediaPipe 정규화 좌표 0~1). 값은 합성값이다
-PARTS = ("nose", "left_eye", "right_eye", "left_ear", "right_ear", "mouth_left", "mouth_right", "left_shoulder", "right_shoulder")
-COORDS = [f"{p}_{a}" for p in PARTS for a in "xy"]
-# (사용자, 등록 식별자, 등록 시각). V2.5: 등록 시각은 서버 시각, 재전송은 등록 식별자로 막는다 (UK-16, ADR 0028)
-ins_base = (f"INSERT INTO baseline_posture (user_account_id,client_registration_uuid,registered_at,{','.join(COORDS)}) "
-            f"VALUES (%s,%s,%s,{','.join(['0.5'] * len(COORDS))})")
-cur_base = "SELECT MAX(baseline_posture_id) FROM baseline_posture WHERE user_account_id=%s"   # 현재 기준 = 가장 큰 ID
-RA = U()
-ok("기준 자세 등록 A", ins_base, (A, RA, T0)); BA1 = cur.lastrowid
-fails("UK-16 같은 등록 재전송 (같은 사용자·같은 등록 식별자) 거부", ins_base, (A, RA, "2026-10-02 01:00:05"), "ux_baseline_posture_registration")
-fails("등록 식별자 길이가 UUID가 아님", ins_base, (A, "short", T0), "ck_baseline_posture_client_registration_uuid")
-ok("기준 자세 등록 B (A와 같은 등록 식별자여도 다른 사용자라 허용)", ins_base, (B, RA, T0)); BB = cur.lastrowid
-ok("UK-14 없음 — 같은 사용자·같은 등록 시각이어도 등록 식별자가 다르면 허용 (V2.5)", ins_base, (B, U(), T0))
-cur.execute("DELETE FROM baseline_posture WHERE baseline_posture_id=%s", (cur.lastrowid,))   # B의 현재 기준을 BB로 되돌린다
-fails("좌표 범위 밖 (1 초과) 거부", "UPDATE baseline_posture SET nose_x=1.2 WHERE baseline_posture_id=%s", (BA1,), "ck_baseline_posture_nose_x")
-fails("좌표 범위 밖 (음수) 거부", "UPDATE baseline_posture SET right_shoulder_y=-0.1 WHERE baseline_posture_id=%s", (BA1,), "ck_baseline_posture_right_shoulder_y")
-fails("FK-04 없는 사용자의 기준 자세", ins_base, (999999, U(), T0), "fk_baseline_posture_user_account")
-
-# 세션 시작 (V2.9용 API 흐름 — 021 뒤에도 동작해야 한다): 현재 기준(가장 큰 ID)·정책·알림 설정(sound_alert_enabled → alert_enabled)을 세션에 넣는다
-ins_ses = ("INSERT INTO monitor_session (client_session_uuid,user_account_id,baseline_posture_id,threshold_policy_id,alert_enabled,started_at) "
-           "SELECT %s, u.user_account_id, (SELECT MAX(b.baseline_posture_id) FROM baseline_posture b WHERE b.user_account_id=u.user_account_id), "
-           "u.threshold_policy_id, u.sound_alert_enabled, %s FROM user_account u WHERE u.user_account_id=%s")
+# ===================================================================== 세션
+# 세션 시작: 정책·알림 설정(sound_alert_enabled → alert_enabled)을 세션에 넣는다.
+# 기준 자세는 DB에 두지 않는다(V3.1 — 측정 동안 API 메모리에만, 계획 0107). 세션 행에도 기준 칸이 없다
+ins_ses = ("INSERT INTO monitor_session (client_session_uuid,user_account_id,threshold_policy_id,alert_enabled,started_at) "
+           "SELECT %s, u.user_account_id, u.threshold_policy_id, u.sound_alert_enabled, %s FROM user_account u WHERE u.user_account_id=%s")
 cu = U()
-ok("세션 시작 A (현재 기준 자세 ID·정책·알림 설정 복사)", ins_ses, (cu, T0, A)); SA = cur.lastrowid
-check("세션의 기준 자세 = 현재 기준 (A의 첫 기준 자세)", one("SELECT baseline_posture_id FROM monitor_session WHERE monitor_session_id=%s", (SA,)) == BA1)
+ok("세션 시작 A (정책·알림 설정 복사)", ins_ses, (cu, T0, A)); SA = cur.lastrowid
 check("세션 알림 설정 = 사용자 sound_alert_enabled (기본 참, V2.6)", one("SELECT alert_enabled FROM monitor_session WHERE monitor_session_id=%s", (SA,)) == 1)
 ok("B 알림 끄기", "UPDATE user_account SET sound_alert_enabled=FALSE WHERE user_account_id=%s", (B,))
 ok("세션 시작 B", ins_ses, (U(), T0, B)); SB0 = cur.lastrowid
@@ -268,38 +249,9 @@ check("끈 사용자의 세션은 alert_enabled 거짓", one("SELECT alert_enabl
 cur.execute("DELETE FROM monitor_session WHERE monitor_session_id=%s", (SB0,))
 fails("UK-05 같은 클라이언트 세션 식별자 재전송", ins_ses, (cu, T0, A), "ux_monitor_session_client_uuid")
 fails("UUID 길이가 아닌 세션 식별자", ins_ses, ("short", T0, A), "ck_monitor_session_client_session_uuid")
-# V3.0 (계획 0107): 기준 좌표는 API 메모리에만 있고 세션 행은 기준 자세를 가리키지 않는다 — 기준 칸 없이 넣는다
-ins_ses_v3 = ("INSERT INTO monitor_session (client_session_uuid,user_account_id,threshold_policy_id,alert_enabled,started_at) "
-              "SELECT %s, u.user_account_id, u.threshold_policy_id, u.sound_alert_enabled, %s FROM user_account u WHERE u.user_account_id=%s")
-ok("V3.0 기준 자세 없이 세션 시작 (기준 칸 없이 INSERT)", ins_ses_v3, (U(), T0, A)); SV3 = cur.lastrowid
-check("V3.0 세션의 baseline_posture_id는 NULL", one("SELECT baseline_posture_id IS NULL FROM monitor_session WHERE monitor_session_id=%s", (SV3,)) == 1)
-cur.execute("DELETE FROM monitor_session WHERE monitor_session_id=%s", (SV3,))
 fails("종료 시각만 있고 바른 자세 시간 없음", "UPDATE monitor_session SET ended_at='2026-10-02 02:00:00' WHERE monitor_session_id=%s", (SA,), "ck_monitor_session_end")
 ok("세션 종료 (종료 시각·바른 자세 시간 함께)", "UPDATE monitor_session SET ended_at='2026-10-02 02:00:00', good_sec=3000.0 WHERE monitor_session_id=%s", (SA,))
 
-# 기준 자세 다시 촬영: 새 행을 넣는다. 예전 기준은 남고, 예전 세션은 예전 기준을 그대로 가리킨다
-ok("다시 촬영 — 새 기준 자세 행", ins_base, (A, U(), "2026-10-02 03:00:00")); BA2 = cur.lastrowid
-check("다시 촬영 후 A의 기준 자세 2행 (예전 기준 보존)", one("SELECT COUNT(*) FROM baseline_posture WHERE user_account_id=%s", (A,)) == 2)
-check("현재 기준 = 새 행", one(cur_base, (A,)) == BA2)
-check("예전 세션은 예전 기준 유지", one("SELECT baseline_posture_id FROM monitor_session WHERE monitor_session_id=%s", (SA,)) == BA1)
-ok("다시 촬영 뒤 세션 시작 A", ins_ses, (U(), "2026-10-02 03:10:00", A)); SA_NEW = cur.lastrowid
-check("새 세션은 새 기준 — 기준이 바뀐 시점 구분", one("SELECT baseline_posture_id FROM monitor_session WHERE monitor_session_id=%s", (SA_NEW,)) == BA2)
-# 등록 시각이 예전 행보다 앞서도(서버 시계 조정 등) 나중에 저장한 행이 현재 기준이다 (등록 시각으로 고르지 않는다)
-ok("다시 촬영 — 등록 시각이 예전 행보다 앞섬", ins_base, (A, U(), "2026-10-01 23:00:00")); BA3 = cur.lastrowid
-check("현재 기준 = 나중에 저장한 행 (등록 시각과 무관)", one(cur_base, (A,)) == BA3)
-cur.execute("DELETE FROM monitor_session WHERE monitor_session_id=%s", (SA_NEW,))
-# V3.0: FK-27과 그 자동 인덱스가 없다 — 세션이 쓴 기준 자세도 지울 수 있고, 세션 행은 그대로 남는다(값은 검사하지 않음)
-check("V3.0 FK-27(fk_monitor_session_baseline_posture) 없음",
-      one("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() "
-          "AND CONSTRAINT_NAME='fk_monitor_session_baseline_posture'") == 0)
-check("V3.0 FK-27 자동 인덱스 없음",
-      one("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() "
-          "AND INDEX_NAME='fk_monitor_session_baseline_posture'") == 0)
-ok("V3.0 준비: 기준 자세와 그 기준을 쓴 세션 (V2.9용 API 흐름)", ins_base, (A, U(), "2026-10-02 04:00:00")); BX = cur.lastrowid
-ok("V3.0 준비: 세션", ins_ses, (U(), "2026-10-02 04:10:00", A)); SX = cur.lastrowid
-ok("V3.0 세션이 쓴 기준 자세도 삭제 가능 (FK-27 없음)", "DELETE FROM baseline_posture WHERE baseline_posture_id=%s", (BX,))
-check("V3.0 기준 자세를 지워도 세션 행은 남음", one("SELECT COUNT(*) FROM monitor_session WHERE monitor_session_id=%s", (SX,)) == 1)
-cur.execute("DELETE FROM monitor_session WHERE monitor_session_id=%s", (SX,))
 
 # ===================================================================== 세션 하위 기록
 ok("제외 구간 PAUSE (일시정지)", "INSERT INTO excluded_interval VALUES (%s,'2026-10-02 01:10:00','2026-10-02 01:11:00','PAUSE')", (SA,))
@@ -398,7 +350,7 @@ try:
     cur.execute("DELETE fa FROM feature_archive fa JOIN monitor_session s USING (monitor_session_id) WHERE s.user_account_id=%s", (A,))   # 3-1
     cur.execute("DELETE FROM monitor_session WHERE user_account_id=%s", (A,))                                                           # 3-2
     cur.execute("DELETE FROM daily_stat WHERE user_account_id=%s", (A,))                                                                # 3-3
-    cur.execute("DELETE FROM baseline_posture WHERE user_account_id=%s", (A,))                                                          # 3-4
+    # 3-4 기준 자세 삭제는 없다 (V3.1에서 baseline_posture 테이블 삭제)
     cur.execute("DELETE FROM deletion_request WHERE user_account_id=%s", (A,))                                                          # 3-6
     cur.execute("DELETE FROM user_account WHERE user_account_id=%s", (A,))                                                              # 3-7
     con.commit(); check("S1-3 최종 삭제 한 트랜잭션 (3-1~3-7)", True)
@@ -439,7 +391,6 @@ try:
     con.begin()
     cur.execute("DELETE FROM feature_archive WHERE monitor_session_id=%s", (SB,))
     cur.execute("DELETE FROM monitor_session WHERE user_account_id=%s", (B,))
-    cur.execute("DELETE FROM baseline_posture WHERE user_account_id=%s", (B,))
     cur.execute("DELETE FROM user_account WHERE user_account_id=%s", (B,))
     con.commit(); check("S1-재시도 요청 행을 남긴 채 계정 삭제하면 막힘 (FK-18)", False, "succeeded")
 except pymysql.err.MySQLError as e:
@@ -447,21 +398,15 @@ except pymysql.err.MySQLError as e:
 
 # ===================================================================== 시나리오 2: 세션만 삭제, 통계 보존 (6-2)
 ok("S2 준비: A2 가입 동의", ins_con, (A2, "TERMS", T0, "terms-2026-10"))
-ok("S2 준비: A2 기준 자세 (예전)", ins_base, (A2, U(), T0))
-ok("S2 준비: A2 기준 자세 (현재)", ins_base, (A2, U(), "2026-10-02 02:00:00")); BA2_CUR = cur.lastrowid
 ok("S2 준비: A2 세션", ins_ses, (U(), "2026-10-02 02:10:00", A2)); SA2 = cur.lastrowid
 ok("S2 준비: A2 통계", "INSERT INTO daily_stat VALUES (%s,'2026-10-02',100.0,50.0,1,0,0,NULL,NULL,'2026-10-03 00:10:00')", (A2,))
 ok("S2 세션 삭제", "DELETE FROM monitor_session WHERE monitor_session_id=%s", (SA2,))
 check("S2 일별 통계는 세션 삭제의 영향을 받지 않음", one("SELECT COUNT(*) FROM daily_stat WHERE user_account_id=%s", (A2,)) == 1)
-ok("D-39 기록 삭제 — 세션을 지운 뒤 현재 기준만 남기고 예전 기준 자세 삭제",
-   "DELETE b FROM baseline_posture b JOIN (SELECT user_account_id, MAX(baseline_posture_id) m FROM baseline_posture WHERE user_account_id=%s GROUP BY user_account_id) x "
-   "USING (user_account_id) WHERE b.baseline_posture_id < x.m", (A2,))
 check("D-39 기록만 삭제해도 동의 기록은 남음", one("SELECT COUNT(*) FROM user_consent WHERE user_account_id=%s", (A2,)) == 1)
-check("D-39 현재 기준 1행만 남음", one("SELECT COUNT(*) FROM baseline_posture WHERE user_account_id=%s", (A2,)) == 1 and one(cur_base, (A2,)) == BA2_CUR)
 
-# ===================================================================== 세션 없는 계정 삭제 — FK-04·17 CASCADE
-ok("세션 없는 계정 삭제 → 기준 자세·통계·동의·비밀번호 연쇄", "DELETE FROM user_account WHERE user_account_id=%s", (A2,))
-left = {t: one(f"SELECT COUNT(*) FROM {t} WHERE user_account_id=%s", (A2,)) for t in ("baseline_posture", "daily_stat", "user_consent", "local_credential")}
+# ===================================================================== 세션 없는 계정 삭제 — FK-17·19·31 CASCADE
+ok("세션 없는 계정 삭제 → 통계·동의·비밀번호 연쇄", "DELETE FROM user_account WHERE user_account_id=%s", (A2,))
+left = {t: one(f"SELECT COUNT(*) FROM {t} WHERE user_account_id=%s", (A2,)) for t in ("daily_stat", "user_consent", "local_credential")}
 check("CASCADE 결과 0행", all(v == 0 for v in left.values()), str(left))
 
 # ===================================================================== 로그인 세션 (Spring Session 표준 정의 — V2.6부터 API가 안 쓰지만 테이블은 남김)
@@ -471,42 +416,39 @@ fails("같은 SESSION_ID 거부", "INSERT INTO SPRING_SESSION VALUES (%s,%s,1,1,
 ok("만료 세션 삭제", "DELETE FROM SPRING_SESSION WHERE EXPIRY_TIME < 3")
 check("로그인 세션 삭제 시 속성 연쇄 삭제", one("SELECT COUNT(*) FROM SPRING_SESSION_ATTRIBUTES") == 0)
 
-# ===================================================================== V2.1·V2.2·V2.4·V2.8에서 없앤 테이블·컬럼이 남지 않음
+# ===================================================================== V2.1·V2.2·V2.4·V2.8·V3.1에서 없앤 테이블·컬럼이 남지 않음
 gone_t = one("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN "
-             "('feature_def','safety_range','baseline_feature','client_record','collapse_type')")
-check("폐기·보류 테이블 없음 (feature_def·safety_range·baseline_feature·client_record·collapse_type)", gone_t == 0, f"{gone_t}개 남음")
-GONE = [("user_account", "auth_epoch"), ("baseline_posture", "feature_version"), ("baseline_posture", "deactivated_at"),
-        ("baseline_posture", "target_center_x"), ("monitor_session", "frame_width"), ("monitor_session", "frame_height"),   # V2.1
+             "('feature_def','safety_range','baseline_feature','client_record','collapse_type','baseline_posture')")
+check("폐기·보류 테이블 없음 (feature_def·safety_range·baseline_feature·client_record·collapse_type, V3.1 baseline_posture)", gone_t == 0, f"{gone_t}개 남음")
+GONE = [("user_account", "auth_epoch"), ("monitor_session", "frame_width"), ("monitor_session", "frame_height"),   # V2.1
         ("threshold_policy", "policy_name"), ("threshold_policy", "created_by"), ("threshold_policy", "notify_max_per_hour"),
-        ("baseline_posture", "calibration_uuid"), ("baseline_posture", "calibration_sec"), ("baseline_posture", "sample_count"),
         ("monitor_session", "calibration_uuid"), ("monitor_session", "end_reason"),
         ("collapse_event", "end_reason"), ("collapse_event", "collapse_type_code"),
         ("correction_alert", "correction_alert_id"), ("correction_alert", "attempt_seq"),
         ("correction_alert", "delivered"), ("correction_alert", "suppress_reason"),                                          # V2.2
         ("feature_archive", "row_count"),                                                                                       # V2.4
-        ("user_account", "password_hash")]                                                                                      # V2.8 (local_credential로 옮김)
+        ("user_account", "password_hash"),                                                                                      # V2.8 (local_credential로 옮김)
+        ("monitor_session", "baseline_posture_id")]                                                                             # V3.1 (022)
 cur.execute("SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()")
 cols = set(cur.fetchall())
 left_c = [f"{t}.{c}" for t, c in GONE if (t, c) in cols]
-check("V2.1·V2.2·V2.4·V2.8 폐기 컬럼 없음 (auth_epoch, policy_name, end_reason, delivered, row_count, user_account.password_hash 등 22개)", not left_c, ", ".join(left_c))
-check("V2.2·V2.3·V2.5~V2.8 추가 컬럼 있음 (기준 자세 ID 2개, 붕괴까지 걸린 시간 최소·최대, 등록 식별자, refresh 토큰 해시, "
+check("V2.1·V2.2·V2.4·V2.8·V3.1 폐기 컬럼 없음 (auth_epoch, policy_name, end_reason, delivered, row_count, user_account.password_hash, "
+      "monitor_session.baseline_posture_id 등 17개)", not left_c, ", ".join(left_c))
+check("V2.3·V2.6~V2.8 추가 컬럼 있음 (붕괴까지 걸린 시간 최소·최대, refresh 토큰 해시, "
       "소셜 사용자 ID, 재설정 토큰 사용 시각, 비밀번호 해시, 인증 코드 해시·시도 횟수·확인 시각·사용 시각)",
-      {("baseline_posture", "baseline_posture_id"), ("monitor_session", "baseline_posture_id"),
-       ("daily_stat", "min_until_collapse_sec"), ("daily_stat", "max_until_collapse_sec"),
-       ("baseline_posture", "client_registration_uuid"), ("refresh_token", "token_hash"),
+      {("daily_stat", "min_until_collapse_sec"), ("daily_stat", "max_until_collapse_sec"),
+       ("refresh_token", "token_hash"),
        ("social_identity", "provider_subject"), ("password_reset_token", "consumed_at"),
        ("local_credential", "password_hash"), ("email_verification_token", "code_hash"),
        ("email_verification_token", "attempt_count"), ("email_verification_token", "verified_at"),
        ("email_verification_token", "consumed_at")} <= cols)
-check("V3.0 monitor_session.baseline_posture_id는 NULL 허용 (022에서 칼럼 삭제 예정)",
-      one("SELECT IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() "
-          "AND TABLE_NAME='monitor_session' AND COLUMN_NAME='baseline_posture_id'") == "YES")
-check("V2.5 UK-14(사용자, 등록 시각) 인덱스 없음 — 재전송은 UK-16이 막는다",
-      one("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND INDEX_NAME='ux_baseline_posture_registered'") == 0)
+check("V3.1 기준 자세를 참조하는 FK 없음 (FK-27은 V3.0에서 삭제)",
+      one("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() "
+          "AND REFERENCED_TABLE_NAME='baseline_posture'") == 0)
 
 # ===================================================================== 정리 — 테스트 행 삭제 (6-1 순서)
 cur.execute("DELETE FROM feature_archive"); cur.execute("DELETE FROM monitor_session")
-cur.execute("DELETE FROM baseline_posture"); cur.execute("DELETE FROM deletion_request"); cur.execute("DELETE FROM user_account")
+cur.execute("DELETE FROM deletion_request"); cur.execute("DELETE FROM user_account")
 cur.execute("DELETE FROM SPRING_SESSION"); cur.execute("DELETE FROM email_verification_token")   # 계정과 연결되지 않아 따로 지운다
 
 for st, name, note in results:
