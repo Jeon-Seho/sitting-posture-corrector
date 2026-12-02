@@ -113,7 +113,7 @@ PR #148(우진)의 메일 화면 위에서 11/30 변경을 반영했다. #148 �
 - **시간과 횟수:** 「코드 받기」는 보낸 뒤 「재전송 N초」, 60초 뒤 「재전송」. 찾기는 코드 칸 옆에 남은 시간(5:00부터). 가입 코드(15분)는 시간을 보이지 않고 지나면 막기만 한다(11/30 동욱: 15분은 길어 표시가 필요 없음, 가입 유효 시간은 팀 협의 중이라 그대로). 틀린 410마다 「남은 횟수 N번」, 5번이면 코드 칸을 막고 「이 코드는 더 쓸 수 없어요. 재전송을 눌러 새 코드를 받아 주세요.」
   화면을 나갔다 와도 이어지게 이 창 안에서만 기억한다(저장소에 쓰지 않음).
 - **오류:** 400을 이메일 형식·비밀번호 규칙·재사용·그 밖(「처음부터 다시」)으로 나눔. 429는 `Retry-After`만큼, 503(메일 발송 실패·메일 꺼짐)은 60초 동안 「코드 받기」를 막고 코드 칸을 열지 않음. 6자리 모양이 아니면 서버에 보내지 않음.
-- 개발자 도구 `AccountFlowPreview`: 합성 코드 찾기 `K7M-4QX`·가입 `P3W-9KD`, 「만료 응답」·「발송 실패 응답」·「요청 많음 응답(90초)」.
+- 개발자 도구 `AccountFlowPreview`: 합성 코드 찾기 `K7M-4QX`·가입 `N6P-8AY`(#160·#161 병합 때 #160 화면을 남김, 브라우저 점검 `account-mail.mjs`도 같음), 「만료 응답」·「발송 실패 응답」·「요청 많음 응답(90초)」.
 
 ## 작업 단계
 
@@ -169,6 +169,11 @@ PR #148(우진)의 메일 화면 위에서 11/30 변경을 반영했다. #148 �
 
 ## 검증 결과와 남은 한계
 
+**2026-12-02 #160·#161 병합(`dea09d52`) 다시 점검(`fix/backend-reset-mail-integration-test`, 유진):**
+- 방법: `git merge-tree`로 같은 병합을 다시 돌린 결과와 실제 결과를 비교해 손으로 푼 곳을 모두 봤다. 뒤의 병합(`63584d46`·`efcd9565`·`2bd5070f`·`1c6b89d6`)은 자동 병합 결과와 같았다.
+- 잘못된 곳 3개: 재설정 MySQL 통합 시험(같은 브랜치 앞 커밋에서 고침), 이 문서의 검증 기록 한 줄이 두 쪽 문장이 잘려 섞임(고침), 개발자 도구 가입 합성 코드가 `P3W-9KD`로 적힘(실제 `N6P-8AY`, 고침).
+- 문제없음: BE 본 코드(#161 규칙 + #160 HTML 메일)·설정(`lifetime`·`resend-interval`)·서비스 시험(#160 쪽 변경은 `EmailCodeService` 맞춤뿐)·FE 코드 규칙·브라우저 점검 스크립트·계약·ADR 0050·인계·FE 문서.
+
 **2026-12-01 코드 6칸·저장 뒤 로그인(`feature/fe-password-reset-code-login`, Windows):**
 - FE: `npx vitest run` 134개 파일 1074개 통과(새로: 6칸 표시·코드에 없는 글자 제외, 새 비밀번호를 `onPasswordChanged`로 넘김, 설정 변경 화면 제목·이메일 고정, 앱에서 찾기 뒤 바로 로그인·로그인 실패 시 로그인 화면), `tsc -b`·`npm run lint` 통과.
 - 브라우저(`tools/browser/account-mail.mjs`를 새 끝맺음으로 고침, 메일 기능을 켠 Vite + Chrome, 합성 응답): 6개 PASS. 찾기·설정 변경 모두 새 비밀번호로 A3 로그인 1번 뒤 「비밀번호를 바꾸고 로그인했어요.」, 6칸에 `K7M4QX`. 1360px 라이트·690px 다크 캡처에서 6칸을 눈으로 확인했다.
@@ -176,7 +181,7 @@ PR #148(우진)의 메일 화면 위에서 11/30 변경을 반영했다. #148 �
 
 **2026-12-01 가입 인증을 찾기에 맞추기(`feature/repo-mail-code-rules`, Windows, 유진):**
 - BE: 로컬 MySQL 8로 `backend/gradlew -p backend build -Pmysql-integration` 통과(api 212개·processing 76개, 건너뜀·실패 0, 바꾼 파일 Checkstyle 경고 없음). `MailCodeTest` 4개(옮긴 규칙 시험 + 표시·해시 식), `EmailVerificationServiceTest` 20개(확인 증명이 코드와 함께 5분에 만료, 맞음은 안 셈, 4번 틀린 뒤 통과, 인증 뒤 틀린 입력은 증명 유지, 5번째 틀림에 끝남), `AccountMailIntegrationTest` 8개(수명 300초·쿠키 `Max-Age=300`, 틀림 1 + 맞음 1 → `attempt_count` 1, 실제 SQL로 5번째 틀림에 `consumed_at`), `PasswordResetServiceTest` 17개 그대로 통과.
-== 'reset' &&`) — BE와 같은 때 배포. FE 문서(`fe-feature-spec`·`fe-exception-log`)의 가입 15분도 FE가 고친다. 019의=- FE의 가입 5분·가입 화면 남은 시간 표시·FE 문서는 [계획 0105](../completed/0105-account-mail-presentation.md)에서 반영했다 — BE와 같은 때 배포. 남은 것: 019의=== 'reset' &&`) — BE와 같은 때 배포. FE 문서(`fe-feature-spec`·`fe-exception-log`)의 가입 15분도 FE가 고친다. 019의 `attempt_count` 칼럼 설명(「코드 확인 시도 횟수」)은 다음 migration 때 「틀린 횟수」로.
+- FE의 가입 5분·가입 화면 남은 시간 표시·FE 문서는 [계획 0105](../completed/0105-account-mail-presentation.md)에서 반영했다 — BE와 같은 때 배포. 남은 것: 019의 `attempt_count` 칼럼 설명(「코드 확인 시도 횟수」)은 다음 migration 때 「틀린 횟수」로.
 
 **2026-11-30 가입 코드 대문자+숫자(`feature/repo-signup-code-alphanumeric`, Windows, 유진):**
 - BE: 로컬 MySQL 8로 `backend/gradlew -p backend build -Pmysql-integration` 통과(api 206개·processing 76개, 건너뜀·실패 0, Checkstyle 경고 없음). `EmailVerificationServiceTest` 16개(새로: 형식이 틀린 입력 6가지는 410이지만 시도 0, 소문자·공백·`-` 섞인 입력 통과, 틀린 시도는 형식이 맞는 코드로), `AccountMailIntegrationTest` 7개(틀린 코드를 `222222`로 — 형식이 맞아야 시도로 셈).
