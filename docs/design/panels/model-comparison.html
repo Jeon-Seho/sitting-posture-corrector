@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PoseGood · 자세 판정 모델 성능 비교</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --background: #f5f5f3;
+      --card: #ffffff;
+      --foreground: #26332c;
+      --muted: #526354;
+      --brand: #416b56;
+      --accent: #315b42;
+      --tint: #edf1eb;
+      --border: #dfe7dc;
+      --radius: 1.125rem;
+      font: 100%/1.5 Pretendard, "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--background); color: var(--foreground); word-break: keep-all; }
+    h1, h2, h3, p, figure, dl, dd { margin: 0; }
+    h1, h2, h3 { line-height: 1.16; letter-spacing: -.02em; }
+    h1 { font-size: 3.9rem; }
+    h2 { font-size: 1.75rem; }
+    h3 { font-size: 1.22rem; }
+    a { color: var(--accent); text-underline-offset: .2em; }
+    a:focus-visible { outline: .15rem solid var(--accent); outline-offset: .2rem; }
+
+    .panel {
+      width: min(100% - 2rem, 60rem);
+      aspect-ratio: 594 / 841;
+      margin: 1.5rem auto;
+      padding: 2.7rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 1.25rem;
+      background: var(--card);
+      border: 1px solid var(--border);
+    }
+    .hero {
+      display: grid;
+      gap: .8rem;
+      padding-top: .85rem;
+      border-top: .42rem solid var(--brand);
+    }
+    .masthead { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; }
+    .brand { color: var(--accent); font-size: 1.4rem; font-weight: 700; }
+    .badge {
+      padding: .22rem .7rem;
+      border-radius: 99rem;
+      background: var(--tint);
+      color: var(--accent);
+      font-size: .9rem;
+      font-weight: 700;
+    }
+    .lead { max-width: 45em; font-size: 1.12rem; }
+    .section-heading { display: grid; gap: .35rem; }
+    .section-heading p, .note { color: var(--muted); }
+    .card {
+      padding: 1.15rem 1.3rem;
+      display: grid;
+      align-content: start;
+      gap: .7rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+    .scores { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; }
+    .score { padding: .85rem 1rem; gap: .25rem; }
+    .score dt { font-weight: 700; }
+    .score dd { font-size: 2.7rem; font-weight: 700; line-height: 1.1; white-space: nowrap; }
+    .score dd span { font-size: .56em; margin-inline-start: .08em; }
+    .score.highlight { background: var(--tint); border-color: var(--brand); color: var(--accent); }
+    .accuracy { display: grid; gap: .7rem; }
+    .numbers, .score dd, .bars dd, td { font-variant-numeric: tabular-nums; }
+
+    .charts, .details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+    .charts { padding-top: .12rem; }
+    .bars { display: grid; gap: .45rem; }
+    .bars > div, .axis { display: grid; grid-template-columns: 7.4rem minmax(0, 1fr) 3.65rem; gap: .5rem; align-items: center; }
+    .bars dt { font-size: .9rem; }
+    .bars dd { display: grid; grid-template-columns: subgrid; grid-column: span 2; text-align: right; font-weight: 700; }
+    .track { align-self: center; height: .62rem; border-radius: 99rem; background: var(--border); }
+    .track::before { display: block; width: var(--value); height: 100%; border-radius: inherit; background: var(--brand); content: ""; }
+    .axis > div { grid-column: 2; display: flex; justify-content: space-between; color: var(--muted); font-size: .76rem; }
+    .note { font-size: .9rem; }
+    .source { color: var(--muted); font-size: .76rem; overflow-wrap: anywhere; }
+
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    caption { text-align: left; color: var(--muted); font-size: .9rem; padding-bottom: .35rem; }
+    th, td { padding: .38rem .25rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    thead th { background: var(--tint); color: var(--accent); }
+    tbody tr:last-child > * { border-bottom: 0; }
+    th[scope="row"] { font-size: .92em; }
+    td, thead th:not(:first-child) { text-align: center; }
+    td { white-space: nowrap; }
+    .compact { font-size: .9rem; }
+    .compact td { white-space: normal; }
+    .method p { font-size: .94rem; }
+    .limits { padding-top: .75rem; border-top: 1px solid var(--border); display: grid; gap: .35rem; }
+    .limits h2 { font-size: 1.15rem; }
+
+    @media screen and (max-width: 52rem) {
+      .panel { aspect-ratio: auto; padding: 1.6rem; }
+      h1 { font-size: clamp(2.3rem, 7.5vw, 3.9rem); }
+      .charts, .details { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media screen and (max-width: 32rem) {
+      .panel { margin: 0; width: 100%; padding: 1rem; border: 0; }
+      .card { padding: .85rem; }
+      .score { padding: .55rem .4rem; }
+      .score dt { font-size: .78rem; }
+      .score dd { font-size: clamp(1.2rem, 6vw, 2.15rem); }
+    }
+
+    @page { size: 594mm 841mm; margin: 14mm; }
+    @media print {
+      :root { font-size: 9mm; }
+      body { background: #fff; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+      .panel {
+        width: 100%;
+        min-height: 812mm;
+        aspect-ratio: auto;
+        margin: 0;
+        padding: 0;
+        border: 0;
+      }
+      .hero, .accuracy, .card, .limits { break-inside: avoid; }
+      a { color: inherit; text-decoration: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="panel">
+    <header class="hero">
+      <div class="masthead">
+        <p class="brand">PoseGood</p>
+        <p class="badge">탐색용 파일럿 · 참여자 6명</p>
+      </div>
+      <h1>자세 판정 모델<br>성능 비교</h1>
+      <p class="lead">이번 리플레이 파일럿에서 랜덤 포레스트의 균형 정확도가 가장 높았습니다. 기준 자세 구간에서 이탈로 감지한 횟수는 세 모델이 같았습니다.</p>
+    </header>
+
+    <section class="accuracy" aria-labelledby="accuracy-title">
+      <header class="section-heading">
+        <h2 id="accuracy-title">기준 자세와 이탈 자세를 얼마나 잘 구분했나</h2>
+        <p>균형 정확도는 기준·이탈 각각을 맞힌 비율의 평균입니다. 아래 수치는 참여자별 균형 정확도를 평균한 값입니다.</p>
+      </header>
+      <dl class="scores" aria-label="1초 창 기준 균형 정확도">
+        <div class="card score"><dt>기존 규칙</dt><dd>85.2<span>%</span></dd></div>
+        <div class="card score"><dt>LightGBM</dt><dd>88.5<span>%</span></dd></div>
+        <div class="card score highlight"><dt>랜덤 포레스트</dt><dd>91.1<span>%</span></dd></div>
+      </dl>
+      <div class="charts">
+        <section class="card" aria-labelledby="window-title">
+          <h3 id="window-title">1초 창 기준</h3>
+          <dl class="bars">
+            <div><dt>기존 규칙</dt><dd><span class="track" style="--value:85.2%" aria-hidden="true"></span>85.2%</dd></div>
+            <div><dt>LightGBM</dt><dd><span class="track" style="--value:88.5%" aria-hidden="true"></span>88.5%</dd></div>
+            <div><dt>랜덤 포레스트</dt><dd><span class="track" style="--value:91.1%" aria-hidden="true"></span>91.1%</dd></div>
+          </dl>
+          <div class="axis" aria-hidden="true"><div><span>0%</span><span>100%</span></div></div>
+        </section>
+        <section class="card" aria-labelledby="trial-title">
+          <h3 id="trial-title">시도별 점수 중앙값 기준</h3>
+          <dl class="bars">
+            <div><dt>기존 규칙</dt><dd><span class="track" style="--value:86.4%" aria-hidden="true"></span>86.4%</dd></div>
+            <div><dt>LightGBM</dt><dd><span class="track" style="--value:90.3%" aria-hidden="true"></span>90.3%</dd></div>
+            <div><dt>랜덤 포레스트</dt><dd><span class="track" style="--value:93.2%" aria-hidden="true"></span>93.2%</dd></div>
+          </dl>
+          <div class="axis" aria-hidden="true"><div><span>0%</span><span>100%</span></div></div>
+        </section>
+      </div>
+      <p class="note">참여자별 1초 창 균형 정확도 범위 · LightGBM <span class="numbers">72.0–99.1%</span> · 랜덤 포레스트 <span class="numbers">80.2–98.9%</span></p>
+      <p class="source">출처 · <a href="../../research/replay-v8-trees.md">replay-v8-trees.md</a> 「결과」. 기존 규칙의 임계값은 0.7입니다.</p>
+    </section>
+
+    <section class="card" aria-labelledby="detection-title">
+      <h2 id="detection-title">3초 연속 이탈 감지</h2>
+      <table aria-labelledby="detection-title">
+        <caption>안내에 따라 촬영한 각 구간을 따로 시작해 재생한 결과</caption>
+        <thead><tr><th scope="col">모델</th><th scope="col">이탈 시도·재시도 감지</th><th scope="col">기준 구간 오감지</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">기존 규칙</th><td>41 / 71</td><td>7 / 56</td></tr>
+          <tr><th scope="row">LightGBM</th><td>52 / 71</td><td>7 / 56</td></tr>
+          <tr><th scope="row">랜덤 포레스트</th><td>56 / 71</td><td>7 / 56</td></tr>
+        </tbody>
+      </table>
+      <p class="note">유효한 창을 얻지 못한 시도·재시도 1개는 재생 집계에서 제외했습니다.</p>
+      <p class="source">출처 · <a href="../../research/replay-v8-trees.md">replay-v8-trees.md</a> 「결과」</p>
+    </section>
+
+    <div class="details">
+      <section class="card" aria-labelledby="augmentation-title">
+        <h2 id="augmentation-title">학습 데이터 증강 전후</h2>
+        <table class="compact" aria-labelledby="augmentation-title">
+          <caption>균형 정확도 · 증강 전 → 후</caption>
+          <thead><tr><th scope="col">모델</th><th scope="col">1초 창</th><th scope="col">시도</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">LightGBM</th><td>88.5% → 89.0%</td><td>90.3% → 91.3%</td></tr>
+            <tr><th scope="row">랜덤 포레스트</th><td>91.1% → 91.6%</td><td>93.2% → 93.1%</td></tr>
+          </tbody>
+        </table>
+        <p class="note">증강 후 이탈 감지는 LightGBM 51 / 71, 랜덤 포레스트 55 / 71로 각각 1건 줄었습니다. 기준 구간 오감지는 각각 4 / 56, 5 / 56으로 줄었습니다.</p>
+        <p class="source">출처 · <a href="../../research/replay-v8-augmentation.md">replay-v8-augmentation.md</a> 「실제 원본 테스트 결과」</p>
+      </section>
+
+      <section class="card method" aria-labelledby="method-title">
+        <h2 id="method-title">어떻게 평가했나</h2>
+        <p><strong>입력.</strong> 개인 기준과 비교한 2D 특징 6개를 1초 창으로 요약했습니다. 품질이 낮거나 누락된 프레임은 측정 불가로 처리하고 창을 끊었습니다.</p>
+        <p><strong>검증.</strong> 참여자 한 명을 시험용으로 빼고 나머지 사람의 자료로 학습하는 과정을 6회 반복했습니다. 증강에는 학습 자료만 사용했습니다.</p>
+        <p><strong>평가 범위.</strong> 이 패널은 1초 창 실험을 다룹니다. 이후 프레임 단위 랜덤 포레스트는 별도 실험에서 평가했습니다.</p>
+        <p class="source">출처 · <a href="../../research/replay-v8-pilot.md">replay-v8-pilot.md</a> · <a href="../../research/replay-v8-trees.md">replay-v8-trees.md</a> · <a href="../../research/replay-v8-augmentation.md">replay-v8-augmentation.md</a> · <a href="../../../model/analysis/frame_pilot/README.md">frame_pilot/README.md</a></p>
+      </section>
+    </div>
+
+    <footer class="limits" aria-labelledby="limits-title">
+      <h2 id="limits-title">결과를 읽을 때</h2>
+      <p class="note">참여자 구분과 안내 과제의 실제 수행 여부는 검증 전입니다. 6명의 오프라인 재생 결과로 모델의 일반적 우위, 일상 사용의 오알림률이나 감지 지연을 판단하기 어렵습니다.</p>
+      <p class="source">출처 · <a href="../../research/replay-v8-trees.md">replay-v8-trees.md</a> 「결과」 · <a href="../../research/replay-v8-augmentation.md">replay-v8-augmentation.md</a> 「실제 원본 테스트 결과」</p>
+    </footer>
+  </main>
+</body>
+</html>
