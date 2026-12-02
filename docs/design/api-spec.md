@@ -14,7 +14,7 @@ Spring Boot API가 제공하는 REST 14개(2026-12-01 A6 삭제)와 WebSocket 1�
 | 추론 | FastAPI `POST /infer` |
 | DB | MySQL 8.4 · 스키마 V2.6 |
 | 코드 기준 | `develop` `6cae21f` (PR #100 병합, 2026-11-08. API 코드는 `fe5058b`와 같음) |
-| 개정 | 2026-11-12 (처음 2026-10-13) — [변경 이력](#변경-이력) |
+| 개정 | 2026-12-02 (처음 2026-10-13) — [변경 이력](#변경-이력) |
 
 > [!NOTE]
 > 이 문서는 **지금 코드**를 그대로 적은 것이고, 코드와 다른 계약이 생기면 이 문서와 코드를 함께 고친다.
@@ -112,7 +112,7 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
 | [A5](#a5) | POST | `/auth/logout` | 쿠키 | 로그아웃 | 204 |
 | [A7](#a7) | DELETE | `/auth/account` | 필요 | 탈퇴 접수 | 204 |
 | [A8](#a8) | POST | `/auth/refresh` | 쿠키 | 로그인 유지(새 access·refresh 토큰) | 200 |
-| [W1](#w1) | GET | `/workspace` | 필요 | 설정 + 기록 조회 | 200 |
+| [W1](#w1) | GET | `/workspace` | 필요 | 설정 조회 | 200 |
 | [W2](#w2) | PUT | `/workspace` | 필요 | 설정 저장 | 200 |
 | [B1](#b1) | POST | `/baselines` | 필요 | 기준 자세 등록 | 200 |
 | [B2](#b2) | GET | `/baselines/current` | 필요 | 현재 기준 자세 | 200 |
@@ -391,12 +391,12 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
 
 <a id="w1"></a>
 
-### W1 · `GET /workspace` — 설정 + 기록 조회
+### W1 · `GET /workspace` — 설정 조회
 
 로그인 필요 · 계정 헤더
 
-- 앱 시작 시 한 번에 프로필·판정 기준·알림 설정·선택 동의 상태·기록 목록을 받는다.
-- records는 R1과 같은 배열이다.
+- 프로필·판정 기준·알림 설정·선택 동의 상태를 받는다.
+- 측정 기록은 싣지 않는다. 기록은 [R1](#r1)로 받는다(2026-12-02, 앱은 전부터 이 칸을 읽지 않았다 — FE 제안서 요구 11).
 
 **요청 본문**: 없음
 
@@ -421,8 +421,7 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
   },
   "consents": {
     "optional_profile": false
-  },
-  "records": []
+  }
 }
 ```
 
@@ -495,8 +494,7 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
   },
   "consents": {
     "optional_profile": true
-  },
-  "records": []
+  }
 }
 ```
 
@@ -1144,7 +1142,7 @@ local의 FastAPI `POST /infer`와 Kafka 워커는 같은 [평탄화 키포인트
 
 ### RecordItem — 앱 기록 (camelCase)
 
-R1 응답(`records[]`)과 W1 응답(`records`)에 쓰는 앱 형식이다. 실제 값은 [R1](#r1)에 있다. 시간은 모두 초 단위 소수다.
+R1 응답(`records[]`)에 쓰는 앱 형식이다(W1 응답의 `records`는 2026-12-02 뺐다). 실제 값은 [R1](#r1)에 있다. 시간은 모두 초 단위 소수다.
 
 | 필드 | 설명 |
 |---|---|
@@ -1382,6 +1380,7 @@ FE가 어깨 가시성을 확인하며 얼굴 점의 낮은 visibility는 허용
 
 | 날짜 | 코드 기준 | 내용 |
 |---|---|---|
+| 2026-12-02 | `refactor/repo-remove-workspace-records-and-baseline-api` (계획 0062 4단계) | **W1 응답에서 측정 기록 `records` 뺌 — 앱은 읽지 않음**(FE 12/02 요청, 제안서 요구 11). W1 이름 「설정 조회」, W2 응답도 같은 형식이라 `records` 없음. 기록은 R1만 준다(DB 그대로). 앱 변경 없음 |
 | 2026-12-01 | `refactor/repo-remove-password-change-api` (계획 0062 3단계) | **A6 비밀번호 변경 `PUT /auth/password` 삭제 — 앱은 11/30부터 부르지 않음**(`86ab47bd`, 설정의 비밀번호 변경을 메일 코드 재설정으로 바꿈). REST 15 → 14개. 앱 변경 없음. `AccountContracts.PasswordChange`·`AccountService.changePassword`와 계정 헤더 확인(`IdentityGuard`) 대상에서 이 경로를 뺌. 실시간 연결을 닫는 로그인 철회 MySQL 시험은 탈퇴(A7)로 옮김 |
 | 2026-12-01 | `feature/repo-baseline-memory-only` (계획 0107) | **S1 본문 `{policy, baseline_id}` → `{policy, baseline}`(기준 좌표 9곳) — 호환성 깨짐, 앱과 같은 때 배포.** 서버는 좌표를 측정 동안 메모리에만 두고 세션 행의 기준 칸은 NULL(DB V3.0, migration 021). 재전송은 같은 좌표면 같은 세션, 다르면 409. 기록 `server.baselineId`와 Kafka·추론의 `baseline_id`는 세션 UUID에서 계산(형식 그대로). B1·B2는 남아 있지만 앱은 부르지 않음 |
 | 2026-11-22 | 계획 0099·ADR 0053 (사용자 승인·develop 통합 완료) | 버전 없는 hello·평탄화 features와 구형 hello·items 입력을 함께 지원한다. WS ack·특징 평균·서버 목업 품질·위치·고개 돌림 필터와 규칙 추론의 0.65 하한을 제거한다. 측정 불가는 내부 poor·features null로 정규화하며 응답 버전 필드는 유지한다. 좌표 적재는 posture.keypoints 단일 토픽·평탄화 본문·기존 keypoints.jsonl을 사용한다. 실제 배포·신형 FE 공동 확인은 별도다. |

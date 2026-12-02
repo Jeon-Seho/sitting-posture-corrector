@@ -39,7 +39,7 @@
 
 | 일 | 담당 | 상태 | 근거 |
 |---|---|---|---|
-| 설정 조회·저장 `/workspace` | DB/BE | 구현됨 | `workspace/WorkspaceController.java` |
+| 설정 조회·저장 `/workspace`. 조회(W1) 응답의 측정 기록 `records`는 2026-12-02 뺌(앱이 읽지 않음, 기록은 R1 — 계획 0062 4단계) | DB/BE | 구현됨 | `workspace/WorkspaceController.java` |
 | 기록 목록 `/records` (세션 테이블에서 다시 만듦). 기록 삭제(R3)는 2026-11-12 삭제(앱이 부르지 않음). 기록 저장(R2)은 2026-10-28 삭제 — 서버가 측정 종료 때 저장(계획 0062) | DB/BE | 구현됨 | `workspace/RecordRebuild.java`, `RecordRebuildTest.java` |
 | `daily_stat` 쓰기 중단 (읽기만) | DB/BE | 구현됨 | `session/SessionRepository.java` 66줄 주석, 계획 0026 10/15 기록 |
 | 알림 설정 `alerts_on` → `sound_alert_enabled` → 세션 `alert_enabled`. 새 계정 기본값 켜짐(DB V2.6, 2026-10-27 — 미결이던 DB false / FE 켜짐을 켜짐으로 정함) | DB/BE | 구현됨 (develop PR #70) | [ADR 0021](decisions/0021-app-sends-information-server-judges.md) 1절 5번, [DB 안내](../database/README.md) 세션 줄, `backend/README.md`, migration 016 |
@@ -50,7 +50,7 @@
 기록 재계산의 한계(2026-11-10 확인, `workspace/ClosedSessions.java` — 11/11 `RecordHistory`에서 옮겨 S4도 같이 씀):
 
 - 기록의 `server.modelVersion`은 측정 당시가 아니라 지금 설정된 모델 버전이다(기록에 모델 버전을 저장하지 않음). 모델을 바꾸면 옛 기록에도 새 버전이 보인다.
-- `GET /workspace`·`GET /records`·`PUT /workspace` 응답은 그 사용자의 끝난 세션 전체와 사건을 매번 다시 계산한다. 기록이 많이 쌓이면 느려질 수 있다.
+- `GET /records` 응답은 그 사용자의 끝난 세션 전체와 사건을 매번 다시 계산한다(`/workspace`는 2026-12-02부터 기록을 싣지 않아 계산하지 않음). 기록이 많이 쌓이면 느려질 수 있다.
 - `ended_at`이 비어 있는 세션은 목록에 나오지 않는다(4장 「S1은 됐는데 WebSocket이 열리지 않은 세션」과 같은 원인).
 
 ### 2.3 기준 자세

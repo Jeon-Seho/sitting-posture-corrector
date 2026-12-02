@@ -26,7 +26,7 @@ public class WorkspaceController {
 		this.current = current;
 	}
 
-	/** 설정 + 기록 조회. */
+	/** 설정 조회. 측정 기록은 R1이 준다. */
 	@GetMapping("/workspace")
 	public JsonNode workspace() {
 		return workspace.get(current.id());

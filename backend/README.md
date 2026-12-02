@@ -66,7 +66,7 @@ DB 스키마에는 관측·스냅샷 테이블이 없다(CR-04). 그래서 진�
 | `POST /auth/email-verification/requests`·`/confirm`, `POST /auth/password-reset/requests`·`/validate`·`/confirm` | 가입 코드 인증·비밀번호 찾기(기본 꺼짐, [연결·SMTP 설정](../docs/design/email-account-handoff.md)) |
 | `GET /auth/social/pending-link`, `POST .../verify`·`.../confirm`, `DELETE /auth/social/pending-link` | Discord 이메일 충돌의 기존 비밀번호 확인·연결 승인·취소 |
 | `DELETE /auth/account` | 탈퇴 접수. 비밀번호 변경 `PUT /auth/password`(A6)는 2026-12-01 삭제 — 앱은 메일 코드 재설정(`/auth/password-reset/*`)으로 바꾼다 |
-| `GET`·`PUT /workspace`, `GET /records` | 설정·기록 조회. 기록 삭제 `DELETE /records/{id}`(R3)는 2026-11-12 삭제 |
+| `GET`·`PUT /workspace`, `GET /records` | 설정 조회·저장(2026-12-02부터 `/workspace`에 기록 없음), 기록 조회. 기록 삭제 `DELETE /records/{id}`(R3)는 2026-11-12 삭제 |
 | `PUT /sessions/{UUID}` | `{policy, baseline_id}`로 세션 생성. 현재 계정 정책·기준과 일치해야 함. 같은 값의 재시도는 멱등, 다른 값은 409 |
 | `GET /sessions/{UUID}` | 조회 형식(session-view). 종료는 WebSocket `end`·연결 끊김으로만 한다(REST 종료 S3는 2026-11-12 삭제) |
 | `POST /baselines`, `GET /baselines/current` | 독립 기준 등록·현재 기준 조회 |

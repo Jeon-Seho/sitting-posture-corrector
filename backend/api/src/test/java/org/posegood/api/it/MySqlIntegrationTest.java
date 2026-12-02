@@ -579,7 +579,8 @@ class MySqlIntegrationTest {
 			assertEquals(expected, rebuiltView.get("events").get(index));
 		}
 		assertEquals("referenceChange", rebuilt.get("events").get(0).get("type").asString());
-		assertEquals(records, api.get("/workspace").body().get("records"));
+		// 설정 조회(W1)는 기록을 싣지 않는다. 기록은 R1만 준다(2026-12-02, 계획 0062 4단계).
+		assertFalse(api.get("/workspace").body().has("records"));
 
 		// 세션 조회(S4): 메모리에 끝난 결과가 있으면 그것, 메모리에서 빠지면 DB로 다시 만든 결과(BE-11, R1과 같은 값).
 		assertEquals(view, api.get(path).body());
@@ -740,7 +741,7 @@ class MySqlIntegrationTest {
 		var workspace = api.get("/workspace").body();
 		assertTrue(workspace.get("consents").get("optional_profile").asBoolean());
 		var update = ((ObjectNode)workspace).deepCopy();
-		update.remove(List.of("schema_version", "records", "consents"));
+		update.remove(List.of("schema_version", "consents"));
 		((ObjectNode)update.get("profile")).put("age", 30);
 		assertEquals(200, api.put("/workspace", update).status());
 		((ObjectNode)update.get("profile")).put("age", 13);
