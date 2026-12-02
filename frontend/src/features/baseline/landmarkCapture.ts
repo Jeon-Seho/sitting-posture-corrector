@@ -30,6 +30,17 @@ export type CapturedBaseline = {
   sampleCount: number
   landmarks: BaselineLandmarks
 }
+/**
+ * The posture of one measurement, kept only in the app until it ends (ADR 0055). The server gets
+ * the 9 points in S1 and keeps them for that session only; nothing is stored in MySQL.
+ * `baselineId` is the app's own id of this capture (not a server id); `registeredAt` is when the
+ * capture finished on this device.
+ */
+export type RegisteredPosture = {
+  baselineId: string
+  registeredAt: string
+  landmarks: BaselineLandmarks
+}
 export type CaptureStep = {
   capture: LandmarkCapture
   progress: number

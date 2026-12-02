@@ -27,6 +27,8 @@ describe('judgement record (test only)', () => {
     setRecordingOn(true)
     expect(localStorage.getItem(RECORD_KEY)).toBe('on')
     expect(recordingOn()).toBe(true)
+    // Switching on alone leaves nothing to download (the button stays hidden).
+    expect(recordCount()).toBe(0)
     record('features', { sequence: 1 })
     expect(recordCount()).toBe(2) // record_started + the line
   })

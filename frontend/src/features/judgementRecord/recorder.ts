@@ -72,22 +72,30 @@ export function record(kind: string, body: unknown) {
   }
   const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
   lines.push({ kind, produced_at: new Date().toISOString(), at_ms: Math.round(now * 10) / 10, body })
+  if (MEASURED.has(kind)) measured = true
   if (lines.length > RECORD_LIMIT) {
     const extra = lines.length - RECORD_LIMIT
     lines = lines.slice(extra)
     dropped += extra
   }
   // Counting is only for the button label; telling the UI on every frame would re-render it 30×/s.
-  if (lines.length % 30 === 1) changed()
+  // The end of a measurement always updates it, so the result screen shows the final count.
+  if (lines.length % 30 === 1 || kind === 'session_ended') changed()
 }
 
+/** Lines that come from registering or measuring; switching on and off alone leaves nothing to download. */
+const MEASURED = new Set(['registration_frame', 'session_started', 'features', 'observation'])
+let measured = false
+
+/** Lines to download, or 0 while nothing was registered or measured (the button stays hidden). */
 export function recordCount() {
-  return lines.length
+  return measured ? lines.length : 0
 }
 
 export function clearRecord() {
   lines = []
   dropped = 0
+  measured = false
   changed()
 }
 
@@ -162,7 +170,7 @@ export function trackInfo(stream: MediaStream) {
  * One interval as the server puts it on Kafka (`posture.features`, BE `InferenceRequest.from`):
  * the interval's last frame when it lies inside it, `unmeasurable` when there is no tracked frame.
  */
-export function featuresBody(batch: FrameBatch, baselineId: string, baseline: number[][] | null) {
+export function featuresBody(batch: FrameBatch, baselineId: string | null, baseline: number[][] | null) {
   let phase: string = batch.phase
   let tMs: number | null = null
   let points: [number, number, number][] | null = null

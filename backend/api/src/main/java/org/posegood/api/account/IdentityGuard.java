@@ -26,7 +26,6 @@ public class IdentityGuard extends OncePerRequestFilter {
 			|| path.startsWith("/baselines")
 			|| path.startsWith("/records")
 			|| path.startsWith("/sessions")
-			|| path.equals("/auth/password")
 			|| path.equals("/auth/account")
 			|| path.equals("/auth/logout");
 		var auth = SecurityContextHolder.getContext().getAuthentication();

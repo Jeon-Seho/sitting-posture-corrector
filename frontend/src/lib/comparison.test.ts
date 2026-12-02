@@ -97,7 +97,7 @@ describe('saved comparison conditions', () => {
     ])
   })
 
-  it('discloses source differences and absent local metadata without inventing baseline IDs', () => {
+  it('discloses source differences and absent local metadata', () => {
     const local = record('local', 8, 1, 3600, 3000)
     const demo = { ...record('demo', 8, 2, 3600, 3000), mode: 'demo' as const }
     const server = serverRecord('server', 27)
@@ -107,23 +107,19 @@ describe('saved comparison conditions', () => {
       'demo',
       'camera-server',
     ])
-    expect(conditions.baselineIds).toEqual([BASELINE_ID])
-    expect(conditions.missingBaselineIds).toBe(1)
     expect(conditions.missingSettings).toBe(2)
-    expect(comparisonWarnings(conditions).join(' ')).toContain(
-      '같은 기준으로 측정했는지 확인할 수 없습니다',
-    )
+    // Each measurement has its own posture (ADR 0055): no baseline-ID warning any more.
+    expect(comparisonWarnings(conditions).join(' ')).not.toContain('개인 기준 ID')
     expect(recordedRules(local)).toBeNull()
   })
 
-  it('discloses different known baselines without mutating the saved records', () => {
+  it('does not warn about different posture ids and does not mutate the saved records', () => {
     const early = serverRecord('early', 1)
     const recent = serverRecord('recent', 27)
     recent.server!.baselineId = '33333333-3333-4333-8333-333333333333'
     const before = structuredClone([early, recent])
     const conditions = comparisonConditions([early, recent])
-    expect(conditions.baselineIds).toHaveLength(2)
-    expect(comparisonWarnings(conditions).join(' ')).toContain('개인 기준 ID가 서로 다릅니다')
+    expect(comparisonWarnings(conditions).join(' ')).not.toContain('개인 기준 ID')
     conditions.settings[0].rules.holdSeconds = 999
     expect([early, recent]).toEqual(before)
   })

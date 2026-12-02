@@ -69,8 +69,8 @@ export function useCamera(options: { baselineMode?: 'server' | 'local' } = {}) {
   const fpsCap = useRef<number | null>(trackingFps)
   const fpsTrial = useRef<number | null>(null)
   const {
-    baseline: serverBaseline, registering, registrationError, baselineLoading, baselineError,
-    progress, reloadBaseline, observe: observeBaseline, begin: beginBaseline,
+    baseline: serverBaseline, registrationError,
+    progress, forget: forgetBaseline, observe: observeBaseline, begin: beginBaseline,
     clearCapture, interruptCapture, cancel: cancelCalibration, resetProgress,
   } = useServerBaseline(options.baselineMode !== 'local')
 
@@ -114,7 +114,10 @@ export function useCamera(options: { baselineMode?: 'server' | 'local' } = {}) {
     canvas?.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height)
     lastFrame.current = 0
     clearCapture()
-  }, [clearLoadingTimer, clearCapture])
+    // A posture belongs to one camera opening (ADR 0055): turned off, reopened or switched, the
+    // seat or the picture may differ, so the next measurement registers again.
+    forgetBaseline()
+  }, [clearLoadingTimer, clearCapture, forgetBaseline])
 
   const stop = useCallback(() => {
     release()
@@ -387,8 +390,6 @@ export function useCamera(options: { baselineMode?: 'server' | 'local' } = {}) {
     deviceId,
     mainDeviceId,
     mainMissing,
-    /** When the current posture was registered (settings); the server keeps no camera. */
-    baselineInfo: serverBaseline ? { savedAt: serverBaseline.registeredAt, deviceId: '' } : null,
     trackingFps,
     setTrackingFps,
     tryTrackingFps,
@@ -399,16 +400,14 @@ export function useCamera(options: { baselineMode?: 'server' | 'local' } = {}) {
     quality,
     shoulders,
     framing,
-    /** The registered posture from the server (B2·B1), or null. */
+    /** The posture captured for this measurement (kept in the app, sent in S1), or null; forgotten when it ends (ADR 0055). */
     baseline: serverBaseline,
-    /** The server's `baseline_id` (S1 `baseline_id`). */
+    /** The app's id of that capture (not a server id). */
     calibrationId: serverBaseline?.baselineId ?? null,
     progress,
-    registering,
     registrationError,
-    baselineLoading,
-    baselineError,
-    reloadBaseline,
+    /** The measurement is over: the next one registers its own posture (ADR 0055). */
+    forgetBaseline,
     lastFrame,
     connect,
     stop,

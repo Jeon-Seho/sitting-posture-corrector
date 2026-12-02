@@ -17,7 +17,7 @@ import jakarta.validation.constraints.Size;
 import tools.jackson.databind.JsonNode;
 
 /**
- * 계정 API의 요청·응답 본문 모음(가입, 로그인, 비밀번호 변경, 탈퇴, 내 정보).
+ * 계정 API의 요청·응답 본문 모음(가입, 로그인, 비밀번호 재설정, 탈퇴, 내 정보).
  *
  * 계약 문서: contracts/accounts.md.
  */
@@ -44,10 +44,6 @@ public final class AccountContracts {
 	public record Login(
 		@Email @NotBlank @Size(max = 254) String email,
 		@NotNull @Size(min = 1, max = 72) String password) {
-	}
-
-	public record PasswordChange(
-		@NotNull String currentPassword, @NotNull @Size(min = 12, max = 72) String newPassword) {
 	}
 
 	/**
