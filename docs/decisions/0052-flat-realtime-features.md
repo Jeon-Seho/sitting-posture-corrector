@@ -1,6 +1,6 @@
 # ADR 0052: 실시간 입력은 프레임 한 장을 평탄화해 보내고, 측정 불가는 양 어깨로 정한다
 
-- 상태: accepted(FE). 서버가 신형을 받는 작업(팀장 PR #143, 브랜치 `feature/repo-realtime-message-simplification`)이 운영에 올라가야 배포한다. 서버 쪽 결정은 ADR 0053(#143) 「실시간 단일 프레임 입력과 서버 목업 필터 제거」이고, 11/23 FE가 그 계약과 이 ADR이 같음을 확인했다
+- 상태: accepted(FE). 서버가 신형·구형을 함께 받는 작업(팀장 PR #143)은 11/23 develop에 들어가 운영에 올라갔다. 앱은 12/02 develop에 맞춰 다시 올린다(11/22 팀장 인계서 6장 4번). 서버 쪽 결정은 ADR 0053(#143) 「실시간 단일 프레임 입력과 서버 목업 필터 제거」이고, 11/23 FE가 그 계약과 이 ADR이 같음을 확인했다
 - 날짜: 2026-11-19
 - 작성: klaod-tech(FE)
 - 근거: 팀장(전세호) 「실시간 WebSocket 계약 변경 검토 요청」(2026-11-18), FE 회신(2026-11-19), 팀장 확인(11/19: 고개 돌림은 서버가 거르지 않고 ML이 판별)
@@ -40,7 +40,7 @@
 
 - 코드: `frontend/src/features/session/realtime/frames.ts`(`FrameBatcher`), `frontend/src/features/session/live/LiveSession.ts`(`hello`, `send`), 개발용 가짜 서버 `frontend/scripts/fake-server.mjs`(구형·신형 모두 받음, `ack` 없음).
 - 시험: `frames.test.ts`(평탄화 필드, 빈 구간, 같은 시각, 늦은 프레임, `rest`·`away`), `LiveSession.test.ts`, `useSyntheticCamera.test.tsx`.
-- **운영 서버는 아직 구형만 받는다.** 이 앱을 서버보다 먼저 배포하면 측정이 시작되지 않는다(서버가 `hello`·`features`를 거절). 서버가 구형·신형을 함께 받게 된 뒤에 배포한다. 되돌리기는 Vercel 이전 배포로 한다.
+- **운영 서버는 #143부터 구형·신형을 함께 받는다.** 그래서 앱만 배포해도 되고, 되돌리기는 Vercel 이전 배포로 한다. 서버의 구형 입력 받기는 이 앱이 운영에 나가고 옛 연결이 사라진 뒤 팀장과 정해 지운다([FE 제안서](../design/fe/fe-server-proposal.md) 요구 13).
 - 고개 돌린 프레임이 채점되므로, 서버의 지금 규칙 점수로는 고개를 돌린 동안 흐트러짐으로 나올 수 있다. ML 판별이 붙기 전까지의 한계다.
 - 계약 파일(`contracts/realtime/*`, 새 `frames/posture-frame.schema.json`)과 BE 명세는 팀장 PR #143(ADR 0053)에서 바꿨다. FE 명세는 이 판에 맞췄다.
 - 응답(`observation`·B1·B2·S4·R1·W1)의 `schema_version`과 서버 안쪽 버전은 FE 제안서 요구 13에서 따로 정한다.

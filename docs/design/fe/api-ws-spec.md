@@ -2,9 +2,9 @@
 
 > 작성자: klaod-tech(FE) · 작성: 2026-10-13
 > **이 문서의 역할:** FE의 API 명세다. **앱이 언제 무엇을 부르고, 응답·메시지마다 어떻게 움직이는지**를 적고, API별 표는 3장, 요청·처리·응답은 7장에 둔다. 필드 규칙이 어긋나면 [BE API 명세](../api-spec.md)(이 저장소 `docs/design/api-spec.md`)가 기준이다.
-> 결정의 근거는 ADR([0021](../../decisions/0021-app-sends-information-server-judges.md) 앱은 판정하지 않음·항상 서버로 측정·자세 등록 B1·판정 불가 신호, [0024](../../decisions/0024-session-ends-on-lost-connection.md) 끊기면 세션 종료, [0027](../../decisions/0027-today-records-from-collected-server-results.md) 오늘 기록은 모은 서버 결과), 할 일과 지금 상태는 [FE 제안서](fe-server-proposal.md)다.
+> 결정의 근거는 ADR([0021](../../decisions/0021-app-sends-information-server-judges.md) 앱은 판정하지 않음·항상 서버로 측정·자세 등록(12/01부터 S1에 실음, [ADR 0055](../../decisions/0055-baseline-per-measurement.md))·판정 불가 신호, [0024](../../decisions/0024-session-ends-on-lost-connection.md) 끊기면 세션 종료, [0027](../../decisions/0027-today-records-from-collected-server-results.md) 오늘 기록은 모은 서버 결과), 할 일과 지금 상태는 [FE 제안서](fe-server-proposal.md)다.
 > **코드 읽는 법:** A1·S1처럼 글자+숫자는 BE 명세의 API 번호이고 3장 표에 경로와 부르는 때가 있다. 남은 요구와 BE 요청(BE-n)은 [FE 제안서](fe-server-proposal.md) 0장, 지금 구조는 2장. 회원가입 동의 항목 C1~C6([FE 기능 명세 회원가입](fe-feature-spec.md#회원가입))은 API C1과 다른 번호다.
-> 계약: [WebSocket](../../../contracts/realtime/realtime-ws.schema.json), 좌표 구간 — 평탄화 형식은 팀장 PR #143의 `contracts/realtime/frames/posture-frame.schema.json`(병합 전), 지금 develop은 옛 묶음 형식 [posture-frames](../../../contracts/realtime/frames/posture-frames.schema.json), [합성 예시](../../../contracts/realtime/examples-ws). 앱 코드: `frontend/src/features/session/live/`(측정), `features/baseline/`(등록), `features/platform/api.ts`(요청 공통).
+> 계약: [WebSocket](../../../contracts/realtime/realtime-ws.schema.json), 좌표 구간 — 앱이 보내는 평탄화 형식 [posture-frame](../../../contracts/realtime/frames/posture-frame.schema.json)(팀장 PR #143, ADR 0053), 서버가 호환 기간에 함께 받는 옛 묶음 형식 [posture-frames](../../../contracts/realtime/frames/posture-frames.schema.json), [합성 예시](../../../contracts/realtime/examples-ws). 앱 코드: `frontend/src/features/session/live/`(측정), `features/baseline/`(등록), `features/platform/api.ts`(요청 공통).
 
 ## 1. 공통 규칙
 
@@ -52,11 +52,9 @@
 | 403 | `ACCESS_DENIED` | 접근 거부. 일반 오류로 안내(토큰 로그인 뒤 CSRF는 없다) |
 | 403 | `ACCOUNT_CLOSED` | 탈퇴했고 최종 삭제 전인 계정(비밀번호가 맞을 때만 온다). 「탈퇴한 계정입니다. 되돌릴 수 없고 탈퇴 30일 뒤 삭제됩니다.」 |
 | 404 | `SESSION_NOT_FOUND`·`SESSION_LOST` | 측정 종료 뒤 S4면 「서버에서 이번 측정을 찾지 못했어요」 화면(500 그림). 이 기기에는 아무것도 남기지 않는다 |
-| 404 | `BASELINE_NOT_FOUND` | 측정하기에서 자세 등록부터 |
 | 409 | `AUTH_CHANGED` | A4로 계정을 다시 받고 화면을 새로 그린다 |
 | 409 | `ACCOUNT_EXISTS` | 가입 2단계 이메일 칸 아래 안내 |
-| 409 | `BASELINE_REQUIRED` | 「기준 자세가 없어요. 측정하기에서 다시 시작하면 먼저 등록해요.」 |
-| 409 | `CONFLICT` | S1이면 설정·기준이 바뀐 것이라 W1을 다시 받고 사용자가 다시 시작(기준은 측정하기에서 새로 등록) |
+| 409 | `CONFLICT` | S1이면 판정 기준(설정)이 바뀐 것이라 「설정이 바뀌었어요」. W1을 다시 받고 사용자가 다시 시작(기준은 측정하기에서 새로 등록) |
 | 409 | `MEASUREMENT_IN_PROGRESS` | S1(또는 `hello`)에서 같은 계정이 다른 기기에서 측정 중(그 기기의 측정 연결이 열려 있거나 그 기기 S1 뒤 30초 안). 「다른 기기에서 측정 중이에요. 그 기기에서 측정을 끝낸 뒤 다시 시작해 주세요.」 로그인은 여러 기기에서 그대로 된다 |
 | 410 | `EMAIL_VERIFICATION_REQUIRED` | 가입 이메일 인증을 켰을 때: 인증 안 함·만료·이메일 바꿈(A2), 코드 틀림·만료·5번 초과(A19). 메일 화면으로 보내 다시 인증 |
 | 429 | `LIMIT_REACHED` | S1이면 서버가 받을 수 있는 측정 수(진행 중 512개)를 넘은 것. 측정 실패 화면 「사람이 몰려 지금은 측정을 시작할 수 없어요…」와 「다시 시도」(바로 새 측정). 측정 중 시간 상한은 `closed(limit_reached)`로 온다 |
@@ -181,7 +179,7 @@ S3(세션 종료 `POST /sessions/{id}/end`)·R3(기록 삭제 `DELETE /records/{
 | 최근 7일·30일 등 기간 화면 | 지금은 R1 기록을 집계한다. T1을 붙이면 어제까지는 T1, 오늘은 R1로 하고 같은 날짜를 겹쳐 더하지 않는다 |
 | 서버 확인 없이 끝난 측정 | R1에 나오거나 S4가 `ended: true`면 끝. S4 404면 「사용자 잘못이 아니에요. 서버 문제로 지난 측정이 기록에 남지 않았어요.」 |
 
-**T1 데이터가 생기는 시각:** T1의 `daily_stat`은 Spark J2가 **매일 00:10**(KST)에 어제부터 7일 전까지를 다시 계산해 바뀐 날만 쓴다(D-81, 계획 0085). 00:00~00:10에는 앱의 「오늘」이 이미 바뀌었는데 T1은 어제를 0으로 준다. 어떻게 보일지(그 10분만 어제를 로컬 기록으로 보이기 — 위 「더하지 않는다」의 예외로 적어야 함 — 또는 「집계 중」 표시 뒤 다시 부르기)는 T1을 붙일 때 정한다. 「아직 집계 전」을 구별할 값이 필요한지도 그때 BE와 정한다(지금 T1 형식에는 없다). J2는 그 시각에 끝난 세션만 세므로, 서버 자정 넘김이 꺼져 있으면 자정을 넘긴 측정은 끝난 다음 날의 J2가 시작 날짜에 넣을 때까지 T1에 없다. 7일보다 늦게 닫힌 세션은 자동으로 들어가지 않는다(운영에서 켜는 일은 FE 제안서 요구 7).
+**T1 데이터가 생기는 시각:** T1의 `daily_stat`은 Spark J2가 **매일 00:10**(KST)에 어제부터 7일 전까지를 다시 계산해 바뀐 날만 쓴다(D-81, 계획 0085). 00:00~00:10에는 앱의 「오늘」이 이미 바뀌었는데 T1은 어제를 0으로 준다. 어떻게 보일지(그 10분만 어제를 로컬 기록으로 보이기 — 위 「더하지 않는다」의 예외로 적어야 함 — 또는 「집계 중」 표시 뒤 다시 부르기)는 T1을 붙일 때 정한다. 「아직 집계 전」을 구별할 값이 필요한지도 그때 BE와 정한다(지금 T1 형식에는 없다). J2는 그 시각에 끝난 세션만 세므로, 서버 자정 넘김이 꺼져 있으면 자정을 넘긴 측정은 끝난 다음 날의 J2가 시작 날짜에 넣을 때까지 T1에 없다. 7일보다 늦게 닫힌 세션은 자동으로 들어가지 않는다(운영 자정 넘김은 11/26부터 켜져 있다).
 
 오늘·어제는 서버 통계와 같은 KST 날짜로 나눈다. 측정은 자정에 서버가 끊으므로 세션의 시작 날짜 = 끝난 날짜이고, 기록은 시작 시각(`ready.started_at`)의 KST 날짜에 넣는다. 오늘이 며칠인지는 가장 최근에 받은 서버 시각으로 정한다(ADR 0029). 같은 세션 UUID는 덮어써 중복으로 쌓지 않는다. 서버가 보낸 결과를 모아 보이는 것이며 앱이 자세를 다시 판정하지 않는다.
 
@@ -213,7 +211,7 @@ S3(세션 종료 `POST /sessions/{id}/end`)·R3(기록 삭제 `DELETE /records/{
 | | 카메라 영상이 1초 넘게 안 들어옴(연결은 그대로, 예: 다른 USB를 꽂음). 안내 「인식 중입니다. 3초 후에 측정 재개 버튼을 눌러주세요.」 | `phase: "away"`(`t_ms`·`p` 없음) | `ABSENCE` |
 | ③ 측정 종료, 그때까지 저장 | 사용자 「측정 종료」, 작은 카메라 창 X(데스크톱 앱), 쓰던 카메라가 빠짐, 측정 중 영상 크기가 바뀜 | `end {end_ms}` | — |
 | | 앱을 닫거나 새로 고침, 네트워크 끊김 | (연결이 끊김) 서버가 마지막 구간 끝에서 끝내고 저장. 앱은 다시 연결하지 않는다 | — |
-| | 쉬기가 오래 이어짐 | **아직 아무도 하지 않음** — 판정 불가 30분과 같은 방식으로 서버가 쉬기 30분에 끝내는 안을 BE와 정한다(FE 제안서 요구 9, BE-13). 앱에는 타이머가 없다 | — |
+| | 쉬기가 오래 이어짐 | **아직 아무도 하지 않음** — 판정 불가 30분과 같은 방식으로 서버가 쉬기 30분에 끝내는 안이 있다(FE 제안서 「지금 하지 않는 것」, BE-13). 앱에는 타이머가 없다 | — |
 | | KST 00:00(팀 회의, ADR 0029) | 서버가 자기 시계로 이전 세션을 저장하고 같은 연결을 서버가 만든 새 세션으로 잇는다(`decision(session_ended)` → `session_rollover`, BE-6 ① B안). 새 세션을 못 만들면 `closed(day_changed)` | — |
 | | 서버가 닫음: `limit_reached`, `unauthorized`, `session_lost`, `server_shutdown` | 5.3 | — |
 
@@ -246,8 +244,7 @@ DB 규칙(V2.3)에 맞춰 앱이 지킬 것:
 | `unmeasurable_timeout` | 판별 불가·자리 비움이 30분(서버 기본, `POSEGOOD_UNMEASURABLE_TIMEOUT`) 이어져 서버가 저장하고 끝냄. 종료 화면 + 「자세를 확인할 수 없는 상태가 30분 이어져 측정을 마쳤어요. 그때까지 저장됐어요.」 |
 | `session_lost`·`server_shutdown` | 측정 중(`ready` 뒤)이면 종료 화면(끊기기 전까지 저장됨 안내). `ready` 전 `session_lost`(kafka 모드에서 서버가 Kafka에 시작을 못 씀)는 측정이 없으므로 「지금은 측정을 시작할 수 없어요」 화면 |
 | `unauthorized` | 측정 중(`ready` 뒤)이면 서버가 그때까지 저장하므로 「저장됨」(`lost`)으로 기록을 남기고 「비밀번호 변경이나 탈퇴로 로그인이 끝나 측정을 마쳤어요. 그때까지 저장됐어요」. `ready` 전이면 「로그인이 만료됐어요」, 로그인 화면 |
-| `no_baseline` | 「기준 자세가 없어요」, 자세 등록으로 |
-| `not_owner`·`bad_message` | 「측정을 이어갈 수 없어요」, 앱 버그로 기록. `bad_message`가 측정 중(`ready` 뒤)이면 서버가 그때까지 저장하므로 기록을 「저장됨」(`lost`)으로 남긴다. 모르는 사유도 `bad_message`로 본다 |
+| `not_owner`·`bad_message` | 「측정을 이어갈 수 없어요」, 앱 버그로 기록. `bad_message`가 측정 중(`ready` 뒤)이면 서버가 그때까지 저장하므로 기록을 「저장됨」(`lost`)으로 남긴다. 모르는 사유도 `bad_message`로 본다. 계약에 남은 `no_baseline`은 서버가 보내지 않아(기준은 S1로 받음) 앱도 따로 다루지 않는다 |
 
 측정 화면의 상태(`features/session/live/LiveSessionPage.tsx`): 확정·회복까지의 게이지는 서버 값(`hold_ms`·`recovery_ms`)으로 그린다.
 
@@ -933,8 +930,7 @@ refresh 쿠키로 새 access 토큰과 새 refresh 토큰을 받아 로그인을
 |---|---|---|
 | 400 | `INVALID_CONTRACT` | 형식·범위 위반 |
 | 404 | `SESSION_LOST` | DB 행은 있지만 서버 재시작으로 판정 상태가 사라짐 |
-| 409 | `CONFLICT` | 재시도 본문 불일치, 설정·기준 변경 |
-| 409 | `BASELINE_REQUIRED` | 기준 자세 없이 세션 생성 |
+| 409 | `CONFLICT` | 재시도 본문 불일치, 설정 변경 |
 | 409 | `MEASUREMENT_IN_PROGRESS` | 같은 계정이 다른 기기에서 측정 중(그 기기의 측정 연결이 열려 있거나 그 기기 S1 뒤 30초 안). `hello`도 같은 이유로 거절되고, 다른 기기가 먼저 연결했으면 `closed(session_lost)` |
 | 429 | `LIMIT_REACHED` | 진행 중 세션 512개 초과 |
 | 503 | `ACCOUNT_BUSY` | 같은 계정 작업이 진행 중 |

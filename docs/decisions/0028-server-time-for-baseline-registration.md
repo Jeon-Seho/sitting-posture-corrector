@@ -1,6 +1,6 @@
 # ADR 0028: 절대 시각은 서버가 정한다 — 기준 자세 등록 시각과 재전송 구분
 
-- 상태: accepted (②·④는 브랜치 `fix/repo-backend-sync`에 구현, ③은 보류)
+- 상태: accepted (②·④는 브랜치 `fix/repo-backend-sync`에 구현, ③은 보류). **기준 자세 부분은 12/01부터 쓰지 않음:** 기준 자세를 MySQL에 저장하지 않고 S1에 싣게 되어([ADR 0055](0055-baseline-per-measurement.md), [계획 0107](../plans/active/0107-baseline-memory-only.md)) 앱은 B1(`registration_id`)을 부르지 않는다. 「절대 시각은 서버가 정한다」는 그대로다.
 - 날짜: 2026-10-26 (번호: FE 브랜치 `feature/frontend-features-and-integrationV3`가 0025~0027을 써서 0028부터)
 - 근거: 2026-10-26 사용자(DB·BE) 결정 — 「시간 입력 기준을 서버로 통일한다」. 범위 검토는 「서버 기준 시각으로 통일할 때 영향 범위」(DB·BE 검토 문서, 2026-10-26)
 - 대체: [옛 ADR 0022](../removed-docs.md) 「완료 시각을 고정해 재시도한다」, FE ADR 0021 5절(옛 0026 4번)의 「`registered_at`은 촬영이 끝난 UTC 시각, 같은 본문으로 재시도」(V3 브랜치)

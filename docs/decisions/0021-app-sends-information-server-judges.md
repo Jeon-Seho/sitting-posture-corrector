@@ -41,7 +41,7 @@
 
 1. **「측정 시작」은 항상 서버 측정이다.** 로컬 모드와 개발자 옵션의 「서버 판정 사용」 스위치, `VITE_REALTIME_URL`·`VITE_REALTIME_FRAMES`를 없앴다.
    서버에 닿지 못하거나 로그인이 없으면 측정을 시작하지 않고 이유를 보여 준다.
-2. 흐름은 S1 `PUT /sessions/{id}` → `/realtime` `hello`(`purpose:"measure"`) → `ready` → 좌표 → `end` → `closed(ended)`이고, 5초 안에 `closed`가 안 오거나 `end` 뒤 `stalled`가 오면 S4로 결과를 읽는다(11/12, 10초에서 줄임. 서버 확정본이 아니면 화면에 보이던 값을 지킨다 — [FE 예외 처리 방안](../design/fe/fe-exception-handling-plan.md) 2장). 자세한 형식은 [연동 명세](../design/fe/api-ws-spec.md) 4·5장이다.
+2. 흐름은 S1 `PUT /sessions/{id}` → `/realtime` `hello`(`purpose:"measure"`) → `ready` → 좌표 → `end` → `closed(ended)`이고, 5초 안에 `closed`가 안 오거나 `end` 뒤 `stalled`가 오면 S4로 결과를 읽는다(11/12, 10초에서 줄임. 서버 확정본이 아니면 화면에 보이던 값을 지킨다 — [FE 기능 명세](../design/fe/fe-feature-spec.md) 측정 종료). 자세한 형식은 [연동 명세](../design/fe/api-ws-spec.md) 4·5장이다.
 3. 앱이 보내는 구간: 잠시 쉬기는 `rest`, 카메라 영상이 1초 넘게 멈추면 `away`(카메라가 돌아와야 「측정 재개」),
    쓰던 카메라가 빠지거나 측정 중 영상 크기가 바뀌면 `end`로 종료·저장한다. 어깨가 하나라도 안 보이는 프레임은 바로 판정 불가다(6절).
 4. 이어하기(앱이 중간 저장을 두었다가 다시 여는 것)는 없다. 앱이 닫히거나 연결이 끊기면 서버가 마지막 구간까지 저장한다([ADR 0024](0024-session-ends-on-lost-connection.md)).
@@ -62,13 +62,11 @@
    시간 가중은 하지 않는다. visibility·z는 보내지 않는다.
 2. 쓰는 프레임은 판정 가능 프레임만이다(코·양 어깨 visibility 0.65 이상, 화면 가장자리 2% 안쪽, 어깨 폭이 화면 너비 10% 이상, 양 귀 좌표 있음
    — BE 명세 11.3과 같은 조건). 쓸 수 없는 프레임이나 1초 넘는 빈틈이 있으면 처음부터 다시 센다.
-3. 3초가 지나고 **20장 이상**(B1 `sample_count` 최소)이면 끝난다. 추적 속도가 낮으면 20장이 찰 때까지 이어 찍고, 15초가 지나면 실패로 안내한다.
+3. 3초가 지나고 **20장 이상**이면 끝난다. 추적 속도가 낮으면 20장이 찰 때까지 이어 찍고, 15초가 지나면 실패로 안내한다.
    평균이 화면 밖(0~1 밖)이면 보내지 않고 「화면 안으로」 안내한다.
-4. (12/01부터 [ADR 0055](0055-baseline-per-measurement.md): 결과는 B1으로 보내지 않고 측정 시작(S1)에 싣는다. 아래는 그 전의 B1 방식.) 결과를 **B1 `POST /baselines`** `{registration_id, calibration_ms, sample_count, landmarks}`로 보낸다.
-   `registration_id`는 촬영 한 번마다 앱이 만드는 UUID이고, 502·503·응답 없음은 같은 본문으로 1·2·4초 뒤 최대 3번 다시 보낸다(B1은 같은 `registration_id`·좌표에 같은 행을 돌려준다).
-   등록 시각은 서버가 정한다([ADR 0028](0028-server-time-for-baseline-registration.md), DB V2.5).
-5. 응답의 `baseline_id`를 S1에 쓴다. **12/01부터 측정할 때마다 등록하고 바로 측정하며, 측정이 끝나면 앱은 그 기준을 다시 쓰지 않는다**([ADR 0055](0055-baseline-per-measurement.md)).
-   그래서 B2 `GET /baselines/current`는 부르지 않는다. (이전: 앱을 켜거나 로그인하면 B2로 받고, 받기 전에는 등록을 시작하지 않았다.)
+4. 결과(9곳 평균 `{nose:{x,y}, …}`)는 측정 시작 **S1 `PUT /sessions/{id}` `{policy, baseline}`**에 싣는다([ADR 0055](0055-baseline-per-measurement.md)).
+   서버는 그 측정 동안만 메모리에 두고 MySQL에 저장하지 않는다([계획 0107](../plans/active/0107-baseline-memory-only.md)). Kafka 메시지의 `baseline_id`는 서버가 세션 UUID에서 만든다. 앱은 B1·B2를 부르지 않는다.
+5. **측정할 때마다 등록하고 바로 측정하며, 측정이 끝나면 앱은 그 기준을 다시 쓰지 않는다**([ADR 0055](0055-baseline-per-measurement.md)).
 6. 이 PC에는 기준 자세를 저장하지 않는다. WS 등록(`purpose:"calibration"`)은 쓰지 않는다(BE 구현을 남길지는 BE가 정한다).
 7. 이유: 평균 계산을 FE 몫으로 정했고(10/20 회의), 단순 평균은 서버 WS 등록(BE 명세 11.4)이 하던 계산과 같아 어느 쪽으로 등록해도 기준의 뜻이 같다.
 
@@ -103,3 +101,4 @@
 - 2026-11-10: S1 `policy`의 출처를 앱 기본값·기기 설정에서 서버 계정 값(W1)으로 바꿨다. 설정 화면의 판정 기준은 W2로 저장하고 기기에 남기지 않는다(기기에만 바꾼 값은 S1이 409로 거절됨, 실제 서버 확인).
 - 2026-11-13: 4절 6번을 ADR 0027 고침에 맞춤(측정 결과를 이 기기에 남기지 않음). 6절 판정 불가 프레임에서 `valid: false` 표시를 뺌(서버가 쓰지 않음, FE 제안서 요구 5).
 - 2026-11-19: 6절을 팀장 평탄화 계약안에 맞춤 — 측정 불가는 `phase: "unmeasurable"`, 앱의 기준은 양 어깨, 고개 돌림은 ML이 판별(ADR 0052).
+- 2026-12-02: 5절 4·5번을 S1 방식으로 고침(ADR 0055, #165·#167). 그 전에는 B1 `POST /baselines` `{registration_id, calibration_ms, sample_count, landmarks}`로 저장하고(재시도 1·2·4초, 등록 시각은 서버 — ADR 0028) 응답 `baseline_id`를 S1에 썼으며, 앱을 켜거나 로그인하면 B2로 기준을 받았다.
