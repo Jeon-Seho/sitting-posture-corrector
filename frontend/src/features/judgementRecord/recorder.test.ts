@@ -5,8 +5,7 @@ import { clearRecord, featuresBody, nineJoints, record, recordCount, recordText,
 const nine = Array.from({ length: 9 }, (_, i) => [0.4 + i / 100, 0.3, 0.9] as [number, number, number])
 const baseline = Array.from({ length: 9 }, (_, i) => [0.4 + i / 100, 0.3])
 const batch = (patch: Partial<FrameBatch>): FrameBatch => ({
-  schema_version: '3.0', feature_version: 'keypoints-9-v1', sequence: 4, start_ms: 1000, end_ms: 1500,
-  phase: 'running', frames: [{ t_ms: 1000, p: nine }], ...patch,
+  sequence: 4, start_ms: 1000, end_ms: 1500, phase: 'running', t_ms: 1000, p: nine, ...patch,
 })
 
 describe('judgement record (test only)', () => {
@@ -38,14 +37,14 @@ describe('judgement record (test only)', () => {
       baseline_id: 'b-1', sequence: 4, start_ms: 1000, end_ms: 1500, phase: 'running', baseline, t_ms: 1000, p: nine,
     })
     // Nobody tracked: unmeasurable with the frame time and p null.
-    expect(featuresBody(batch({ frames: [{ t_ms: 1200, p: null }] }), 'b-1', baseline))
+    expect(featuresBody(batch({ phase: 'unmeasurable', t_ms: 1200, p: null }), 'b-1', baseline))
       .toMatchObject({ phase: 'unmeasurable', t_ms: 1200, p: null })
     // No frame inside the interval: unmeasurable without a time.
-    const empty = featuresBody(batch({ frames: [] }), 'b-1', baseline)
+    const empty = featuresBody(batch({ phase: 'unmeasurable', t_ms: undefined, p: null }), 'b-1', baseline)
     expect(empty).toMatchObject({ phase: 'unmeasurable', p: null })
     expect(empty).not.toHaveProperty('t_ms')
     // rest and away carry neither.
-    const rest = featuresBody(batch({ phase: 'rest', frames: [] }), 'b-1', baseline)
+    const rest = featuresBody(batch({ phase: 'rest', t_ms: undefined, p: undefined }), 'b-1', baseline)
     expect(rest).not.toHaveProperty('p')
     expect(rest).not.toHaveProperty('t_ms')
   })

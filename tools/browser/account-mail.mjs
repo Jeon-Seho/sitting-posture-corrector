@@ -37,7 +37,6 @@ c.on('Fetch.requestPaused',async({requestId,request})=>{
  else if(path.endsWith('/workspace'))value={profile:view.profile,rules:{holdSeconds:3,recoverSeconds:3,realertSeconds:60,threshold:0.7},preferences:{alerts_on:true},consents:{optional_profile:true}}
  else if(path.endsWith('/records'))value={today:view.today,records:[]}
  else if(path.endsWith('/me'))value=view
- else if(path.endsWith('/baselines/current')){code=404;value={code:'NOT_FOUND'}}
  else if(path.endsWith('/logout'))code=204
  else throw Error('Unexpected API '+path)
  await c.call('Fetch.fulfillRequest',{requestId,responseCode:code,responseHeaders:[{name:'Content-Type',value:'application/json'},{name:'Cache-Control',value:'no-store'}],body:Buffer.from(code===204?'':JSON.stringify(value)).toString('base64')}).catch(error=>{if(!error.message.includes('Invalid InterceptionId'))throw error})
