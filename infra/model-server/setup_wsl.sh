@@ -140,7 +140,13 @@ cmd_up() {
     warn "model-server.env가 없어 예시로 만듦 — MAIN_SERVER_LAN_IP·REALTIME_ENABLED 확인"
   fi
   ok "REALTIME_ENABLED=$(envval REALTIME_ENABLED) (false = 그룹에 안 들어감, true = 메인 서버 posture.features 소비)"
-  docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --build
+  # (D-09) Docker Hub 이미지(POSEGOOD_INFERENCE_IMAGE에 / 있음)면 받아서 띄우고, 비었으면 이 PC에서 빌드
+  if envval POSEGOOD_INFERENCE_IMAGE | grep -q /; then
+    docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" pull
+    docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --no-build
+  else
+    docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --build
+  fi
   wait_health
 }
 
