@@ -12,14 +12,14 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 
-/** (D-32, D-41, D-51, D-65, D-89) 확정 서비스 DB(V3.0) 준비 확인. */
+/** (D-32, D-41, D-51, D-65, D-89) 확정 서비스 DB(V3.1, V3.0은 경고) 준비 확인. */
 class ServiceSchemaVerifierTest {
 
-	/** V3.0 스키마 + 시드 + 권한이 갖춰진 상태를 흉내 낸다. 필드를 바꿔 문제 상황을 만든다. */
+	/** V3.1 스키마 + 시드 + 권한이 갖춰진 상태를 흉내 낸다. 필드를 바꿔 문제 상황을 만든다. */
 	static final class FakeProbe implements ServiceDbProbe {
 		final List<String> tables = new ArrayList<>(ServiceSchemaVerifier.EXPECTED_TABLES);
 		final Map<String, List<String>> columns = new HashMap<>();
-		/** NULL을 허용하지 않는 칼럼. V3.0은 세션의 기준 칸이 NULL 허용이다(migration 021). */
+		/** NULL을 허용하지 않는 칼럼. V3.0은 세션의 기준 칸이 NULL 허용이고(migration 021), V3.1에는 그 칸이 없다(022). */
 		final Map<String, List<String>> notNull = new HashMap<>();
 		Long defaultPolicyId = 1L;
 		DefaultPolicy askedPolicy;
@@ -28,8 +28,6 @@ class ServiceSchemaVerifierTest {
 
 		FakeProbe() {
 			columns.putAll(ServiceSchemaVerifier.REQUIRED_COLUMNS);
-			columns.put("monitor_session", List.of("monitor_session_id", "client_session_uuid", "user_account_id",
-				"baseline_posture_id", "threshold_policy_id", "alert_enabled", "started_at", "ended_at", "good_sec"));
 			notNull.put("monitor_session", List.of("monitor_session_id", "client_session_uuid", "user_account_id",
 				"threshold_policy_id", "alert_enabled", "started_at"));
 			columns.put("daily_stat", List.of("user_account_id", "stat_date", "min_until_collapse_sec",
@@ -84,15 +82,38 @@ class ServiceSchemaVerifierTest {
 			() -> Instant.parse("2026-10-16T00:00:00Z"));
 	}
 
+	/** V3.0 DB 모양: 기준 자세 테이블이 있고 세션의 기준 칸이 NULL 허용이다(022 적용 전). */
+	void useV30Shape() {
+		probe.tables.add("baseline_posture");
+		probe.columns.put("baseline_posture", List.of("baseline_posture_id", "user_account_id",
+			"client_registration_uuid", "registered_at"));
+		probe.columns.put("monitor_session", List.of("monitor_session_id", "client_session_uuid", "user_account_id",
+			"baseline_posture_id", "threshold_policy_id", "alert_enabled", "started_at", "ended_at", "good_sec"));
+	}
+
 	@Test
-	void readyV30SchemaIsOk() {
+	void readyV31SchemaIsOk() {
+		Map<String, Object> result = verifier(true, "posture_service").check();
+		assertThat(result.get("ok")).isEqualTo(true);
+		assertThat(result.get("specVersion")).isEqualTo("V3.1");
+		assertThat(result.get("targetSpecVersion")).isEqualTo("V3.1");
+		assertThat(result.get("tableCount")).isEqualTo(15);
+		assertThat(result.get("defaultPolicyId")).isEqualTo(1L);
+		assertThat(list(result, "problems")).isEmpty();
+		assertThat(list(result, "warnings")).isEmpty();
+	}
+
+	/** 022 적용 전 V3.0 DB에서도 처리 서비스는 그대로 동작한다 — 022를 알리는 경고만 낸다. */
+	@Test
+	void v30DatabaseIsOkWithA022Warning() {
+		useV30Shape();
 		Map<String, Object> result = verifier(true, "posture_service").check();
 		assertThat(result.get("ok")).isEqualTo(true);
 		assertThat(result.get("specVersion")).isEqualTo("V3.0");
 		assertThat(result.get("tableCount")).isEqualTo(16);
-		assertThat(result.get("defaultPolicyId")).isEqualTo(1L);
 		assertThat(list(result, "problems")).isEmpty();
-		assertThat(list(result, "warnings")).isEmpty();
+		assertThat(list(result, "warnings")).hasSize(1);
+		assertThat(list(result, "warnings").get(0)).contains("migration 022");
 	}
 
 	/** 기본 정책은 이름이 아니라 값 4개로 찾고, 값은 DB 정밀도로 맞춘다(0.7 → 0.700, 3 → 3.0). */
@@ -134,7 +155,7 @@ class ServiceSchemaVerifierTest {
 		assertThat(list(result, "missingTables")).containsExactly("user_consent");
 		assertThat(list(result, "removedColumnsPresent")).contains("collapse_event.end_reason",
 			"correction_alert.attempt_seq", "threshold_policy.policy_name");
-		assertThat(String.valueOf(result.get("problems"))).contains("V2.3 아님").contains("schema_V3_0.sql");
+		assertThat(String.valueOf(result.get("problems"))).contains("V2.3 아님").contains("schema_V3_1.sql");
 		// 옛 정책 테이블이면 값으로 찾지 않는다(경고도 없음)
 		assertThat(result).doesNotContainKey("defaultPolicyId");
 	}
@@ -147,12 +168,12 @@ class ServiceSchemaVerifierTest {
 		Map<String, Object> result = verifier(true, "posture_service").check();
 		assertThat(result.get("ok")).isEqualTo(false);
 		assertThat(result.get("specVersion")).isEqualTo("V2.8(옛 링크 방식 019)");
-		assertThat(String.valueOf(result.get("problems"))).contains("V3.0 아님")
-			.contains("email_verification_token을 지우고").contains("020·021을 적용");
+		assertThat(String.valueOf(result.get("problems"))).contains("V3.0 이상 아님")
+			.contains("email_verification_token을 지우고").contains("020·021·022를 적용");
 	}
 
 	/**
-	 * 11/30 운영 DB는 V2.8(018·019 적용) — 020·021을 알려 준다. 칼럼 하나만 있어도 V2.8이다.
+	 * 11/30 운영 DB는 V2.8(018·019 적용) — 020·021·022를 알려 준다. 칼럼 하나만 있어도 V2.8이다.
 	 * {@code email_verification_token.code_hash}가 있어도 재설정 표의 칼럼으로 판을 본다.
 	 */
 	@Test
@@ -166,7 +187,7 @@ class ServiceSchemaVerifierTest {
 		Map<String, Object> v28 = verifier(true, "posture_service").check();
 		assertThat(v28.get("ok")).isEqualTo(false);
 		assertThat(v28.get("specVersion")).isEqualTo("V2.8");
-		assertThat(String.valueOf(v28.get("problems"))).contains("V3.0 아님").contains("migration 020·021을 적용")
+		assertThat(String.valueOf(v28.get("problems"))).contains("V3.0 이상 아님").contains("migration 020·021·022를 적용")
 			.doesNotContain("018");
 		assertThat(list(v28, "missingTables")).isEmpty();
 	}
@@ -174,7 +195,8 @@ class ServiceSchemaVerifierTest {
 	/** 10/28 서버에서 본 것: 처리 서비스가 V2.3 기준이면 V2.6 DB의 기준 자세(등록 식별자 NOT NULL)를 못 넣는다 → 판을 알려 준다. */
 	@Test
 	void olderMinorVersionsNameTheMigrationsToApply() {
-		// V2.7 DB(11/17~11/24 운영) — 018·019·020을 알려 준다(018만 적용해 표 하나만 있어도 V2.7)
+		// V2.7 DB(11/17~11/24 운영) — 018~022를 알려 준다(018만 적용해 표 하나만 있어도 V2.7)
+		useV30Shape();
 		probe.tables.remove("email_verification_token");
 		Map<String, Object> half = verifier(true, "posture_service").check();
 		assertThat(half.get("specVersion")).isEqualTo("V2.7");
@@ -182,8 +204,8 @@ class ServiceSchemaVerifierTest {
 		Map<String, Object> v27 = verifier(true, "posture_service").check();
 		assertThat(v27.get("ok")).isEqualTo(false);
 		assertThat(v27.get("specVersion")).isEqualTo("V2.7");
-		assertThat(String.valueOf(v27.get("problems"))).contains("V3.0 아님").contains("migration 018·019·020·021을")
-			.doesNotContain("V2.6 테이블 없음");
+		assertThat(String.valueOf(v27.get("problems"))).contains("V3.0 이상 아님")
+			.contains("migration 018·019·020·021·022를").doesNotContain("V2.6 테이블 없음");
 		assertThat(list(v27, "missingTables")).containsExactly("local_credential", "email_verification_token");
 
 		// V2.6 이하는 migration(017)을 지워 다시 만든다(표 하나만 있어도 V2.6)
@@ -194,50 +216,48 @@ class ServiceSchemaVerifierTest {
 		Map<String, Object> v26 = verifier(true, "posture_service").check();
 		assertThat(v26.get("ok")).isEqualTo(false);
 		assertThat(v26.get("specVersion")).isEqualTo("V2.6");
-		assertThat(String.valueOf(v26.get("problems"))).contains("V3.0 아님").contains("schema_V3_0.sql로 다시 만듦")
+		assertThat(String.valueOf(v26.get("problems"))).contains("V3.0 이상 아님").contains("schema_V3_1.sql로 다시 만듦")
 			.doesNotContain("V2.6 테이블 없음");
 
 		probe.tables.remove("refresh_token");
 		Map<String, Object> v25 = verifier(true, "posture_service").check();
 		assertThat(v25.get("ok")).isEqualTo(false);
 		assertThat(v25.get("specVersion")).isEqualTo("V2.5");
-		assertThat(String.valueOf(v25.get("problems"))).contains("V3.0 아님").contains("schema_V3_0.sql로 다시 만듦")
+		assertThat(String.valueOf(v25.get("problems"))).contains("V3.0 이상 아님").contains("schema_V3_1.sql로 다시 만듦")
 			.doesNotContain("V2.6 테이블 없음");
 
 		probe.columns.put("baseline_posture", List.of("baseline_posture_id", "user_account_id", "registered_at"));
 		Map<String, Object> v24 = verifier(true, "posture_service").check();
 		assertThat(v24.get("specVersion")).isEqualTo("V2.4");
-		assertThat(String.valueOf(v24.get("problems"))).contains("schema_V3_0.sql로 다시 만듦");
-		assertThat(list(v24, "missingColumns")).containsExactly("baseline_posture.client_registration_uuid");
+		assertThat(String.valueOf(v24.get("problems"))).contains("schema_V3_1.sql로 다시 만듦");
 
 		probe.columns.put("feature_archive",
 			List.of("feature_archive_id", "monitor_session_id", "file_uri", "row_count"));
 		Map<String, Object> v23 = verifier(true, "posture_service").check();
 		assertThat(v23.get("specVersion")).isEqualTo("V2.3");
-		assertThat(String.valueOf(v23.get("problems"))).contains("schema_V3_0.sql로 다시 만듦");
+		assertThat(String.valueOf(v23.get("problems"))).contains("schema_V3_1.sql로 다시 만듦");
 	}
 
-	/** (계획 0107) 세션의 기준 칸이 NOT NULL이면 V2.9 — 021을 적용하라고 알린다. */
+	/** (계획 0107) 세션의 기준 칸이 NOT NULL이면 V2.9 — 021·022를 적용하라고 알린다. */
 	@Test
 	void v29DatabaseNamesMigration021() {
+		useV30Shape();
 		probe.notNull.put("monitor_session", List.of("monitor_session_id", "client_session_uuid", "user_account_id",
 			"baseline_posture_id", "threshold_policy_id", "alert_enabled", "started_at"));
 		Map<String, Object> result = verifier(true, "posture_service").check();
 		assertThat(result.get("ok")).isEqualTo(false);
 		assertThat(result.get("specVersion")).isEqualTo("V2.9");
-		assertThat(String.valueOf(result.get("problems"))).contains("V3.0 아님").contains("migration 021을 적용")
+		assertThat(String.valueOf(result.get("problems"))).contains("V3.0 이상 아님").contains("migration 021·022를 적용")
 			.doesNotContain("020");
 	}
 
-	/** (계획 0107) 처리 서비스는 세션의 기준 칸을 읽지 않는다 — 022로 칼럼을 지운 DB도 V3.0이다. */
+	/** V3.1은 기준 자세 테이블이 없어도 V2.5 표시(등록 식별자 칼럼)로 판을 낮추지 않는다. */
 	@Test
-	void baselineColumnRemovedBy022IsStillV30() {
-		probe.columns.put("monitor_session", List.of("monitor_session_id", "client_session_uuid", "user_account_id",
-			"threshold_policy_id", "alert_enabled", "started_at", "ended_at", "good_sec"));
+	void missingBaselineTableDoesNotLowerTheVersion() {
 		Map<String, Object> result = verifier(true, "posture_service").check();
-		assertThat(result.get("ok")).isEqualTo(true);
-		assertThat(result.get("specVersion")).isEqualTo("V3.0");
+		assertThat(list(result, "missingTables")).isEmpty();
 		assertThat(list(result, "missingColumns")).isEmpty();
+		assertThat(result.get("specVersion")).isEqualTo("V3.1");
 	}
 
 	@Test
@@ -248,7 +268,7 @@ class ServiceSchemaVerifierTest {
 		probe.tables.add("User_Consent");
 		Map<String, Object> result = verifier(true, "posture_service").check();
 		assertThat(result.get("ok")).isEqualTo(true);
-		assertThat(result.get("specVersion")).isEqualTo("V3.0");
+		assertThat(result.get("specVersion")).isEqualTo("V3.1");
 	}
 
 	/** V2.6부터 로그인은 토큰이라 SPRING_SESSION 테이블은 없어도 된다(DB에는 남겨 둠). */

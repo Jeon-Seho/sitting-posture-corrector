@@ -99,7 +99,7 @@ class J3FlowTest(unittest.TestCase):
         kinds = [k for k, _ in jdbc.log if k != "query"]
         self.assertEqual(kinds[:4], ["claim", "commit", "archived", "commit"])
         self.assertEqual([t for k, t in jdbc.log if k == "delete"],
-                         ["feature_archive", "monitor_session", "daily_stat", "baseline_posture",
+                         ["feature_archive", "monitor_session", "daily_stat",
                           "deletion_request", "user_account"])
         self.assertEqual(jdbc.log[-1], ("commit", None))
         self.assertEqual([v for k, v in jdbc.log if k == "archived"][0], [NOW, 11])  # deleted_at = 실행 시각

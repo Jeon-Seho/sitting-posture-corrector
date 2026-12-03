@@ -158,18 +158,23 @@ class MySqlIntegrationTest {
 		return landmarks;
 	}
 
-	/** S1은 기준 좌표를 DB에 저장하지 않는다: 그 사용자의 세션 행 기준 칸은 모두 NULL, 기준 자세 행은 0(DB V3.0). */
+	/**
+	 * S1은 기준 좌표를 DB에 저장하지 않는다: 세션 행은 생기고, DB V3.1(022)에는 기준 자세 테이블과 세션의 기준 칸이 없다.
+	 */
 	private void assertNoBaselineStored(ApiClient api) throws Exception {
 		try (var connection = database.connect(); var statement = connection.createStatement()) {
-			var rows = statement.executeQuery("SELECT COUNT(*),SUM(baseline_posture_id IS NOT NULL)"
-				+ " FROM monitor_session WHERE user_account_id=" + api.userId);
+			var rows = statement.executeQuery(
+				"SELECT COUNT(*) FROM monitor_session WHERE user_account_id=" + api.userId);
 			assertTrue(rows.next());
 			assertTrue(rows.getInt(1) > 0);
-			assertEquals(0, rows.getInt(2));
-			var baselines = statement.executeQuery(
-				"SELECT COUNT(*) FROM baseline_posture WHERE user_account_id=" + api.userId);
-			assertTrue(baselines.next());
-			assertEquals(0, baselines.getInt(1));
+			var schema = statement.executeQuery("SELECT"
+				+ " (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()"
+				+ " AND table_name='baseline_posture'),"
+				+ " (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()"
+				+ " AND table_name='monitor_session' AND column_name='baseline_posture_id')");
+			assertTrue(schema.next());
+			assertEquals(0, schema.getInt(1));
+			assertEquals(0, schema.getInt(2));
 		}
 	}
 
@@ -1005,16 +1010,7 @@ class MySqlIntegrationTest {
 		assertEquals("session_lost", again.next("closed").get("reason").asString());
 
 		try (var connection = database.connect(); var statement = connection.createStatement()) {
-			// 기준 좌표는 측정 동안 메모리에만 있고 DB에는 남지 않는다(계획 0107).
-			var row = statement.executeQuery(
-				"SELECT COUNT(*) FROM baseline_posture WHERE user_account_id=" + api.userId);
-			assertTrue(row.next());
-			assertEquals(0, row.getInt(1));
-			var reference = statement.executeQuery(
-				"SELECT baseline_posture_id IS NULL FROM monitor_session WHERE client_session_uuid='" + id + "'");
-			assertTrue(reference.next());
-			assertTrue(reference.getBoolean(1));
-
+			// 기준 좌표는 측정 동안 메모리에만 있고 DB에는 남지 않는다(계획 0107, DB V3.1에는 저장할 곳도 없다).
 			var session = statement.executeQuery(
 				"SELECT monitor_session_id,started_at,ended_at,good_sec FROM monitor_session"
 					+ " WHERE client_session_uuid='" + id + "'");

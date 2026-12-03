@@ -1023,12 +1023,12 @@ else
     if python3 - "$B0" <<'PYK'
 import json,sys
 c,d=json.loads(sys.argv[1])
-ok=(c['user_account']==1 and c['monitor_session']==1 and c['daily_stat']==1 and c['baseline_posture']==0
+ok=(c['user_account']==1 and c['monitor_session']==1 and c['daily_stat']==1
     and c['feature_archive']==1 and c['request_status']=='REQUESTED' and c['hdfs_user_folder']
     and d['user_account']==1 and d['request_status']=='REQUESTED')
 sys.exit(0 if ok else 1)
 PYK
-    then pass "J3 준비: C 탈퇴 31일(세션·일별 통계·적재 기록·HDFS 폴더, 기준 자세 행 없음 — 계획 0107), D 탈퇴 29일"
+    then pass "J3 준비: C 탈퇴 31일(세션·일별 통계·적재 기록·HDFS 폴더, 기준 자세는 DB에 없음 — 계획 0107), D 탈퇴 29일"
     else fail "J3 준비" "${B0:-확인 실패} — $OUT/j3-kit.log"; fi
     DRY="$($TOOLS/batch.sh j3 --user "$UC,$UD" --dry-run 2>>"$OUT/run.log" | grep -m1 '^{')"
     if python3 -c "import json,sys;t=[x['user_account_id'] for x in json.loads(sys.argv[1])['targets']];sys.exit(0 if t==[int(sys.argv[2])] else 1)" "$DRY" "$UC" 2>/dev/null; then
@@ -1040,7 +1040,7 @@ PYK
     if python3 - "$B1" <<'PYK'
 import json,sys
 c,d=json.loads(sys.argv[1])
-gone=all(c[k]==0 for k in ('user_account','monitor_session','daily_stat','baseline_posture','feature_archive','deletion_request')) and not c['hdfs_user_folder']
+gone=all(c[k]==0 for k in ('user_account','monitor_session','daily_stat','feature_archive','deletion_request')) and not c['hdfs_user_folder']
 kept=d['user_account']==1 and d['monitor_session']==1 and d['request_status']=='REQUESTED'
 sys.exit(0 if gone and kept else 1)
 PYK
