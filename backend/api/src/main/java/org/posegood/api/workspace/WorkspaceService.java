@@ -10,7 +10,8 @@ import org.posegood.api.account.AccountService;
 import org.posegood.api.account.ConsentRepository;
 import org.posegood.api.account.UserLocks;
 import org.posegood.api.common.Json;
-import org.posegood.api.policy.ThresholdPolicyRepository;
+import org.posegood.api.policy.PolicyValues;
+import org.posegood.api.policy.ThresholdPolicyService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -29,7 +30,7 @@ public class WorkspaceService {
 	private final Json json;
 	private final AccountService accounts;
 	private final AccountRepository accountRows;
-	private final ThresholdPolicyRepository policies;
+	private final ThresholdPolicyService policies;
 	private final RecordHistory history;
 	private final UserLocks locks;
 	private final ConsentRepository consents;
@@ -39,7 +40,7 @@ public class WorkspaceService {
 		Json json,
 		AccountService accounts,
 		AccountRepository accountRows,
-		ThresholdPolicyRepository policies,
+		ThresholdPolicyService policies,
 		RecordHistory history,
 		UserLocks locks, ConsentRepository consents, TransactionTemplate tx) {
 		this.json = json;
@@ -80,7 +81,7 @@ public class WorkspaceService {
 		RecordValidator.preferences(body.get("preferences"));
 		RecordValidator.shape(body.get("profile"), Set.of("name", "age", "occupation"), Set.of());
 		var rules = body.get("rules");
-		var values = ThresholdPolicyRepository.Values.ofSeconds(
+		var values = PolicyValues.ofSeconds(
 			rules.get("holdSeconds").asDouble(),
 			rules.get("recoverSeconds").asDouble(),
 			rules.get("realertSeconds").asDouble(),

@@ -6,7 +6,7 @@ import java.util.Locale;
 
 import org.posegood.api.common.ApiError;
 import org.posegood.api.common.KstTime;
-import org.posegood.api.policy.ThresholdPolicyRepository;
+import org.posegood.api.policy.ThresholdPolicyService;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -21,7 +21,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class AccountService {
 	private final AccountRepository accounts;
-	private final ThresholdPolicyRepository policies;
+	private final ThresholdPolicyService policies;
 	private final ConsentRepository consents;
 	private final PasswordEncoder passwords;
 	private final UserLocks locks;
@@ -30,7 +30,7 @@ public class AccountService {
 
 	public AccountService(
 		AccountRepository accounts,
-		ThresholdPolicyRepository policies,
+		ThresholdPolicyService policies,
 		ConsentRepository consents,
 		PasswordEncoder passwords,
 		UserLocks locks,

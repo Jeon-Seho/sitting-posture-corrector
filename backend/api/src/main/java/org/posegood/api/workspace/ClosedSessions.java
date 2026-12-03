@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import org.posegood.api.contract.SessionView;
-import org.posegood.api.policy.ThresholdPolicyRepository;
+import org.posegood.api.policy.PolicyValues;
 import org.posegood.api.session.BaselineIds;
 import org.posegood.api.session.EndedSessionViews;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -40,7 +40,7 @@ class ClosedSessions implements EndedSessionViews {
 		LocalDateTime startedAt,
 		LocalDateTime endedAt,
 		String endReason,
-		ThresholdPolicyRepository.Values rules,
+		PolicyValues rules,
 		SessionView view) {
 	}
 
@@ -75,7 +75,7 @@ class ClosedSessions implements EndedSessionViews {
 					row.getObject(4, LocalDateTime.class),
 					row.getString(5),
 					row.getBigDecimal(6).movePointRight(3).longValue(),
-					new ThresholdPolicyRepository.Values(
+					new PolicyValues(
 						row.getBigDecimal(7),
 						row.getBigDecimal(8),
 						row.getBigDecimal(9),
@@ -179,6 +179,6 @@ class ClosedSessions implements EndedSessionViews {
 		LocalDateTime endedAt,
 		String endReason,
 		long goodMs,
-		ThresholdPolicyRepository.Values rules) {
+		PolicyValues rules) {
 	}
 }

@@ -18,7 +18,8 @@ import org.posegood.api.contract.Observation;
 import org.posegood.api.contract.SessionRequests;
 import org.posegood.api.contract.SessionView;
 import org.posegood.api.engine.SessionEngine;
-import org.posegood.api.policy.ThresholdPolicyRepository;
+import org.posegood.api.policy.PolicyValues;
+import org.posegood.api.policy.ThresholdPolicyService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -37,7 +38,7 @@ public class SessionService {
 
 	private final LiveSessions live;
 	private final SessionRepository sessions;
-	private final ThresholdPolicyRepository policies;
+	private final ThresholdPolicyService policies;
 	private final AccountService accounts;
 	private final InferenceClient inference;
 	private final UserLocks locks;
@@ -55,7 +56,7 @@ public class SessionService {
 	public SessionService(
 		LiveSessions live,
 		SessionRepository sessions,
-		ThresholdPolicyRepository policies,
+		ThresholdPolicyService policies,
 		AccountService accounts,
 		InferenceClient inference,
 		UserLocks locks,
@@ -89,7 +90,7 @@ public class SessionService {
 	 * 측정 중이면 409 {@code MEASUREMENT_IN_PROGRESS}다.
 	 */
 	public SessionView create(long owner, UUID id, SessionRequests.Create request) {
-		ThresholdPolicyRepository.Values.of(request.policy());
+		PolicyValues.of(request.policy());
 		return locks.withLock(
 			owner,
 			() -> {

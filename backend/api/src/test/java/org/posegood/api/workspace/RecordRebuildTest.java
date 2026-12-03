@@ -17,7 +17,7 @@ import org.posegood.api.contract.Observation;
 import org.posegood.api.contract.Policy;
 import org.posegood.api.contract.SessionView;
 import org.posegood.api.engine.SessionEngine;
-import org.posegood.api.policy.ThresholdPolicyRepository;
+import org.posegood.api.policy.PolicyValues;
 import org.posegood.api.session.SessionService;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -173,7 +173,7 @@ class RecordRebuildTest {
 		var closed = mock(ClosedSessions.class);
 		when(closed.load(17, null)).thenReturn(List.of(new ClosedSessions.Closed(
 			id, UUID.randomUUID(), started, started.plusSeconds(1), "STORED",
-			ThresholdPolicyRepository.Values.of(POLICY), rebuilt())));
+			PolicyValues.of(POLICY), rebuilt())));
 		var sessions = mock(SessionService.class);
 		when(sessions.modelVersion()).thenReturn("reference-feature-rule-v1");
 		var json = new Json(JsonMapper.builder().build());
@@ -187,7 +187,7 @@ class RecordRebuildTest {
 
 	@Test
 	void lostSessionHasNoViewAndZeroTotals() {
-		var rules = org.posegood.api.policy.ThresholdPolicyRepository.Values.of(POLICY);
+		var rules = PolicyValues.of(POLICY);
 		var record = RecordRebuild.record(
 			id.toString(),
 			"2026-10-10T00:00:00Z",

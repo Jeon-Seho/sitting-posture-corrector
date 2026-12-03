@@ -33,7 +33,8 @@ import org.posegood.api.account.AccountContracts;
 import org.posegood.api.account.AccountRepository;
 import org.posegood.api.account.AccountService;
 import org.posegood.api.account.SocialIdentityRepository;
-import org.posegood.api.policy.ThresholdPolicyRepository;
+import org.posegood.api.policy.PolicyValues;
+import org.posegood.api.policy.ThresholdPolicyService;
 import org.posegood.api.session.LiveSessions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -74,7 +75,7 @@ class MySqlIntegrationTest {
 	@Qualifier("requestMappingHandlerMapping")
 	RequestMappingHandlerMapping mappings;
 	@Autowired
-	ThresholdPolicyRepository policies;
+	ThresholdPolicyService policies;
 	@Autowired
 	JdbcTemplate jdbc;
 	@Autowired
@@ -229,7 +230,7 @@ class MySqlIntegrationTest {
 	void policyResolveFindsARowAnotherTransactionCommittedFirst() {
 		// 스냅샷 읽기 문제가 생기는 MySQL 기본 격리 수준에서 확인한다.
 		assertEquals("REPEATABLE-READ", jdbc.queryForObject("SELECT @@transaction_isolation", String.class));
-		var values = ThresholdPolicyRepository.Values.ofSeconds(7.5, 8.5, 97, 0.613);
+		var values = PolicyValues.ofSeconds(7.5, 8.5, 97, 0.613);
 		var committed = new long[1];
 		long resolved = tx.execute(status -> {
 			// 일반 SELECT로 이 트랜잭션의 스냅샷을 만든다(아직 없는 조합).
@@ -244,7 +245,7 @@ class MySqlIntegrationTest {
 	}
 
 	/** 별도 연결(자동 커밋)로 정책 행을 넣고 그 ID를 돌려준다. */
-	private static long insertElsewhere(ThresholdPolicyRepository.Values values) {
+	private static long insertElsewhere(PolicyValues values) {
 		try (var connection = database.connect();
 			var insert = connection.prepareStatement(
 				"INSERT INTO threshold_policy(threshold,hold_seconds,recover_seconds,realert_seconds,created_at)"

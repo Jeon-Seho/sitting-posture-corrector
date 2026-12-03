@@ -8,7 +8,7 @@ import java.util.UUID;
 import org.posegood.api.contract.Policy;
 import org.posegood.api.contract.SessionView;
 import org.posegood.api.contract.SessionView.DecisionEvent;
-import org.posegood.api.policy.ThresholdPolicyRepository;
+import org.posegood.api.policy.PolicyValues;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.DoubleNode;
@@ -120,7 +120,7 @@ final class RecordRebuild {
 		String id,
 		String startedAt,
 		String endedAt,
-		ThresholdPolicyRepository.Values rules,
+		PolicyValues rules,
 		UUID calibration,
 		String endReason,
 		SessionView view,
@@ -147,7 +147,7 @@ final class RecordRebuild {
 	}
 
 	/** 설정 화면 형식(초 단위)의 판정 기준. */
-	static ObjectNode rules(ThresholdPolicyRepository.Values policy) {
+	static ObjectNode rules(PolicyValues policy) {
 		ObjectNode rules = JsonNodeFactory.instance.objectNode();
 		rules.set("holdSeconds", number(policy.holdSeconds()));
 		rules.set("recoverSeconds", number(policy.recoverSeconds()));

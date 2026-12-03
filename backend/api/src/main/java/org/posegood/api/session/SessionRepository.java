@@ -13,7 +13,7 @@ import org.posegood.api.common.KstTime;
 import org.posegood.api.contract.Policy;
 import org.posegood.api.contract.SessionView.DecisionEvent;
 import org.posegood.api.engine.ExcludedSpan;
-import org.posegood.api.policy.ThresholdPolicyRepository;
+import org.posegood.api.policy.PolicyValues;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -111,7 +111,7 @@ public class SessionRepository {
 
 	private Stored stored(ResultSet row, int rowNumber) throws SQLException {
 		long owner = row.getLong("user_account_id");
-		var policy = new ThresholdPolicyRepository.Values(row.getBigDecimal("threshold"),
+		var policy = new PolicyValues(row.getBigDecimal("threshold"),
 			row.getBigDecimal("hold_seconds"),
 			row.getBigDecimal("recover_seconds"), row.getInt("realert_seconds")).policy();
 		return new Stored(row.getLong("monitor_session_id"), UUID.fromString(row.getString("client_session_uuid")),
