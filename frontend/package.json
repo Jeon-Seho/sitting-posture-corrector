@@ -18,7 +18,7 @@
     "prebuild": "npm run assets",
     "desktop:pack": "npm run build && electron-builder --win --dir && node scripts/copy-desktop.mjs",
     "desktop:portable": "npm run build && electron-builder --win portable",
-    "desktop:installer": "npm run build && electron-builder --win nsis",
+    "desktop:installer": "npm run build && electron-builder --win nsis && node scripts/installer-shortcut.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "cd .. && eslint --config frontend/eslint.config.js frontend/src model/prototype"
   },
