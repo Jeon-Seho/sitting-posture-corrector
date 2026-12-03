@@ -24,7 +24,6 @@ COUNTS = {
     "user_account": "SELECT COUNT(*) AS n FROM user_account WHERE user_account_id = ?",
     "monitor_session": "SELECT COUNT(*) AS n FROM monitor_session WHERE user_account_id = ?",
     "daily_stat": "SELECT COUNT(*) AS n FROM daily_stat WHERE user_account_id = ?",
-    "baseline_posture": "SELECT COUNT(*) AS n FROM baseline_posture WHERE user_account_id = ?",
     "feature_archive": ("SELECT COUNT(*) AS n FROM feature_archive fa JOIN monitor_session m"
                         " ON m.monitor_session_id = fa.monitor_session_id WHERE m.user_account_id = ?"),
     "deletion_request": "SELECT COUNT(*) AS n FROM deletion_request WHERE user_account_id = ?",

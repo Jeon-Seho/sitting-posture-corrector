@@ -32,8 +32,8 @@ DB 스키마에는 관측·스냅샷 테이블이 없다(CR-04). 그래서 진�
 | 시점 | DB에 쓰는 것 |
 | --- | --- |
 | 가입·동의 | 계정+필수 5종/선택 동의를 한 트랜잭션으로 저장. 선택 동의 철회 API(C1)는 2026-11-12 삭제 |
-| 기준 자세 | DB에 쓰지 않는다. 앱이 측정마다 S1에 좌표를 싣고 API는 측정 동안 메모리에만 둔다(DB V3.0, 계획 0107). 등록 REST B1·B2는 2026-12-02 삭제 |
-| 세션 생성 | 계정의 현재 정책·알림 설정을 `monitor_session`에 고정(기준 칸은 NULL, DB V3.0) |
+| 기준 자세 | DB에 쓰지 않는다. 앱이 측정마다 S1에 좌표를 싣고 API는 측정 동안 메모리에만 둔다(DB V3.0, 계획 0107). 등록 REST B1·B2는 2026-12-02 삭제, 테이블 `baseline_posture`는 DB V3.1(migration 022)에서 삭제 |
+| 세션 생성 | 계정의 현재 정책·알림 설정을 `monitor_session`에 고정(기준 칸은 넣지 않음 — V3.0 DB에서는 NULL, V3.1에는 칸이 없음) |
 | 좌표 구간 처리 (`/realtime`) | 사건과 알림 시도 시각을 저장. 회복이면 `ended_at`·`recovered_at`, 중단이면 `ended_at` |
 | 종료 | 종료 시각·`good_sec`, 제외 구간을 한 번만 반영. 일별 통계(`daily_stat`)는 쓰지 않는다 — Spark J2가 매일 00:00에 전날(KST)을 집계한다 |
 
@@ -129,7 +129,7 @@ MySQL 통합 시험은 기본 검사에 포함하지 않는다. Gradle 직접 �
    `POSEGOOD_TEST_MYSQL_URL`(기본 `jdbc:mysql://127.0.0.1:3306/`)·`POSEGOOD_TEST_MYSQL_USER`로 바꿀 수 있다. 계정은 데이터베이스를 만들고 지울 수 있어야 한다.
 2. 없으면 Docker로 Compose와 같은 MySQL 이미지 컨테이너를 잠시 띄운다.
 
-시험은 `posture_service_it_<임의값>` 데이터베이스를 `schema_V3_0.sql`과 시드로 만들고 끝나면 지운다(API는 V3.0 DB에서만 시작한다 — 세션의 기준 칸이 NULL 허용이어야 함, 계획 0096·0101·0107). 합성 계정·입력만 쓴다.
+시험은 `posture_service_it_<임의값>` 데이터베이스를 `schema_V3_1.sql`과 시드로 만들고 끝나면 지운다(API는 V3.0 이상 DB에서만 시작한다 — 세션의 기준 칸이 있으면 NULL 허용이어야 함, 계획 0096·0101·0107. V3.1은 그 칸과 `baseline_posture`가 없다). 합성 계정·입력만 쓴다.
 Gradle 직접 실행에서는 `-Pmysql-integration`이 실제 MySQL 시험을 켠다. `.cache/test-mysql-password`를 자동으로 읽거나 Docker MySQL을 자동 시작하지 않는다. Windows는 `backend\gradlew.bat`을 쓴다.
 
 ```sh

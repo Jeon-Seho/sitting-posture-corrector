@@ -5,7 +5,8 @@
   한 번에 하나만 돌므로 시작할 때 남은 PROCESSING은 끝나지 않은 것), account_closed_at + 30일 ≤ 지금(KST).
 - 사용자 한 명씩: ① 요청을 PROCESSING으로(확정) ② 사용자 폴더 /data/users/{id}와 폴더 밖 세션 폴더를 지우고
   feature_archive.deleted_at을 채움(확정, 재시도 지점) ③ 한 트랜잭션에서 적재 기록 → 세션(이벤트·알림·제외 구간 CASCADE)
-  → 일별 통계 → 기준 자세 → 삭제 요청 → 계정(동의·로그인 유지 토큰 CASCADE).
+  → 일별 통계 → 삭제 요청 → 계정(동의·로그인 유지 토큰 CASCADE). 기준 자세는 DB에 두지 않는다(V3.1에서 테이블 삭제 —
+  022 전 V3.0 DB에 남은 행은 계정을 지울 때 FK-04 CASCADE로 함께 지워진다).
 - 실패하면 ③을 되돌리고 요청을 FAILED·사유로 둔다(다음 실행에서 다시). 성공하면 요청 행도 지워져 남는 것이 없다.
 - RECORDS_ONLY(기록만 삭제)는 지금 입출구 서버가 만들지 않는다 — 개수만 알리고 건너뛴다.
 - 완료 안내 발송은 수단이 정해지지 않아(남은 안건) 자리만 둔다. 이메일 등 개인정보는 읽지도 로그에 남기지도 않는다.
@@ -70,13 +71,12 @@ def records_only_count(jdbc):
 ARCHIVE_SQL = ("SELECT fa.feature_archive_id, fa.file_uri, fa.deleted_at FROM feature_archive fa"
                " JOIN monitor_session m ON m.monitor_session_id = fa.monitor_session_id WHERE m.user_account_id = ?")
 
-# 하위부터: 세션이 기준 자세를 막고(FK-27 RESTRICT), 요청이 계정을 막는다(FK-18 RESTRICT)
+# 하위부터: 적재 기록이 세션을 막고(FK-13 RESTRICT), 세션과 요청이 계정을 막는다(FK-07·FK-18 RESTRICT)
 DELETE_STEPS = (
     ("feature_archive", "DELETE fa FROM feature_archive fa JOIN monitor_session m"
                         " ON m.monitor_session_id = fa.monitor_session_id WHERE m.user_account_id = ?"),
     ("monitor_session", "DELETE FROM monitor_session WHERE user_account_id = ?"),
     ("daily_stat", "DELETE FROM daily_stat WHERE user_account_id = ?"),
-    ("baseline_posture", "DELETE FROM baseline_posture WHERE user_account_id = ?"),
     ("deletion_request", "DELETE FROM deletion_request WHERE user_account_id = ?"),
     ("user_account", "DELETE FROM user_account WHERE user_account_id = ? AND account_status = 'CLOSED'"),
 )

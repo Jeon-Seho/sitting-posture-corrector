@@ -35,7 +35,7 @@ PR #163부터 앱은 「측정하기」마다 기준 자세를 새로 찍어 B1(
 - [x] 계약·명세(`contracts/accounts.md`·`README.md`, `docs/design/api-spec.md`, `docs/design/fe/api-ws-spec.md`의 S1, `inference-request.schema.json` 설명), `docs/backend-status.md`
 - [ ] ADR 0055 보완(#163 병합 뒤), FE 연동 명세 5.4 앱 흐름(FE 후속 PR)
 - [ ] 운영: 021 적용 → API·FE 같은 때 배포 → 확인
-- [ ] 정리: 022(칼럼 삭제), B1·B2 삭제(12/02 [계획 0062](0062-remove-unused-apis.md) 4단계에서 함, PR 전) → `baseline_posture` 삭제(처리 서비스 판 표시 칼럼 교체, J3, D-39 포함)
+- [x] 정리: B1·B2 삭제(12/02 [계획 0062](0062-remove-unused-apis.md) 4단계, PR 전) → 022 하나로 칼럼과 `baseline_posture` 삭제(DB V3.1, 브랜치 `refactor/repo-drop-baseline-posture`, 아래 「DB V3.1」). 운영 적용은 남음
 
 ## 결정과 진행 기록
 
@@ -72,3 +72,35 @@ API(2026-12-01, 같은 로컬 MySQL):
 - `tools/platform/integration_test.sh`: 저장 결과에 `baseline_posture_id`가 없음을 확인하고, 시험 세션 생성은 `user_account_id`로 확인, J3 준비의 기준 자세 행 수 기대값 1 → 0. `bash -n` 문법만 확인(서버에서 실행 전).
 - `backend/gradlew -p backend :processing:build --rerun-tasks`: 77개 통과(V2.9 판 알림·022 뒤 칼럼 없음 시험 2개 추가, 칼럼이 빠지면 문제로 보던 시험은 바꿈). Checkstyle 바꾼 파일 경고 없음(줄 끝 제외).
 - 로컬 MySQL에서 바뀐 SQL 3개 직접 실행: V3.0 DB — NOT NULL 목록에 기준 칸 없음, 시험 세션 INSERT 성공, 세션 조회 SELECT 성공. V2.9 DB — NOT NULL 목록에 기준 칸 있음, 시험 세션 INSERT 거부.
+
+## DB V3.1 — 기준 자세 테이블·세션 기준 칸 삭제 (2026-12-02)
+
+B1·B2 삭제 PR(브랜치 `refactor/repo-remove-workspace-records-and-baseline-api`, 계획 0062 4단계) 위에 브랜치 `refactor/repo-drop-baseline-posture`를 만들었다. 그 PR이 develop에 병합된 뒤 올린다.
+
+결정(12/02 사용자):
+
+- **022 하나로 칼럼과 테이블을 함께 지운다.** 처음 계획(022 칼럼 → 테이블 따로)보다 파일이 적고, 두 단계 사이에 운영에서 따로 할 일이 없다. 운영에서는 단계를 나눠 적용할 수 없다.
+- 판은 **V3.1**로 올린다. 쓰는 곳이 없어진 것만 지운 변경이라 V3.0 다음 작은 판이다.
+- 값이 사라져도 되는 테이블이라(앱·API가 읽지 않음) DB를 새로 만들지 않고 migration으로 한다(V2.4 `row_count`와 같은 예외, DB README 7장).
+
+배포 순서: **이 백엔드(API·처리 서비스)·J3 배포 → 022 적용.** 이 브랜치의 API·처리 서비스·J3는 V3.0·V3.1 DB 둘 다에서 동작한다. 그 전 API는 시작할 때 `baseline_posture`를 확인하고, 그 전 J3는 이 테이블을 지우는 단계가 있어 022 뒤에는 동작하지 않는다.
+
+| 대상 | 바꾼 것 |
+|---|---|
+| DB | `migrations/022_drop_baseline_posture.sql`, `schema/schema_V3_1.sql`(테이블 17·컬럼 106·PK 17·UK 10·FK 15·CHECK 43), `tests/integrity_check.py`(211 → 181개: 기준 자세 시험 30개 삭제, 참조 FK 없음 확인 추가), README, DB CI 테이블 수 18 → 17 |
+| API | `SchemaVerifier`: `baseline_posture` 테이블·칼럼 4개를 필수에서 뺌, 안내 문구 V3.1. MySQL 통합 시험 DB는 `schema_V3_1.sql`, 기준 자세 행 수 대신 테이블·칼럼이 없음을 확인 |
+| 처리 서비스 | `ServiceSchemaVerifier`: 목표 판 V3.1(테이블·칸 모두 없음), V3.0은 「022 적용」 경고(문제 아님), 필수 테이블·칼럼에서 기준 자세 뺌. V2.5 표시(`client_registration_uuid`)는 테이블이 있을 때만 본다 |
+| Spark J3 | 삭제 단계에서 기준 자세를 뺌. 022 전 V3.0 DB에 남은 행은 계정 삭제에 연쇄된다(FK-04 CASCADE) |
+| 도구·설정 | `tests/batch_testkit.py` 행 수 목록, `integration_test.sh` J3 기대값, `tools/test_mysql.py`, Compose 초기화(`infra/mysql/initdb`)는 `schema_V3_1.sql` |
+| 그대로 둔 것 | FE 동의 시험 `consents.test.ts`는 `schema_V3_0.sql`을 그대로 읽는다(동의 종류 같음, FE 파일). ERD(`.drawio`·PNG)는 고치지 않음. FE 문서(`fe-server-proposal.md`의 DB 표)도 그대로 |
+
+검증(2026-12-02, Windows, 로컬 MySQL 8.0.31, 임시 DB 이름으로 만든 뒤 지움):
+
+- DB CI와 같은 스냅샷 비교: `schema_V3_1.sql` + 시드 = `schema_V2_7.sql` + 시드 + 018~022 = `schema_V3_0.sql` + 시드 + 022 (371줄). `schema_V2_9.sql` + 021·022도 `mysqldump --no-data`가 같음. 테이블 17개.
+- 022를 데이터가 든 V3.0 DB(계정·기준 자세·그 기준 ID를 가진 세션 각 1행)에 적용: 계정·세션 행이 그대로 남음.
+- 무결성 검사 181개: V3.1 새 DB, V2.7 + 018~022 DB(같은 DB에서 두 번) 모두 통과.
+- `backend/gradlew -p backend build -Pmysql-integration --rerun-tasks`: **통과.** api 215개(`MySqlIntegrationTest` 16개·`PasswordResetMySqlIntegrationTest` 9개, 시험 DB는 `schema_V3_1.sql`), processing 78개(`ServiceSchemaVerifierTest` 16개 — V3.1 정상, V3.0 경고, 기준 자세 표 없음이 판을 낮추지 않음). 실패·건너뜀 0. 긴 줄을 고친 뒤 처리 서비스 시험·Checkstyle 다시 통과(바꾼 파일 경고는 줄 끝 CRLF뿐).
+- Python(`.venv`, UTF-8 출력): J3·실시간 계약·점검 도구 시험 42개 통과. `py_compile`(`batch_testkit.py`·J3·`test_mysql.py`·`integrity_check.py`), `bash -n integration_test.sh`, `git diff --check` 통과.
+- 하지 않음: API가 V3.0 DB에서도 시작하는지 MySQL로 직접(시험 DB는 V3.1만 만든다 — `SchemaVerifier`가 기준 자세 테이블을 보지 않고 세션 INSERT가 칸을 넣지 않아 V3.0에서도 그대로라고 봄), 원격 DB CI, 실서버 통합 시험, FE 검사(FE 파일 변경 없음).
+
+남은 것: PR(앞 PR 병합 뒤), 운영 배포 → 022 적용, ERD를 V3.1로 다시 그려 PNG 내보내기, 명세서 V3.1 반영(DB 담당).

@@ -57,7 +57,7 @@
 
 | 일 | 담당 | 상태 | 근거 |
 |---|---|---|---|
-| `POST /baselines`, `GET /baselines/current` (이력 행 추가) | DB/BE | **삭제함** (2026-12-02, 계획 0062 4단계 — 앱이 12/01부터 부르지 않음. `baseline_posture` 테이블은 남음) | `session/BaselineController.java`, [ADR 0028](decisions/0028-server-time-for-baseline-registration.md), [ADR 0021](decisions/0021-app-sends-information-server-judges.md) 5절 |
+| `POST /baselines`, `GET /baselines/current` (이력 행 추가) | DB/BE | **삭제함** (2026-12-02, 계획 0062 4단계 — 앱이 12/01부터 부르지 않음. `baseline_posture` 테이블은 DB V3.1 migration 022에서 삭제) | `session/BaselineController.java`, [ADR 0028](decisions/0028-server-time-for-baseline-registration.md), [ADR 0021](decisions/0021-app-sends-information-server-judges.md) 5절 |
 | B1 등록 시각을 서버 시각으로, 재전송은 `registration_id`(UK-16)로 (DB V2.5, migration 015) | DB/BE | 구현됨 (develop PR #65, MySQL 통합 시험 통과 2.7). FE V3가 `registration_id`로 바꿈(PR #69) | [ADR 0028](decisions/0028-server-time-for-baseline-registration.md), `session/BaselineRepository.java` |
 | WebSocket 등록 (`purpose: calibration` → `calibration_result`) | DB/BE | **삭제함** (develop PR #70, 2026-10-27) — 등록은 B1뿐. 코드·계약·예시 5개·시험 정리 | `api-spec.md` 11.4 |
 | 기준 자세를 DB 대신 측정 동안 메모리에: S1 `{policy, baseline}`(좌표 9곳), 세션 행 기준 칸 NULL(DB V3.0, migration 021), 기준 UUID는 세션 UUID에서 계산, 자정 넘김은 좌표 이어받음. 앱은 B1·B2를 부르지 않음(API는 남김). 처리 서비스도 V3.0 확인 | DB/BE | **구현됨 (`feature/repo-baseline-memory-only`, 2026-12-01)** — FE 후속·운영 배포 전. **호환성 깨짐**: 옛 S1 본문은 400이라 앱과 같은 때 배포 | [계획 0107](plans/active/0107-baseline-memory-only.md), `session/BaselineIds.java`, `session/LiveSession.java` |
@@ -209,6 +209,7 @@
 | 2026-12-01 | 계획 0107 처리 서비스: 판 확인 V3.0(세션 기준 칸 NULL 허용·없음, DB 조회 `notNullColumns` 추가, V2.9면 「021 적용」 안내), 세션 조회에서 `baseline_posture_id` 뺌, 시험용 API는 기준 자세 행 없이 세션 기준 칸 NULL. `integration_test.sh` 기대값 맞춤 |
 | 2026-12-01 | 재설정 MySQL 통합 시험(`PasswordResetMySqlIntegrationTest.mailedCodeResetsOnceAndEndsLogins`)이 「reset mail was not sent」로 실패하던 것 수정: #160·#161 병합(`dea09d52`)이 발송기는 #160의 HTML+일반 텍스트 메일(`MimeMessage`)을, 이 시험은 #161의 `SimpleMailMessage` 버전을 가져와 시험의 가짜 발송기가 메일을 잡지 못했다(기본 빌드는 MySQL 통합 시험을 건너뛰어 병합 때 안 보임). `86ab47bd`의 시험 수정(MimeMessage 잡기, 첫 본문 부분 읽기, 현재 안내 문구)을 되살림. `build -Pmysql-integration` 통과(api 215·processing 77, 실패 0) | `fix/backend-reset-mail-integration-test` |
 | 2026-12-01 | 계획 0062 3단계: 앱이 11/30부터 부르지 않는 A6 비밀번호 변경 `PUT /auth/password` 삭제(앱은 메일 코드 재설정 `/auth/password-reset/*`로 바꿈). `AuthController.password`·`AccountService.changePassword`·`AccountContracts.PasswordChange`·`IdentityGuard`의 경로 삭제. MySQL 시험: 로그인 철회·실시간 연결 닫기 확인을 탈퇴로, 재설정 코드 무효 확인을 탈퇴로 옮기고 경로 삭제 확인에 추가 | `refactor/repo-remove-password-change-api` |
+| 2026-12-02 | 계획 0107 마무리(계획 0062 4단계 뒤): DB V3.1 — migration 022로 `monitor_session.baseline_posture_id`와 `baseline_posture` 삭제, `schema_V3_1.sql`. API `SchemaVerifier`는 기준 자세 테이블을 보지 않아 V3.0·V3.1 모두에서 시작, 처리 서비스는 목표 판 V3.1(V3.0이면 022 경고), J3는 기준 자세 단계 삭제(남은 행은 FK-04 CASCADE). 시험 DB·Compose는 V3.1. 운영은 이 백엔드·J3 배포 → 022 |
 
 ### 2026-11-22 최종 검토 승인과 목적별 커밋
 

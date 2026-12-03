@@ -65,7 +65,7 @@ tools/platform/batch.sh j3 --user 12 --grace-days 0      # 시험용 — 유예 
 ```
 
 - 대상: `deletion_request`의 `ACCOUNT_ALL` 요청 중 `account_closed_at + 30일 ≤ 지금(KST)`이고 상태가 `REQUESTED`·`FAILED`(재시도)·`PROCESSING`(앞 실행이 중간에 멈춘 것 — 잠금으로 한 번에 하나만 돈다).
-- 사용자 한 명씩: ① 요청을 `PROCESSING`으로 확정 ② HDFS 사용자 폴더 `/data/users/{id}`(와 그 밖에 기록된 세션 폴더)를 지우고 `feature_archive.deleted_at`을 채워 확정(재시도 지점) ③ 한 트랜잭션에서 적재 기록 → 세션(이벤트·알림·제외 구간 CASCADE) → 일별 통계 → 기준 자세 → 삭제 요청 → 계정(동의·로그인 유지 토큰 CASCADE).
+- 사용자 한 명씩: ① 요청을 `PROCESSING`으로 확정 ② HDFS 사용자 폴더 `/data/users/{id}`(와 그 밖에 기록된 세션 폴더)를 지우고 `feature_archive.deleted_at`을 채워 확정(재시도 지점) ③ 한 트랜잭션에서 적재 기록 → 세션(이벤트·알림·제외 구간 CASCADE) → 일별 통계 → 삭제 요청 → 계정(동의·로그인 유지 토큰 CASCADE).
 - ③이 실패하면 되돌리고 요청을 `FAILED`·`failure_reason`으로 둔다 — 다음 날 다시 한다. 한 사용자의 실패가 다른 사용자를 막지 않는다. 실패가 있으면 끝 코드 1.
 - 성공하면 요청 행도 지워져 그 사용자에 대해 남는 것이 없다(DB README 순서). 통합 테스트·점검 도구가 만든 시험 계정(`test-…@example.invalid`, 탈퇴 접수 상태)도 같은 방식으로 30일 뒤 지워진다.
 - 다른 사용자 폴더나 `/data/users` 자체를 가리키는 적재 기록은 지우지 않고 그 사용자를 실패로 남긴다.
