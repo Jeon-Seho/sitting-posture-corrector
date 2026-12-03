@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { LiveState } from './LiveSession'
-import { measurementStatus } from './useLiveSession'
+import { lastRecoveredEventId, measurementStatus } from './useLiveSession'
 
 const live = (part: Partial<LiveState> & { posture?: 'good' | 'bad' | null; valid?: boolean }): LiveState => ({
   placeable: true,
@@ -15,8 +15,16 @@ describe('measurementStatus (small camera window border)', () => {
     expect(measurementStatus('running', live({ posture: 'bad' }))).toBe('caution')
   })
 
-  it('shows a confirmed collapse as alert, even when this moment is good again', () => {
-    expect(measurementStatus('running', live({ alerting: true, posture: 'good' }))).toBe('alert')
+  it('shows a confirmed collapse red, and green once sitting well counts toward recovery', () => {
+    expect(measurementStatus('running', live({ alerting: true, posture: 'bad' }))).toBe('alert')
+    expect(measurementStatus('running', live({ alerting: true, posture: 'good' }))).toBe('recovering')
+    expect(measurementStatus('running', live({ alerting: true, valid: false }))).toBe('alert')
+  })
+
+  it('finds the last confirmed recovery', () => {
+    const events = [{ kind: 'collapse_confirmed', event_id: 1 }, { kind: 'recovery_confirmed', event_id: 1 }, { kind: 'collapse_confirmed', event_id: 2 }]
+    expect(lastRecoveredEventId({ events } as unknown as LiveState)).toBe(1)
+    expect(lastRecoveredEventId(null)).toBeNull()
   })
 
   it('has no posture when not judgeable, paused or not running', () => {

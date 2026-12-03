@@ -168,8 +168,8 @@ ipcMain.handle('desktop:set-alert-popup', (event, enabled) => {
 
 // 자세 알림 팝업: 앱 창이 가려졌거나 최소화됐을 때만 화면 오른쪽 아래에 띄운다.
 // 포커스를 가져가지 않는다(showInactive). 앱을 보고 있으면 앱 안 토스트만 쓴다.
-// 1.0.1(12/03): 경고가 열려 있는 동안 화면이 서버 값으로 원 게이지를 보내고(desktop:alert-progress —
-// 흐트러짐 빨강·회복 초록이 차오름), 회복이 확정되면 닫는다(desktop:alert-clear).
+// 1.0.1(12/03): 흐트러지는 동안(빨강)·회복하는 동안(초록) 화면이 서버 값으로 원 게이지를 띄우고 채우며
+// (desktop:alert-progress), 자세가 바뀌면 닫는다(desktop:alert-clear). 확정 순간은 가득 찬 원으로 잠깐 띄운다.
 // 게이지를 보내지 않는 옛 화면이면 지금처럼 POPUP_MS 뒤 스스로 숨는다.
 const POPUP_WIDTH = 360
 const POPUP_HEIGHT = 76
@@ -230,10 +230,18 @@ ipcMain.handle('desktop:alert', async (event, alert) => {
     y: Math.round(area.y + area.height - POPUP_HEIGHT - 12),
     width: POPUP_WIDTH, height: POPUP_HEIGHT,
   })
-  popup.webContents.send('popup:show', { title, body, durationMs: POPUP_MS, theme: popupTheme })
+  // 1.0.1: 화면이 원 게이지 시작값을 주면 그 값으로 띄우고, 숨기기는 화면이 한다(durationMs를 주면 그 뒤 스스로).
+  // 게이지 없이 부르는 옛 화면·개발자 미리보기는 예전처럼 빨강 가득·POPUP_MS 뒤 숨김.
+  const tone = ['collapse', 'recovery'].includes(alert?.gauge?.tone) ? alert.gauge.tone : null
+  const progress = Number(alert?.gauge?.progress)
+  const gauge = tone && Number.isFinite(progress) ? { tone, progress: Math.min(Math.max(progress, 0), 1) } : null
+  const durationMs = Number(alert?.durationMs)
+  let hideAfter = POPUP_MS
+  if (gauge) hideAfter = Number.isFinite(durationMs) && durationMs > 0 ? Math.min(durationMs, POPUP_MS) : null
+  popup.webContents.send('popup:show', { title, body, gauge, theme: popupTheme })
   if (!process.argv.includes('--posegood-smoke-hidden')) popup.showInactive()
   if (popupTimer) clearTimeout(popupTimer)
-  popupTimer = setTimeout(hidePopup, POPUP_MS)
+  popupTimer = hideAfter ? setTimeout(hidePopup, hideAfter) : null
   return 'popup'
 })
 ipcMain.handle('desktop:alert-progress', (event, gauge) => {

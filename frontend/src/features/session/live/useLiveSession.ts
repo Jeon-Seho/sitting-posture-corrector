@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CameraController } from '../../../hooks/useCamera'
 import type { Rules } from '../../../lib/engine'
 import { enableSound, playCorrection } from '../../../lib/sound'
-import { alertGauge, clearAlertPopup, popupAlert, updateAlertPopup } from '../../desktop/alertPopup'
+import { useAlertPopup } from '../../desktop/useAlertPopup'
 import { reportConnectionLost } from '../../connection/connectionLost'
 import { CAMERA_ERRORS } from '../../camera/errors'
 import { publishMeasurementStatus, registerMeasurementEnd, type MeasurementStatus } from '../sessionControl'
@@ -64,9 +64,18 @@ export function policyFor(rules: Rules): Policy {
 export function measurementStatus(phase: LivePhase, state: LiveState | null): MeasurementStatus {
   if (phase === 'paused') return 'paused'
   if (phase !== 'running') return 'unknown'
-  if (state?.alerting) return 'alert'
-  if (!state?.placeable || !state.observation?.valid) return 'unknown'
-  return state.observation.posture === 'bad' ? 'caution' : 'good'
+  const judged = !!state?.placeable && !!state.observation?.valid
+  // Inside an alert, sitting well again counts toward recovery: green like any good moment (12/03).
+  if (state?.alerting) return judged && state.observation?.posture === 'good' ? 'recovering' : 'alert'
+  if (!judged) return 'unknown'
+  return state?.observation?.posture === 'bad' ? 'caution' : 'good'
+}
+
+/** The event id of the last confirmed recovery in this measurement, or null. */
+export function lastRecoveredEventId(state: LiveState | null) {
+  const events = state?.events ?? []
+  for (let i = events.length - 1; i >= 0; i--) if (events[i].kind === 'recovery_confirmed') return events[i].event_id
+  return null
 }
 
 /** React owns the camera, sound and window; LiveSession owns the server conversation. */
@@ -86,6 +95,8 @@ export function useLiveSession({ session, camera, service, alertsOn = true, open
   latest.current = { camera, service, soundOn, alertsOn }
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const noteRef = useRef('')
+  /** The desktop popup for a confirmed collapse; set below from useAlertPopup. */
+  const popupRef = useRef<(reminder: boolean) => void>(() => {})
 
   useEffect(() => {
     const video = latest.current.camera.videoRef.current
@@ -105,7 +116,7 @@ export function useLiveSession({ session, camera, service, alertsOn = true, open
         if (!latest.current.alertsOn) return
         if (latest.current.soundOn && !playCorrection())
           setSoundError('소리를 재생하지 못했습니다. 소리 켜기를 다시 눌러 주세요.')
-        popupAlert(kind === 'reminder')
+        popupRef.current(kind === 'reminder')
         setToast(kind === 'reminder' ? '흐트러진 자세가 이어져 다시 알려드려요.' : '흐트러진 자세가 이어지고 있어요.')
         if (toastTimer.current !== null) clearTimeout(toastTimer.current)
         toastTimer.current = setTimeout(() => setToast(null), 3000)
@@ -174,28 +185,17 @@ export function useLiveSession({ session, camera, service, alertsOn = true, open
   }, [windowStatus])
   useEffect(() => () => publishMeasurementStatus(null), [])
 
-  // Desktop alert popup (12/03): while a confirmed alert is open its ring follows the server's
-  // counts (red bad, green recovering); it goes away when the alert is over.
-  const alertOpen = !over && phase === 'running' && !!state?.alerting
-  const gauge = alertOpen ? alertGauge(state?.observation, session.rules) : null
-  const gaugeTone = gauge?.tone
-  const gaugeProgress = gauge?.progress
-  const gaugeTitle = gauge?.title
-  useEffect(() => {
-    if (gaugeTone && gaugeProgress !== undefined && gaugeTitle)
-      updateAlertPopup({ tone: gaugeTone, progress: gaugeProgress, title: gaugeTitle })
-  }, [gaugeTone, gaugeProgress, gaugeTitle])
-  const popupOpen = useRef(false)
-  useEffect(() => {
-    if (alertOpen) popupOpen.current = true
-    else if (popupOpen.current) {
-      popupOpen.current = false
-      clearAlertPopup()
-    }
-  }, [alertOpen])
-  useEffect(() => () => {
-    if (popupOpen.current) clearAlertPopup()
-  }, [])
+  // Desktop alert popup (12/03): red ring while a collapse is counted, green while the recovery is;
+  // each confirmation shows full for a moment (useAlertPopup).
+  const recoveredEventId = lastRecoveredEventId(state)
+  const { flashCollapse } = useAlertPopup({
+    active: !over && phase === 'running' && alertsOn,
+    alerting: !!state?.alerting,
+    observation: state?.observation,
+    rules: session.rules,
+    recoveredEventId,
+  })
+  popupRef.current = flashCollapse
 
   useEffect(() => {
     if (phase !== 'running' || !alertsOn) setToast(null)
