@@ -24,6 +24,10 @@
 **HDFS에는 쌓지 않는다 (D-111)**: 운영이 kafka 경로면 이 시험 세션도 Kafka를 거쳐 매시간 J1 대상이 된다. `.env`
 `POSEGOOD_TEST_ACCOUNT_IDS`에 계정 번호를 넣으면 J1이 그 계정 세션을 고르지 않는다(`--session` 직접 지정은 예외 — 17단계는
 매회 새로 만든 시험 계정이라 상관없음). 값을 바꾸면 spark를 다시 만들고, 통합 테스트 0단계가 `.env`와 spark 값이 같은지 본다.
+**앱 경로 세션의 적재는 17단계에서 확인한다 (D-116)**: 12단계가 kafka 경로로 WebSocket 왕복을 하면(운영이 kafka라 기본) 그 세션 UUID를
+`ws_realtime_smoke.py`가 `  세션: <UUID>`로 남기고, 17단계가 J1 `--session`으로 적재해 파일 3개·`feature_archive`를 확인한 뒤
+`tests/batch_testkit.py archive-drop`으로 **그 세션의 HDFS 세션 폴더·`feature_archive` 행만** 지운다(세션·계정 행은 그대로).
+`archive-drop`은 시험 계정(`test-*@example.invalid`)이나 `POSEGOOD_TEST_ACCOUNT_IDS` 계정의 세션만 지운다.
 
 ```bash
 # 권한 600 — secrets/는 Git 제외, 컨테이너에는 마운트하지 않는다. 비밀번호는 화면에 보이지 않게 입력

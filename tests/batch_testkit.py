@@ -10,10 +10,14 @@ pytest가 모으지 않는 이름. integration_test.sh가 spark 컨테이너에 
       사용자별 남은 행 수·요청 상태·HDFS 사용자 폴더 유무를 JSON 한 줄로.
   archive-info --session UUID
       그 세션의 feature_archive 행(file_uri·구간 시각)과 HDFS 세션 폴더 파일별 줄 수·종류별 개수를 JSON 한 줄로(J1 확인).
+  archive-drop --session UUID
+      (D-116) 그 세션의 J1 적재분만 지운다 — HDFS 세션 폴더와 feature_archive 행. 세션·계정 행은 그대로 둔다.
+      시험 계정(test-*@example.invalid)이나 .env POSEGOOD_TEST_ACCOUNT_IDS의 고정 시험 계정 세션만. 비게 된 날짜 폴더도 지운다.
 """
 
 import argparse
 import json
+import os
 import sys
 
 sys.path.insert(0, "/opt/jobs")
@@ -100,6 +104,44 @@ def archive_info(spark, jdbc, session):
     print(json.dumps(out), flush=True)
 
 
+def test_account_ids():
+    """(D-111) spark 컨테이너의 POSEGOOD_TEST_ACCOUNT_IDS(계정 번호 쉼표) — J1과 같은 값."""
+    raw = (os.environ.get("POSEGOOD_TEST_ACCOUNT_IDS") or "").strip()
+    return {int(part) for part in raw.split(",") if part.strip().isdigit()}
+
+
+def archive_drop(spark, jdbc, session):
+    rows = jdbc.query("SELECT fa.feature_archive_id, fa.file_uri, m.user_account_id,"
+                      f" ({TEST_EMAIL}) AS synthetic"
+                      " FROM feature_archive fa JOIN monitor_session m ON m.monitor_session_id = fa.monitor_session_id"
+                      " JOIN user_account u ON u.user_account_id = m.user_account_id"
+                      " WHERE m.client_session_uuid = ?", (session,))
+    out = {"session": session, "rows": len(rows), "deleted_rows": 0, "deleted_folders": []}
+    if rows:
+        uid = int(rows[0]["user_account_id"])
+        if not (int(rows[0]["synthetic"] or 0) or uid in test_account_ids()):
+            raise SystemExit(f"세션 {session}은 시험 계정 세션이 아님 — 건드리지 않음")
+        hdfs = bc.Hdfs(spark)
+        prefix = bc.user_folder(uid) + "/"
+        for r in rows:
+            folder = r["file_uri"]
+            if not folder.startswith(prefix) or not folder.rstrip("/").endswith(session):
+                raise SystemExit(f"feature_archive 경로가 예상과 다름 — 건드리지 않음: {folder}")
+            if hdfs.delete(folder):
+                out["deleted_folders"].append(folder)
+            day = folder.rstrip("/").rsplit("/", 1)[0]
+            if hdfs.exists(day) and not list(hdfs.fs.listStatus(hdfs._path(day))):
+                hdfs.delete(day)
+        jdbc.execute("DELETE fa FROM feature_archive fa JOIN monitor_session m ON m.monitor_session_id = fa.monitor_session_id"
+                     " WHERE m.client_session_uuid = ?", (session,))
+        out["deleted_rows"] = len(rows)
+        out["left_rows"] = len(jdbc.query("SELECT fa.feature_archive_id FROM feature_archive fa JOIN monitor_session m"
+                                          " ON m.monitor_session_id = fa.monitor_session_id"
+                                          " WHERE m.client_session_uuid = ?", (session,)))
+        out["folder_exists"] = any(hdfs.exists(r["file_uri"]) for r in rows)
+    print(json.dumps(out), flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -111,6 +153,8 @@ def main():
     s.add_argument("--user", type=bc.parse_users, required=True)
     a = sub.add_parser("archive-info")
     a.add_argument("--session", required=True)
+    d = sub.add_parser("archive-drop")
+    d.add_argument("--session", required=True)
     args = parser.parse_args()
     db = bc.DbConfig()
     spark = bc.spark_session("posegood-batch-testkit")
@@ -120,6 +164,8 @@ def main():
                 prepare(spark, jdbc, args.user, args.closed_days, args.session)
             elif args.cmd == "archive-info":
                 archive_info(spark, jdbc, args.session)
+            elif args.cmd == "archive-drop":
+                archive_drop(spark, jdbc, args.session)
             else:
                 status(spark, jdbc, args.user)
     finally:
