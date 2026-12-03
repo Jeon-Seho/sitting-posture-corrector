@@ -43,7 +43,8 @@
 #                    cloudflared(--profile edge)가 터널에 붙었는지, PUBLIC_API_URL이 있으면 밖(https)에서 /health·404·CORS·REST·wss 왕복
 #  15. Spark J2    : (시험 고정값이 켜져 있을 때) 시험 세션 2개 → 일별 통계 daily_stat 값·재실행 변경 없음·--days·삭제 뒤 CASCADE (D-05·D-81)
 #  16. Spark J3    : 시험 계정을 탈퇴 상태로(tests/batch_testkit.py) → 30일 지난 계정만 DB 행·HDFS 폴더 전부 삭제 (D-49)
-#  17. Spark J1    : 시험 세션을 Kafka로 재생(+ 합성 좌표 구간, D-92) → Kafka 받기 → HDFS 세션 폴더 파일 4개·feature_archive → J3로 정리 (D-33)
+#  17. Spark J1    : 시험 세션을 Kafka로 재생(좌표 본문) → Kafka 받기 → HDFS 세션 폴더 파일 3개·feature_archive → J3로 정리 (D-33)
+#                    + 12단계 kafka WebSocket 왕복 세션(앱 경로)도 J1 --session으로 적재·확인 → 그 적재분만 삭제 (D-116)
 #
 # 결과: tools/platform/it-results/<시각>/ 에 단계별 로그와 summary.txt. FAIL이 하나라도 있으면 종료 코드 1.
 # 이 스크립트는 운영 데이터를 지우지 않는다. 만드는 것은 임시 토픽·HDFS 임시 파일·Redis 임시 키뿐이고
@@ -759,6 +760,7 @@ step "12. 실시간 WebSocket 왕복 (D-57 3단계)"
 # 판정 경로(io-api POSEGOOD_REALTIME_PIPELINE)가 local이든 kafka든 같은 결과여야 한다 — 두 값으로 한 번씩 돌려 비교(계획 0031).
 # (D-57) --kafka: io-api만 kafka 경로로 다시 띄운다. 끝나면(중간에 멈춰도) .env 값으로 되돌린다.
 KAFKA_SWITCHED=0
+WS_SID=""  # (D-116) kafka 경로 WebSocket 왕복 세션 — 17단계 J1 앱 경로 적재 확인
 io_api_pipeline() { docker exec io-api printenv POSEGOOD_REALTIME_PIPELINE 2>/dev/null || true; }
 io_api_up() { # $1 = kafka 이면 그 값으로, 비우면 .env 값으로 io-api를 다시 만든다
   if [ -n "${1:-}" ]; then POSEGOOD_REALTIME_PIPELINE="$1" \
@@ -789,6 +791,8 @@ else
   PIPE="${PIPE:-local}"
   if python3 "$TOOLS/ws_realtime_smoke.py" --base "$IO_API" --report "$API" --pipeline "$PIPE" $ACCOPT >"$OUT/ws-realtime.log" 2>&1; then
     pass "WebSocket 왕복 [$PIPE] — 확정 8.0s·재알림 68.0s·회복 78.0s·종료 85.0s, 알림 2, closed(ended), DB 제외 구간 2 ($(tail -1 "$OUT/ws-realtime.log"))"
+    # (D-116) kafka 경로면 이 앱 경로 세션을 17단계에서 J1 --session으로 적재해 본다
+    [ "$PIPE" = kafka ] && WS_SID="$(sed -n 's/^  세션: \([0-9a-f-]\{36\}\)$/\1/p' "$OUT/ws-realtime.log" | head -1)"
   else
     fail "WebSocket 왕복 [$PIPE]" "$(grep -m3 '^FAIL' "$OUT/ws-realtime.log" | tr '\n' ' ')(상세 $OUT/ws-realtime.log)"
   fi
@@ -1103,6 +1107,34 @@ PYA
     if python3 -c "import json,sys;r=json.loads(sys.argv[1]);sys.exit(0 if r['archived']==[] and r['ingested']==0 else 1)" "$R2" 2>/dev/null; then
       pass "J1 다시 실행 — 새 메시지 0·적재 0 (읽은 위치 이어 읽기, 적재된 세션 건너뜀)"
     else fail "J1 재실행" "${R2:-없음}"; fi
+    # (D-116) 앱 경로(WS → io-api → Kafka) 세션도 J1이 같은 형식으로 적재하는지 — 12단계 kafka 왕복 세션(고정 시험 계정이면 cron은
+    #   건너뛰지만 --session은 예외, D-111). 확인한 뒤 그 세션의 적재분(HDFS 세션 폴더·feature_archive)만 지운다. 세션·계정 행은 그대로.
+    #   구간 167개(달리기 162 + 휴식 5) — ws_realtime_smoke.py plan(). 판정 사건은 확정·재알림·회복·종료 + 제외 구간 사건이 더해진다.
+    if [ -z "$WS_SID" ]; then skip "J1 앱 경로 세션 적재 (D-116)" "12단계가 kafka 경로 WebSocket 왕복을 하지 않음(local 경로 또는 --no-e2e)"
+    else
+      if timeout 900 $TOOLS/batch.sh j1 --session "$WS_SID" --settle-sec 0 >"$OUT/j1-ws.log" 2>&1; then
+        AW="$(j3_kit archive-info --session "$WS_SID")"; echo "J1 앱 경로 적재: $AW" >>"$OUT/run.log"
+        if python3 - "$AW" "$WS_SID" <<'PYW'
+import json,sys
+a=json.loads(sys.argv[1]); sid=sys.argv[2]
+f=a.get('files') or {}; fe=f.get('features.jsonl') or {}; inf=f.get('inference.jsonl') or {}; ep=f.get('episodes.jsonl') or {}
+ok=(a['rows']==1 and a['file_uri']==f"/data/users/{a.get('user_account_id')}/{a['started_at'][:10]}/{sid}/"
+    and fe=={'session_started':1,'features':167,'session_ended':1}
+    and inf.get('session_started')==1 and inf.get('observation')==167 and inf.get('session_ended')==1
+    and ep.get('decision',0)>=4 and ep.get('progress',0)>0
+    and f.get('keypoints.jsonl') is None and a.get('coordinate_features')==162
+    and a['started_at']<=a['range_start_at']<a['range_end_at'])
+print(f"features {fe.get('features')} · observation {inf.get('observation')} · decision {ep.get('decision')} · 좌표 {a.get('coordinate_features')}")
+sys.exit(0 if ok else 1)
+PYW
+        then pass "J1 앱 경로 세션 적재 (D-116) — WS 왕복 세션이 사용자 폴더에 파일 3개(features 167·좌표 162, inference 167, episodes decision·progress) + feature_archive 1행"
+        else fail "J1 앱 경로 세션 적재 (D-116)" "${AW:-확인 실패} — $OUT/j1-ws.log"; fi
+      else fail "J1 앱 경로 세션 적재 (D-116)" "$(tail -3 "$OUT/j1-ws.log" | tr '\n' ' ') — tools/platform/batch-logs/ 확인"; fi
+      DW="$(j3_kit archive-drop --session "$WS_SID")"; echo "J1 앱 경로 적재분 삭제: $DW" >>"$OUT/run.log"
+      if python3 -c "import json,sys;d=json.loads(sys.argv[1]);sys.exit(0 if d.get('left_rows',0)==0 and not d.get('folder_exists') else 1)" "$DW" 2>/dev/null; then
+        pass "J1 앱 경로 세션 적재분만 삭제 (D-116) — HDFS 세션 폴더·feature_archive, 세션 행은 그대로"
+      else fail "J1 앱 경로 적재분 삭제 (D-116)" "${DW:-확인 실패} — $OUT/j3-kit.log"; fi
+    fi
     if [ "${KEEP_J1:-0}" = 1 ]; then skip "J1 시험 세션 정리" "KEEP_J1=1 — 세션 $J_E·user $UE 남겨 둠"
     else
       j3_kit prepare --user "$UE" --closed-days 0 >>"$OUT/run.log"

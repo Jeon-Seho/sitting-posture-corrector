@@ -227,6 +227,8 @@ def scenario(base, report, pipeline, legacy=False, account=None):
     status, _ = create_session(owner, path, {"policy": POLICY, "baseline": LANDMARKS})
     if not check("세션 생성", status == 200, f"HTTP {status}"):
         return
+    # (D-116) 통합 테스트가 이 세션을 J1 --session으로 적재해 본다 — 세션 UUID만(계정·좌표 없음)
+    print(f"  세션: {sid}", flush=True)
 
     try:
         run_socket(base, owner, sid, pipeline, legacy)
