@@ -100,10 +100,6 @@ type Options = {
   onEnded?: (state: LiveState) => void
   /** KST midnight: the previous session as the server stored it; the measurement goes on (`session_rollover`). */
   onRolledOver?: (previous: LiveState) => void
-  /** 판정 기록 (test only): an interval that went out on the socket. */
-  onSent?: (batch: FrameBatch) => void
-  /** 판정 기록 (test only): every parsed server message, before it is handled. */
-  onMessage?: (message: ServerMessage) => void
   now?: () => number
   openSocket?: (url: string) => SocketLike
   api?: ApiOptions
@@ -340,7 +336,6 @@ export class LiveSession {
 
   private receive(text: string) {
     const message = parseServerMessage(text)
-    if (message) this.options.onMessage?.(message)
     if (!message || this.over()) return
     this.handle(message)
   }
@@ -465,7 +460,6 @@ export class LiveSession {
     }
     if (this.socket?.readyState !== OPEN) return
     this.socket.send(JSON.stringify({ type: 'features', ...batch }))
-    this.options.onSent?.(batch)
   }
 
   private sendAll(batches: FrameBatch[]) {
