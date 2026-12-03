@@ -36,9 +36,10 @@ export function endRunningMeasurement(reason: string) {
  */
 /**
  * `caution`: the server judged this moment bad (`observation.posture`, its threshold) but has not
- * confirmed an alert yet; `alert`: a confirmed collapse is open (`decision`).
+ * confirmed an alert yet; `alert`: a confirmed collapse is open (`decision`); `recovering`: inside
+ * that alert the posture is good again and the server counts the recovery.
  */
-export type MeasurementStatus = 'good' | 'caution' | 'alert' | 'unknown' | 'paused'
+export type MeasurementStatus = 'good' | 'caution' | 'alert' | 'recovering' | 'unknown' | 'paused'
 
 let status: MeasurementStatus | null = null
 const listeners = new Set<() => void>()

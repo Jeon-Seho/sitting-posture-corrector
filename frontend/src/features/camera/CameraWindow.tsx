@@ -34,6 +34,7 @@ const STATUS_TEXT: Record<MeasurementStatus | 'camera' | 'demo', string> = {
   good: '바른 자세예요',
   caution: '자세가 흐트러지고 있어요',
   alert: '자세가 흐트러졌어요',
+  recovering: '좋아요, 그대로 있어 주세요',
   unknown: '자세를 확인할 수 없어요',
   paused: '쉬는 중',
 }
@@ -231,6 +232,24 @@ function DesktopCameraWindow({ camera, floating, onExpand, measuring }: {
       if (!pipWindow) setMinimized(false)
     }
   }, [floating, pipWindow])
+  // 12/03: leaving 측정하기 for 오늘·기록 opens the small window; coming back to it closes it
+  // (the camera is large there). Minimizing or covering the app still opens it as before.
+  const wasFloating = useRef(floating)
+  useEffect(() => {
+    const left = floating && !wasFloating.current
+    const back = !floating && wasFloating.current
+    wasFloating.current = floating
+    if (!supported || demo || camera.state !== 'on') return
+    if (left) void open()
+    if (back) close()
+  }, [floating, supported, demo, camera.state, open, close])
+  // Back in the app on 측정하기 (after minimizing or another app): the large camera is in view again.
+  useEffect(() => {
+    if (!supported || floating || !pipWindow || demo) return
+    const focused = () => close()
+    window.addEventListener('focus', focused)
+    return () => window.removeEventListener('focus', focused)
+  }, [supported, floating, pipWindow, demo, close])
   if (camera.state !== 'on' && !demo) return null
   const controls = {
     status: demo ? 'demo' as const : (measuring && posture) || ('camera' as const),
@@ -261,7 +280,8 @@ function DesktopCameraWindow({ camera, floating, onExpand, measuring }: {
   }
   return (
     <>
-      {floating && !demo && !dismissed && !pipWindow && <FloatingPreview camera={camera} controls={controls} />}
+      {/* A shell without the native small window keeps the in-app one. */}
+      {floating && !supported && !demo && !dismissed && <FloatingPreview camera={camera} controls={controls} />}
       {pipWindow && createPortal(
         <WindowPreview camera={camera} controls={controls} demo={demo} />,
         pipWindow.document.body,

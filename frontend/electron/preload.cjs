@@ -27,7 +27,11 @@ contextBridge.exposeInMainWorld('posegoodDesktop', {
   quit: () => ipcRenderer.invoke('desktop:quit'),
   setAlertPopup: (enabled) => ipcRenderer.invoke('desktop:set-alert-popup', enabled === true),
   // 자세 알림을 앱 밖 팝업으로도 보낸다. 앱을 보고 있으면 main이 'in-app'으로 건너뛴다.
-  showAlert: (alert) => ipcRenderer.invoke('desktop:alert', { title: String(alert?.title ?? ''), body: String(alert?.body ?? ''), preview: alert?.preview === true }),
+  showAlert: (alert) => ipcRenderer.invoke('desktop:alert', {
+    title: String(alert?.title ?? ''), body: String(alert?.body ?? ''), preview: alert?.preview === true,
+    gauge: alert?.gauge ? { tone: String(alert.gauge.tone ?? ''), progress: Number(alert.gauge.progress) } : undefined,
+    durationMs: alert?.durationMs === undefined ? undefined : Number(alert.durationMs),
+  }),
   updateAlert: (gauge) => ipcRenderer.invoke('desktop:alert-progress', { tone: String(gauge?.tone ?? ''), progress: Number(gauge?.progress), title: String(gauge?.title ?? '') }),
   clearAlert: () => ipcRenderer.invoke('desktop:alert-clear'),
 })

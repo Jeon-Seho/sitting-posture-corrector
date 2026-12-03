@@ -10,7 +10,11 @@ import { CAMERA_ERRORS } from '../../camera/errors'
 import { useLiveSession, type LiveSessionScreen } from './useLiveSession'
 import { BASELINE } from '../server/testFixtures'
 
-vi.mock('../../desktop/alertPopup', () => ({ popupAlert: vi.fn() }))
+vi.mock('../../desktop/alertPopup', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../desktop/alertPopup')>()),
+  popupAlert: vi.fn(),
+  popupGaugeSupported: () => false,
+}))
 
 /** Synthetic camera and server only. */
 const SESSION = '3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90'

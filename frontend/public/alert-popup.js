@@ -30,13 +30,16 @@
     pill.dataset.tone = tone
     ring.style.strokeDashoffset = String(CIRCUMFERENCE * (1 - Math.min(Math.max(progress, 0), 1)))
   }
-  bridge.onShow(({ title, body, theme }) => {
+  bridge.onShow(({ title, body, gauge, theme }) => {
     applyTheme(theme)
     document.getElementById('title').textContent = title
     document.getElementById('body').textContent = body
     reset()
-    // A new alert: the collapse was just confirmed, so the red ring starts full.
-    setGauge('collapse', 1)
+    // Start where the app says, without animating from the last popup; an old app sends none → full red.
+    ring.style.transition = 'none'
+    setGauge(gauge?.tone ?? 'collapse', gauge ? gauge.progress : 1)
+    void ring.getBoundingClientRect()
+    ring.style.transition = ''
   })
   bridge.onProgress?.(({ tone, progress, title }) => {
     setGauge(tone, progress)
