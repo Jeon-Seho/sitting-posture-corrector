@@ -233,10 +233,6 @@
 .dev-group-body .setting-control { flex-wrap:wrap; justify-content:flex-start; }
 .dev-group-body .rate-results { width:100%; overflow-x:auto; }
 .dev-actions .chip:disabled { background:var(--surface-2); color:var(--muted); border-color:var(--line); cursor:not-allowed; }
-.camera-stage-pip { position:absolute; top:16px; right:16px; z-index:5; display:flex; align-items:center; gap:8px; padding:9px 12px; border:1px solid #ffffff40; border-radius:9px; background:#111b; color:#fff; cursor:pointer; }
-.camera-stage-pip:hover { background:#111e; }
-.camera-stage-pip:focus-visible { outline:2px solid #fff; outline-offset:3px; }
-.stage .camera-stage-pip .posegood-icon img { filter:grayscale(1) brightness(0) invert(1); }
 
 /* Isolated camera failure previews share the app's modal surface and theme. */
 .camera-fault-preview { width:min(780px, calc(100% - 32px)); gap:16px; }
