@@ -1,12 +1,14 @@
 # 아키텍처 v5.6 변경 안내
 
-> 최종 갱신: 2026-12-02 · DevOps/BE (v5.6 — 운영 판정 경로 kafka(D-99), 모델 서버 .117 RF 추론(D-31·#153), DB V3.0 기준 자세 메모리 보관(#165), 메일 코드·가입 인증, J1 실제 세션 적재(D-77), CD 구성(D-09, #168))
+> 최종 갱신: 2026-12-03 · DevOps/BE (v5.6 — 운영 판정 경로 kafka(D-99), 모델 서버 .117 RF 추론(D-31·#153), DB V3.0 기준 자세 메모리 보관(#165), 메일 코드·가입 인증, J1 실제 세션 적재(D-77), CD 구성(D-09, #168) · 12/03 보완: DB V3.1(022 — 기준 자세 테이블·세션 기준 칸 삭제, #177)·B1·B2 삭제(#174)·구조 이름)
 > 구성도·연결표: [자세 분석 플랫폼 아키텍처 외부 원본](https://claude.ai/artifact/ToNH9pTwBDWbjTsg3iZpVX)(12/02 v5.6으로 다시 게시)
 > 저장소 문서: [스택별 역할](architecture_v5.6_stack_roles.md) · [아키텍처](../architecture.md) · [결정 이력](../decisions/) · [API 명세](api-spec.md) · [FE 연동 명세](fe/api-ws-spec.md) · [Kafka 명세](kafka-spec.md) · [실시간 계약](../../contracts/realtime/README.md) · [Spark 배치](../../bigdata/README.md) · [배포](../../infra/deploy/README.md) · [모델 서버](../../infra/model-server/README.md)
 > 이 문서가 인용한 저장소 밖 원문(`결정기록.md`·`파이프라인_구축현황.md` 등)은 아래 [외부 원본 참조](#외부-원본-참조)에서 확인한다. 이 파일은 `architecture_v5.5_change_notes.md`(11/22판)를 대신합니다(12/02).
 
 **자세 분석 플랫폼 아키텍처 v5.6입니다.** 층·스택·연결 29개 번호는 그대로입니다. 앱은 입출구 서버 하나와만 통신하고, 서버 안은 Kafka로만 주고받으며, 적재·분석은 cron → Spark → HDFS 사용자별 폴더로 합니다.
 **v5.6(12/02)은 운영 판정 경로를 kafka로 바꾸고(12/01), 추론을 모델 서버(.117)의 RF 모델로 옮기고(11/30), 기준 자세를 DB에 두지 않게 바꾼(V3.0, 12/02) 판입니다.** 이제 운영 앱의 좌표는 `ws` → Kafka → 모델 서버 추론 → 판정 → 저장 → `ws`를 거쳐 결과가 되고, 그 원문이 매시간 HDFS 사용자 폴더에 쌓입니다. local 경로(입출구 서버 안 판정·io-inference)는 **지우지 않고 대조·비상용으로 남깁니다**(12/02 결정, D-106 폐기).
+
+**구조 이름(12/03)**: 지금 구조는 **서비스 기반 아키텍처** — 입출구 서버(io-api)는 **모듈러 모놀리스**, 판정·저장(api-server)과 추론(모델 서버)은 Kafka로 나눈 처리 서비스이고, 모두 DB(`posture_service`) 하나를 함께 씁니다. MSA(서비스별 DB·독립 배포)와 K8s는 이번 학기 범위가 아닌 **발전 과제**입니다(D-83 보류, 11/24 MSA 분리 폐기).
 
 실시간 판정은 상태머신이며 CEP 엔진은 쓰지 않습니다.
 
@@ -18,8 +20,8 @@
 | 추론 위치 ⑦⑧ | 서버 PC 컨테이너 `inference-service`(규칙 점수), GPU PC 이전 대기 | **모델 서버 192.168.0.117**(Windows WSL2 우분투 24.04 + Docker Engine, systemd, KST)이 Kafka 9094로 소비. 메인 서버 `inference-service`는 멈춤(`.env` `INFERENCE_LOCATION=remote`, 되돌리면 ㉓로 대체 실행). 설치는 `infra/model-server/setup_wsl.sh`·README | D-31(DN-101) |
 | 추론 모델 | 규칙 점수(`backend/inference`) | **프레임 RF `frame-rf-100x-v1`**(팀 `model/inference`, 모델 파일 `model/pretrained`) — 공용 추론 이미지 `infra/docker/inference.Dockerfile`(포트 8092). `backend/inference` 삭제. CPU로 충분해 GPU 불필요. io-inference(local 경로)는 같은 이미지의 규칙 모델 | ML/PM #153 · D-114(DN-102) |
 | 좌표 전달·적재 | 특징 변화량은 `posture.features`, 좌표는 적재 전용 `posture.keypoints`(스위치 꺼짐) | **좌표가 `posture.features` 본문에**(프레임 좌표 + 기준 좌표 — 추론이 특징을 계산). `posture.keypoints` 토픽·`POSEGOOD_ARCHIVE_KEYPOINTS` 스위치·J1 좌표 쿼리·임시 폴더 삭제. HDFS 좌표 적재는 **항상 켬**(가입 필수 동의 `POSE_COORDINATES`), 좌표는 세션 폴더 `features.jsonl` 안에 | #153 · D-114 · 결정 11-30 |
-| 기준 자세 | 앱이 3초 평균을 B1 `POST /baselines`로 등록 → `baseline_posture` 행, S1은 `baseline_id` | **측정할 때마다 찍고 S1 본문 `baseline`(좌표 9점)으로**(FE #163·#167) → API는 **측정 동안 메모리에만**(#165). 세션 행 기준 칸 NULL, `baseline_posture`는 늘지 않음. Kafka의 `baseline_id`는 세션 UUID에서 계산한 값. B1·B2는 남아 있지만 앱은 부르지 않음 | D-119(DN-108) · 계획 0107 · ADR 0055 |
-| 서비스 DB | 운영 V2.7(16 테이블) | **V3.0(18 테이블)** — V2.8(018·019 비밀번호 표 분리·이메일 인증, 11/25), V2.9(020 재설정 코드, 11/30), V3.0(021 세션 → 기준 자세 FK 삭제·기준 칸 NULL 허용, 12/02). 다음 022(칼럼 삭제)·B1·B2 삭제는 DB/BE 일정 | 블록 B(#144·#147) · D-115(#154) · D-119(#165) |
+| 기준 자세 | 앱이 3초 평균을 B1 `POST /baselines`로 등록 → `baseline_posture` 행, S1은 `baseline_id` | **측정할 때마다 찍고 S1 본문 `baseline`(좌표 9점)으로**(FE #163·#167) → API는 **측정 동안 메모리에만**(#165). 세션 행 기준 칸 NULL(V3.0) → **칸·`baseline_posture` 테이블 삭제(V3.1, 022, 12/03)**. Kafka의 `baseline_id`는 세션 UUID에서 계산한 값. **B1·B2 API 삭제(12/03, #174)**, W1 응답의 `records`도 뺌(기록은 R1) | D-119(DN-108) · D-121·D-123(DN-110·111) · 계획 0107·0062 · ADR 0055 |
+| 서비스 DB | 운영 V2.7(16 테이블) | **V3.1(17 테이블)** — V2.8(018·019 비밀번호 표 분리·이메일 인증, 11/25), V2.9(020 재설정 코드, 11/30), V3.0(021 세션 → 기준 자세 FK 삭제·기준 칸 NULL 허용, 12/02), V3.1(022 `baseline_posture` 테이블·세션 기준 칸 삭제, 12/03 — V3.1용 API·처리 서비스·J3를 먼저 배포한 뒤 적용) | 블록 B(#144·#147) · D-115(#154) · D-119(#165) · D-123(#177) |
 | 계정·메일 | 비밀번호 재설정 메일 기본 꺼짐 | **가입 이메일 인증 켬**(코드 `XXX-XXX` 대문자+숫자, 5분, 틀린 코드만 5번), 재설정도 같은 코드 규칙, 메일 HTML 양식(#159·#161·#160). 메일은 프로젝트 Gmail + 앱 비밀번호(BE 관리, 서버 비밀값 파일). 가입 두 단계(#167). `PUT /auth/password` 삭제(#170 — 변경은 재설정으로) | D-108 · D-110 · D-118(DN-106) |
 | 자정 넘김 | 설정 기본 꺼짐, kafka 모드는 무시 | **운영 켬**(`POSEGOOD_MIDNIGHT_ROLLOVER=true`), kafka 경로도 KST 00:00에 이전 세션을 끝내고 새 세션으로 이음(11/28 실제 자정 확인) | D-104(DN-100) |
 | 판정기 세션 정책 | 메시지 값 | 판정기가 세션 정책을 DB에서 읽음(D-86 #2) | D-105 |
@@ -42,11 +44,11 @@
 
 | 담당 | 달라지는 것 | 할 일 |
 |---|---|---|
-| DB/BE | V3.0 운영 반영, 메일 코드 통합 | 022(기준 칸 삭제)·B1·B2·`baseline_posture` 삭제 일정, 탈퇴 완료 안내 |
+| DB/BE | V3.0·V3.1 운영 반영, 메일 코드 통합, B1·B2·W1 `records` 삭제 | 탈퇴 완료 안내, (선택) io-api 패키지 경계 정리(`workspace`·`policy`가 다른 패키지 저장소를 바로 씀) |
 | FE | 측정마다 기준 자세, 가입 두 단계, 메일 코드 `XXX-XXX` | 카메라 거리 안내(D-117 개선), 첫 `main` 배포 날 Vercel CLI 운영 시험·포크 연동 끄기 |
 | PM·ML | 모델 서버 RF 운영 | 크기 값 민감도 보정 검토(D-117), 모델 폴더 정리 때 CD 경로(D-120) |
 | 저장소 주인 | CD 시크릿 | Docker Hub·`vercel-production` 시크릿 등록(첫 `main` 배포 전) |
-| DevOps/BE | kafka 운영·모델 서버·V3.0·CD 구성 끝 | 첫 `main` 배포·03:00 pull cron, 모니터링(D-113)·K8s(D-83)는 보류 |
+| DevOps/BE | kafka 운영·모델 서버·V3.0·CD 구성 끝 | 첫 `main` 배포·03:00 pull cron, 모니터링(D-113)은 보류, K8s(D-83)는 발전 과제 |
 
 ## v5.6 구성 한눈에 (12/02)
 
@@ -54,7 +56,7 @@
 |---|---|---|---|---|
 | 바깥 | 화면(Vercel `app.posegood.site`) · Cloudflare(`api.posegood.site`, HTTPS·요청 제한·터널) | 사용자 화면 · 인터넷 입구 | 동작 · 지금은 FE 포크에서 배포, 첫 `main` 배포부터 팀 저장소 Actions | FE |
 | 입출구 층 | `cloudflared`(프로필 `edge`) · API 전용 `gateway`(nginx) | 터널 연결 · `/api/`·`/api/realtime`만 io-api로 | 동작 | DevOps/BE |
-| ″ | 입출구 서버 io-api(팀 `backend/api`) `auth`·`api`·`ws` | 계정(가입 인증·Discord·재설정)·설정·세션(S1에 기준 좌표)·S4·기록, 좌표 받기·결과 보내기·자정 넘김 | 동작 · **판정 경로 kafka(운영)**, local은 남김 · DB V3.0 | REST DB/BE · `ws` Kafka·배포 DevOps/BE |
+| ″ | 입출구 서버 io-api(팀 `backend/api`) `auth`·`api`·`ws` | 계정(가입 인증·Discord·재설정)·설정·세션(S1에 기준 좌표)·S4·기록, 좌표 받기·결과 보내기·자정 넘김 | 동작 · **판정 경로 kafka(운영)**, local은 남김 · DB V3.1 · 모듈러 모놀리스 | REST DB/BE · `ws` Kafka·배포 DevOps/BE |
 | ″ (서버 안 시험) | 화면 컨테이너 `web` | 화면 + 같은 API(127.0.0.1:8088) | 동작 | 배포 DevOps/BE · 화면 FE |
 | ″ (대조·비상용) | io-inference(공용 추론 이미지, 규칙 모델) | local 경로의 점수 계산 | 떠 있음 · 운영 경로 아님 | DevOps/BE |
 | 처리 서비스 층 | 추론 서비스(**모델 서버 .117**, RF) | 0.5초 구간 좌표 → 특징 → 붕괴 확률, 그룹 `inference-service` | 동작(11/30) | ML(모델) · DevOps/BE(배포) |
@@ -62,7 +64,7 @@
 | ″ | 판정 결과 저장(`backend/processing` `report`) | 사건·알림·제외 구간·세션 종료를 DB에, `posture.alerts`·`posture.stored` | 동작 | DevOps/BE |
 | 빅데이터 · 실시간 | Kafka · Redis | 토픽 5개 + DLQ · 판정 상태 | 동작 | DevOps/BE |
 | 빅데이터 · 적재·분석 | cron · `batch.sh` · Spark J1·J2·J3 · HDFS | 적재 매시간 20분(실제 세션, 좌표 포함) · 일별 통계 00:10 · 탈퇴 삭제 04:00 | 동작 | DevOps/BE |
-| 외부 | MySQL(.107, `posture_service` **V3.0**, 18 테이블) · 학습 환경 | 계정·결과·통계 · CSV 수동 학습 | 동작 | DB · ML |
+| 외부 | MySQL(.107, `posture_service` **V3.1**, 17 테이블) · 학습 환경 | 계정·결과·통계 · CSV 수동 학습 | 동작 | DB · ML |
 | 운영 | Docker Compose · 운영 API · 통합 테스트 · 통신 시험 도구 · CD(Actions·`server_deploy.sh`) | 배포·확인 | 동작 · CD는 첫 `main` 배포 대기 | DevOps/BE |
 
 ## 지난 판의 변경 (이력)
@@ -340,7 +342,8 @@
 
 | v5.4 개정 보완 | 11/13 | HDFS 좌표 적재(D-92, D-57 ⑩·⑩b): 적재 전용 토픽 `posture.keypoints.v1` → J1 `keypoints.jsonl`(사용자 폴더), 스위치 기본 꺼짐. 임시 폴더 실제 보존 약 8일, 토픽 `segment.ms` 기본 7일 확인(D-82) |
 | v5.5 | 11/22 | `ws` Kafka 연결 develop 병합(D-57, #134 — 연결 ②④⑤⑥ 완료, 운영 기본값 local 유지), 주소·토픽·그룹·Redis 키·HDFS 경로·계약 파일의 버전 삭제(#138, ADR 0049 — `/api/…`·`/api/realtime`·`posture.features` 등), 전환 기간 gateway 별칭(서버에서는 삭제), 저장 완료 `posture.stored`·좌표 적재 `posture.keypoints`, S4 DB 먼저·S3·R3 삭제, 계정당 한 측정·D-98, Discord 로그인, 운영 DB V2.7(develop V2.8 파일만), 통신 시험 도구, 연결 29개 그대로 |
-| **v5.6** | **12/02** | **운영 판정 경로 kafka(D-99), 모델 서버 .117 RF 추론(D-31·#153 — ⑦⑧㉒ 완료), 좌표는 `posture.features` 본문(`posture.keypoints` 삭제, 적재 항상 켬), 기준 자세 측정마다·메모리 보관 DB V3.0(#165), 가입 인증·메일 코드 `XXX-XXX`, kafka 자정 넘김, J1 실제 세션 적재·시험 계정 제외, CD 구성(#168, 첫 `main` 배포 대기), D-117 사용 조건, local 경로는 남김(D-106 폐기), 연결 29개 그대로** |
+| v5.6 | 12/02 | 운영 판정 경로 kafka(D-99), 모델 서버 .117 RF 추론(D-31·#153 — ⑦⑧㉒ 완료), 좌표는 `posture.features` 본문(`posture.keypoints` 삭제, 적재 항상 켬), 기준 자세 측정마다·메모리 보관 DB V3.0(#165), 가입 인증·메일 코드 `XXX-XXX`, kafka 자정 넘김, J1 실제 세션 적재·시험 계정 제외, CD 구성(#168, 첫 `main` 배포 대기), D-117 사용 조건, local 경로는 남김(D-106 폐기), 연결 29개 그대로 |
+| **v5.6 보완** | **12/03** | **B1·B2 API·W1 `records` 삭제(#174, D-121), DB V3.1 — migration 022로 `baseline_posture` 테이블·세션 기준 칸 삭제(#177, D-123), 구조 이름을 「서비스 기반 아키텍처(모듈러 모놀리스 입출구 서버 + Kafka 처리 서비스), MSA·K8s는 발전 과제」로(D-122)** |
 
 남은 안건은 저장소 밖 `결정기록_2026-11-14부터.md` 맨 아래 "남은 안건"에 있습니다(외부 원본 참조).
 
