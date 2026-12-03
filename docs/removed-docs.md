@@ -87,7 +87,7 @@ V3(서버 전용, ADR 0025·0026)에 맞춰 design 문서의 겹침을 정리했
 | 경로 | 지운 이유 | 내용이 간 곳 | 다른 수정자 |
 |---|---|---|---|
 | `docs/design/server-persistence-and-auth.md` | 이 저장소의 예전 v1 백엔드(10/01, MySQL 계정·CEP 재생·outbox) 구현 기록이다. 백엔드는 단일 API·DB V2.3으로 다시 썼고(ADR 0020·0022), 앱의 계정 모드도 10/13 지웠다. | [ADR 0020](decisions/0020-single-api-decision-engine.md), [BE API 명세](design/api-spec.md) | jisung(처음), klaod-tech |
-| `docs/design/data-platform-boundary.md` | **10/25 되살림:** 팀장(Jeon-Seho)이 10/22 develop `db220d8`에서 현행 경계로 고쳐 써, develop을 V3에 합칠 때 develop 판을 남겼다(유지 여부 확인 중). 아래는 10/22에 지운 이유. 10/06 기준 서비스 저장과 빅데이터 플랫폼의 경계다. 「원본 좌표 미전송」 등이 ADR 0021로 바뀌었고, 플랫폼(Kafka·HDFS·Spark)은 DevOps가 운영한다. | [아키텍처 v5.5 스택별 역할](design/architecture_v5.5_stack_roles.md)·[변경 안내](design/architecture_v5.5_change_notes.md)(DevOps), [ADR 0021](decisions/0021-app-sends-information-server-judges.md) | jisung(처음), klaod-tech |
+| `docs/design/data-platform-boundary.md` | **10/25 되살림:** 팀장(Jeon-Seho)이 10/22 develop `db220d8`에서 현행 경계로 고쳐 써, develop을 V3에 합칠 때 develop 판을 남겼다(유지 여부 확인 중). 아래는 10/22에 지운 이유. 10/06 기준 서비스 저장과 빅데이터 플랫폼의 경계다. 「원본 좌표 미전송」 등이 ADR 0021로 바뀌었고, 플랫폼(Kafka·HDFS·Spark)은 DevOps가 운영한다. | [아키텍처 v5.6 스택별 역할](design/architecture_v5.6_stack_roles.md)·[변경 안내](design/architecture_v5.6_change_notes.md)(DevOps), [ADR 0021](decisions/0021-app-sends-information-server-judges.md) | jisung(처음), klaod-tech |
 
 지운 절(문서는 남김):
 
@@ -176,8 +176,8 @@ BE PR #91(서버 3초 묶음 판정·`observation` 4.0)에 FE를 맞추려던 �
 
 | 경로 | 지운 이유 | 내용이 간 곳 | 다른 수정자 |
 |---|---|---|---|
-| `docs/design/architecture_v5.2_change_notes.md` | 10/16판. 그 뒤 v5.3·v5.4(Spark 배치 구축, J2 00:10·최근 7일, `ws` Kafka 연결 브랜치 구현 등)가 반영되지 않았다. | [아키텍처 v5.5 변경 안내](design/architecture_v5.5_change_notes.md) — v5.1·v5.2 변경 내용도 이력 절에 남김 | - |
-| `docs/design/architecture_v5.2_stack_roles.md` | 같은 이유(10/16판). | [아키텍처 v5.5 스택별 역할](design/architecture_v5.5_stack_roles.md) | - |
+| `docs/design/architecture_v5.2_change_notes.md` | 10/16판. 그 뒤 v5.3·v5.4(Spark 배치 구축, J2 00:10·최근 7일, `ws` Kafka 연결 브랜치 구현 등)가 반영되지 않았다. | [아키텍처 v5.6 변경 안내](design/architecture_v5.6_change_notes.md) — v5.1·v5.2 변경 내용도 이력 절에 남김 | - |
+| `docs/design/architecture_v5.2_stack_roles.md` | 같은 이유(10/16판). | [아키텍처 v5.6 스택별 역할](design/architecture_v5.6_stack_roles.md) | - |
 
 ## 14. 2026-11-12 오류·연결 화면 디자인 요청 (FE, 1개)
 
@@ -211,5 +211,14 @@ v5.4(11/11판) 아키텍처 문서를 v5.5로 바꿨다. `ws` Kafka 연결 devel
 
 | 경로 | 지운 이유 | 내용이 간 곳 | 다른 수정자 |
 |---|---|---|---|
-| `docs/design/architecture_v5.4_change_notes.md` | 11/11판. 그 뒤 D-57 병합·이름 버전 삭제·계정당 한 측정·Discord 로그인·DB V2.7 운영이 반영되지 않았다. | [아키텍처 v5.5 변경 안내](design/architecture_v5.5_change_notes.md) | - |
-| `docs/design/architecture_v5.4_stack_roles.md` | 같은 이유(11/11판). | [아키텍처 v5.5 스택별 역할](design/architecture_v5.5_stack_roles.md) | - |
+| `docs/design/architecture_v5.4_change_notes.md` | 11/11판. 그 뒤 D-57 병합·이름 버전 삭제·계정당 한 측정·Discord 로그인·DB V2.7 운영이 반영되지 않았다. | [아키텍처 v5.6 변경 안내](design/architecture_v5.6_change_notes.md) | - |
+| `docs/design/architecture_v5.4_stack_roles.md` | 같은 이유(11/11판). | [아키텍처 v5.6 스택별 역할](design/architecture_v5.6_stack_roles.md) | - |
+
+## 18. 2026-12-02 아키텍처 문서 판 교체 (DevOps/BE, 2개)
+
+v5.5(11/22판) 아키텍처 문서를 v5.6으로 바꿨다. 운영 판정 경로 kafka(D-99), 모델 서버 .117 RF 추론(D-31·#153), DB V3.0 기준 자세 메모리 보관(#165), CD 구성(#168)을 반영했다. 옛 판의 「운영 기본값 local」·「추론은 서버 PC 규칙 점수」·`posture.keypoints`가 다른 문서로 퍼지지 않게 하려는 것이다. 이 파일들을 가리키던 링크는 새 파일로 바꿨다. v5.5까지의 변경은 새 변경 안내의 「지난 판의 변경」 절에 그대로 있다.
+
+| 경로 | 지운 이유 | 내용이 간 곳 | 다른 수정자 |
+|---|---|---|---|
+| `docs/design/architecture_v5.5_change_notes.md` | 11/22판. 그 뒤 운영 kafka 전환·모델 서버 RF 추론·DB V3.0·가입 인증·J1 실제 세션 적재·CD 구성이 반영되지 않았다. | [아키텍처 v5.6 변경 안내](design/architecture_v5.6_change_notes.md) | - |
+| `docs/design/architecture_v5.5_stack_roles.md` | 같은 이유(11/22판). | [아키텍처 v5.6 스택별 역할](design/architecture_v5.6_stack_roles.md) | - |
