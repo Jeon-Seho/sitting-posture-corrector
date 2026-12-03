@@ -167,7 +167,10 @@ ipcMain.handle('desktop:set-alert-popup', (event, enabled) => {
 })
 
 // 자세 알림 팝업: 앱 창이 가려졌거나 최소화됐을 때만 화면 오른쪽 아래에 띄운다.
-// 포커스를 가져가지 않고(showInactive) 일정 시간 뒤 스스로 숨는다. 앱을 보고 있으면 앱 안 토스트만 쓴다.
+// 포커스를 가져가지 않는다(showInactive). 앱을 보고 있으면 앱 안 토스트만 쓴다.
+// 1.0.1(12/03): 경고가 열려 있는 동안 화면이 서버 값으로 원 게이지를 보내고(desktop:alert-progress —
+// 흐트러짐 빨강·회복 초록이 차오름), 회복이 확정되면 닫는다(desktop:alert-clear).
+// 게이지를 보내지 않는 옛 화면이면 지금처럼 POPUP_MS 뒤 스스로 숨는다.
 const POPUP_WIDTH = 360
 const POPUP_HEIGHT = 76
 const POPUP_MS = 8000
@@ -232,6 +235,24 @@ ipcMain.handle('desktop:alert', async (event, alert) => {
   if (popupTimer) clearTimeout(popupTimer)
   popupTimer = setTimeout(hidePopup, POPUP_MS)
   return 'popup'
+})
+ipcMain.handle('desktop:alert-progress', (event, gauge) => {
+  if (!trusted(event) || !mainWindow || event.sender !== mainWindow.webContents) return false
+  if (!popupWindow || popupWindow.isDestroyed() || !popupWindow.isVisible()) return false
+  const tone = ['collapse', 'recovery'].includes(gauge?.tone) ? gauge.tone : null
+  const progress = Number(gauge?.progress)
+  const title = popupText(gauge?.title, 60)
+  if (!tone || !Number.isFinite(progress) || !title) return false
+  // 화면이 게이지를 보내기 시작했으니 시간으로 숨기지 않는다. 닫기는 회복 확정·X·앱으로 돌아오기.
+  if (popupTimer) clearTimeout(popupTimer)
+  popupTimer = null
+  popupWindow.webContents.send('popup:progress', { tone, progress: Math.min(Math.max(progress, 0), 1), title })
+  return true
+})
+ipcMain.handle('desktop:alert-clear', (event) => {
+  if (!trusted(event) || !mainWindow || event.sender !== mainWindow.webContents) return false
+  hidePopup()
+  return true
 })
 ipcMain.on('popup:close', (event) => {
   if (popupWindow && event.sender === popupWindow.webContents) hidePopup()
