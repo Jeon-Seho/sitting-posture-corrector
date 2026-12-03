@@ -27,7 +27,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
-import org.posegood.api.account.AccountRepository;
+import org.posegood.api.account.Account;
 import org.posegood.api.account.AccountService;
 import org.posegood.api.account.UserLocks;
 import org.posegood.api.common.ApiError;
@@ -485,7 +485,7 @@ class SessionServiceTest {
 		var service = service(Duration.ZERO);
 		service.finish(OWNER, ID, 0L); // 미리 넣어 둔 세션을 끝내 다른 세션을 시작할 수 있게 한다
 		when(accounts.requireActive(OWNER)).thenReturn(
-			new AccountRepository.Account(OWNER, "test@example.invalid", null, null, true, 3, true));
+			new Account(OWNER, "test@example.invalid", null, null, true, 3, true));
 		when(policies.read(3)).thenReturn(PolicyValues.of(POLICY));
 		var otherRow = new SessionRepository.Stored(2, OTHER, OWNER, POLICY, true,
 			Instant.parse("2026-10-26T02:00:00Z"), null, null, 0, 0);

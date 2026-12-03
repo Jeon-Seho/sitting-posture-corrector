@@ -141,7 +141,7 @@ public class AuthController {
 		clearCookie(response);
 	}
 
-	private AccountContracts.SignedIn signIn(AccountRepository.Account account, HttpServletResponse response) {
+	private AccountContracts.SignedIn signIn(Account account, HttpServletResponse response) {
 		var issued = tokens.signIn(account.id());
 		setCookie(response, issued.refreshToken());
 		return AccountContracts.SignedIn.of(account.view(), issued);

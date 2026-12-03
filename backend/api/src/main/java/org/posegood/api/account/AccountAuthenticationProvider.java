@@ -50,7 +50,7 @@ public class AccountAuthenticationProvider implements AuthenticationProvider {
 	}
 
 	/** 로그인 확인 결과(사용자 ID만 담음). 토큰 발급에 쓴다. */
-	static Authentication authenticated(AccountRepository.Account account) {
+	static Authentication authenticated(Account account) {
 		return UsernamePasswordAuthenticationToken.authenticated(
 			new AccountPrincipal(account.id()),
 			null,

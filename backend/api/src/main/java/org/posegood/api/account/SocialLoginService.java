@@ -215,7 +215,7 @@ public class SocialLoginService {
 		}
 	}
 
-	public AccountRepository.Account account(long id) {
+	public Account account(long id) {
 		return accountService.requireActive(id);
 	}
 
@@ -241,7 +241,7 @@ public class SocialLoginService {
 	}
 
 	/** 가입 완료: 대기를 소비하고 비밀번호 없는 계정 + 제공자 연결을 만든다. */
-	public AccountRepository.Account signup(
+	public Account signup(
 		String signupId, AccountContracts.Profile profile, List<AccountContracts.Consent> consents) {
 		// 동의를 먼저 확인해 잘못된 입력으로 대기를 잃지 않게 한다.
 		ConsentRepository.validate(consents, profile);

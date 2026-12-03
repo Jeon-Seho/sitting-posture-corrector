@@ -56,7 +56,7 @@ io-api(`backend/api`)는 `account`·`workspace`·`policy`·`session`·`realtime`
 
 - [x] 공지 요청과 현재 코드 확인(2026-12-03, develop `c1dbe4ee`)
 - [x] 1단계 `policy`: `PolicyValues`·`ThresholdPolicyService` 만들고 모든 사용처 옮기기, 저장소 package-private. `make check-backend`
-- [ ] 2단계 `account`: `Account` 옮기기, `AccountService` 공개 메서드 2개, `WorkspaceService` 정리. `make check-backend`
+- [x] 2단계 `account`: `Account` 옮기기, `AccountService` 공개 메서드 2개, `WorkspaceService` 정리. `make check-backend`
 - [ ] 3단계 `session`: `ClosedSessionRows`로 SQL 옮기기, `SessionRepository` 정책 JOIN 빼기. `make check-backend` + MySQL 통합 시험(R1·S4·기록 재계산이 이 경로를 탐)
 - [ ] 경계 확인 grep(아래), checkstyle
 - [ ] `docs/backend-status.md` 갱신, 계획 completed로
@@ -84,3 +84,5 @@ io-api(`backend/api`)는 `account`·`workspace`·`policy`·`session`·`realtime`
 
 - 2026-12-03 1단계(`policy`): `PolicyValues`·`ThresholdPolicyService` 추가, 저장소 package-private, 사용처(본 코드 6개·시험 4개 파일)를 옮김. 기본값 시작 검사 시험은 `ThresholdPolicyService` 생성자로.
   `python tools/dev.py check-backend` — BUILD SUCCESSFUL, 시험 336개 중 실패 0·건너뜀 33(MySQL 통합 등 조건부). checkstyle은 기존과 같은 경고만(줄바꿈 CRLF·기존 파일의 줄 길이), 새로 바꾼 줄의 경고 없음. MySQL 통합 시험(`policyResolveFindsARowAnotherTransactionCommittedFirst` 포함)은 3단계 끝에 함께 돌린다.
+- 2026-12-03 2단계(`account`): `AccountRepository.Account` → `account/Account.java`(본 4·시험 3개 파일 이름만), `AccountService.optionalProfileConsent`·`updateSettings` 추가(잠금 → 트랜잭션 → 활성 확인 → 프로필·동의 검사 → 정책 찾기/추가 → 계정 행 변경, 옮기기 전과 같은 순서). `WorkspaceService` 의존은 `Json`·`AccountService`·`ThresholdPolicyService`·`RecordHistory`만.
+  경계 grep 1번 0줄. `python tools/dev.py check-backend` — BUILD SUCCESSFUL, 시험 336개 중 실패 0·건너뜀 33. 바꾼 파일의 checkstyle 경고는 `SessionServiceTest`의 기존 줄(84·165 줄 길이, 426·444·459 메서드 이름)뿐. 설정 저장(`PUT /workspace`) 경로의 MySQL 통합 시험은 3단계 끝에 함께.

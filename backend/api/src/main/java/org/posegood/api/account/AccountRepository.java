@@ -172,23 +172,4 @@ public class AccountRepository {
 	private static <T> T first(List<T> values) {
 		return values.isEmpty() ? null : values.get(0);
 	}
-
-	/** 조회한 계정 한 행. {@code hash}는 비밀번호 없는 계정(소셜 전용)이면 {@code null}이다. */
-	public record Account(
-		long id,
-		String email,
-		String hash,
-		AccountContracts.Profile profile,
-		boolean active,
-		long policyId,
-		boolean alertsEnabled) {
-		/** 비밀번호로 로그인할 수 있는 계정인가(local_credential 행이 있는가). */
-		public boolean hasPassword() {
-			return hash != null;
-		}
-
-		public AccountContracts.View view() {
-			return new AccountContracts.View(Long.toString(id), email, profile, KstTime.today().toString());
-		}
-	}
 }
