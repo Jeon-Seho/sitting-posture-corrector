@@ -162,7 +162,7 @@ S3(세션 종료 `POST /sessions/{id}/end`)·R3(기록 삭제 `DELETE /records/{
 - **W1·W2:** 프로필 화면은 저장 직전에 W1을 다시 받아 다른 화면에서 바뀌지 않았는지 확인하고, `profile`만 바꿔 W2로 보낸다. 설정 화면은 판정 기준을 바꿀 때마다 W1으로 최신 `profile`·`preferences`를 받아 그대로 두고 `rules`만 바꿔 W2로 보낸다(`features/storage/serverWorkspace.ts`). 연달아 바꾸면 마지막 요청의 결과만 쓴다. 저장에 실패하면 W1을 다시 받아 화면 값을 서버 값으로 되돌린다. 자세 알림(`alerts_on`)은 설정 화면에서 바꾸지 않는다. W2는 `{profile, rules, preferences}` 세 개를 모두 보내고 다음 측정부터 적용된다. W1 응답의 `records`는 읽지 않는다(기록은 R1). 서버가 이 칸을 빼기로 했다(FE 제안서 요구 11).
 - **자세 등록:** 5.4. B1·B2는 12/01부터 부르지 않는다(ADR 0055).
 - **S1:** `{policy, baseline}`(2026-12-01 [계획 0107](../../plans/active/0107-baseline-memory-only.md) — 그 전에는 `{policy, baseline_id}`). `policy`는 W1에서 받은 판정 기준을 ms로(1장), `baseline`은 이번 측정 직전에 앱이 낸 관절 9개 평균(`{nose:{x,y}, …}`, B1 `landmarks`와 같은 모양, 5.4). 서버는 이 좌표를 그 측정 동안만 메모리에 둔다(ADR 0055). 응답을 받은 순간이 `t_ms` 0이다. 알림 여부는 서버가 계정 값을 세션에 고정해 `alert` 전송으로 정한다. 응답을 못 받으면 같은 UUID·같은 본문으로 다시 보낸다.
-- **S4:** 측정 중 WS가 끊기면 서버가 마지막으로 받은 구간 끝에서 세션을 끝내고(BE `RealtimeHandler.afterConnectionClosed`), `ready` 5초를 넘기면 서버가 끝낸다. 세션은 WS로만 끝난다(REST 종료 S3는 지웠다, D-88). 남는 틈: S1은 됐는데 WS가 열리지 않았거나 `hello` 전에 끊기면 서버가 그 세션을 모른 채 열어 둔다(메모리에서만 6시간 뒤 빼고 DB 행은 `ended_at` NULL, `LiveSessions.evict`). 닫는 규칙은 아키텍처 v5.4에 BE 일로 남아 있지만, FE는 드문 경우라 요청하지 않기로 했다(11/16, 앱은 시작 실패를 오류 화면으로 처리). S4는 `end` 뒤 5초 안에 `closed`가 없을 때, 또는 `end` 뒤 WS가 먼저 닫혔을 때 바로 한 번.
+- **S4:** 측정 중 WS가 끊기면 서버가 마지막으로 받은 구간 끝에서 세션을 끝내고(BE `RealtimeHandler.afterConnectionClosed`), `ready` 5초를 넘기면 서버가 끝낸다. 세션은 WS로만 끝난다(REST 종료 S3는 지웠다, D-88). 남는 틈: S1은 됐는데 WS가 열리지 않았거나 `hello` 전에 끊기면 서버가 그 세션을 모른 채 열어 둔다(메모리에서만 6시간 뒤 빼고 DB 행은 `ended_at` NULL, `LiveSessions.evict`). 닫는 규칙은 아키텍처 v5.6에 BE 일(끝나지 않은 세션 행)로 남아 있지만, FE는 드문 경우라 요청하지 않기로 했다(11/16, 앱은 시작 실패를 오류 화면으로 처리). S4는 `end` 뒤 5초 안에 `closed`가 없을 때, 또는 `end` 뒤 WS가 먼저 닫혔을 때 바로 한 번.
 - **R1·R1b·T1:** 아래 4.5.
 
 ### 4.5 기록·통계 R1·R1b·T1
@@ -189,7 +189,7 @@ S3(세션 종료 `POST /sessions/{id}/end`)·R3(기록 삭제 `DELETE /records/{
 
 ### 5.1 좌표 구간 (`features`)
 
-**프레임마다 구간 1개**. 구간 `[start_ms, end_ms)`에는 프레임이 많아야 1장 들어 있고 다음 프레임이 찍힐 때 끝난다(보통 약 0.1초, 초당 약 10개, 하나에 약 0.5KB). 0.5초 동안 새 프레임이 없으면 그때 구간을 닫아 시간이 끊기지 않게 한다(빈 구간 포함). **구간 필드와 프레임 한 장을 메시지 최상위에 둔다**(`sequence`·`start_ms`·`end_ms`·`phase`·`t_ms`·`p`, `items[]`·`frames[]`·`schema_version`·`feature_version`·`valid` 없음 — 팀장 계약안 11/18, [ADR 0052](../../decisions/0052-flat-realtime-features.md)). **운영 서버는 아직 구형(`items[]`)만 받는다.** 신형·구형을 모두 받는 서버는 팀장 PR #143(계약 `frames/posture-frame.schema.json`, ADR 0053)이고, 그 서버가 운영에 올라간 뒤에 이 판의 앱을 배포한다. 서버는 `items`가 있으면 구형, 없으면 신형으로 검사하고 섞인 형식은 `bad_message`로 거절한다. 서버는 구간을 받으면 바로 추론·판정해 `observation` → (`decision` → `alert`) → `progress` 순서로 보낸다(구간마다, 프레임마다). 판정 시간은 구간 `start_ms`·`end_ms`로 센다(`t_ms`는 서버가 형식만 검사한다, BE 명세 11.2). 필드와 예시는 BE 명세 11.2와 계약.
+**프레임마다 구간 1개**. 구간 `[start_ms, end_ms)`에는 프레임이 많아야 1장 들어 있고 다음 프레임이 찍힐 때 끝난다(보통 약 0.1초, 초당 약 10개, 하나에 약 0.5KB). 0.5초 동안 새 프레임이 없으면 그때 구간을 닫아 시간이 끊기지 않게 한다(빈 구간 포함). **구간 필드와 프레임 한 장을 메시지 최상위에 둔다**(`sequence`·`start_ms`·`end_ms`·`phase`·`t_ms`·`p`, `items[]`·`frames[]`·`schema_version`·`feature_version`·`valid` 없음 — 팀장 계약안 11/18, [ADR 0052](../../decisions/0052-flat-realtime-features.md)). 운영 서버는 팀장 PR #143부터 신형·구형을 모두 받는다(계약 `frames/posture-frame.schema.json`, ADR 0053). 서버는 `items`가 있으면 구형, 없으면 신형으로 검사하고 섞인 형식은 `bad_message`로 거절한다. 운영(kafka 경로, 12/01)에서 서버는 구간마다 `posture.features`로 넘기고, 결과가 오는 대로 `observation`(구간마다)·`decision`·`alert`·`progress`(약 1초마다)를 보낸다. 순서는 정해져 있지 않다(아래 「시스템 처리」 3). 판정 시간은 구간 `start_ms`·`end_ms`로 센다(`t_ms`는 서버가 형식만 검사한다, BE 명세 11.2). 필드와 예시는 BE 명세 11.2와 계약.
 
 - **관절:** 9개 `[x, y, visibility]` — 코·왼눈·오른눈·왼귀·오른귀·입 왼쪽·입 오른쪽·왼어깨·오른어깨(MediaPipe 0·2·5·7·8·9·10·11·12). 사람이 없으면 `phase: "unmeasurable"`, `p: null`이다.
 - **좌표:** MediaPipe 원본. x, y는 영상 크기에 대한 비율(소수 5자리), visibility는 소수 2자리. y는 아래로 커진다. 영상은 반전하지 않아 사용자 왼어깨가 화면 오른쪽(큰 x)에 있다.
@@ -957,7 +957,7 @@ refresh 쿠키로 새 access 토큰과 새 refresh 토큰을 받아 로그인을
 
 1. 메모리에 끝난 결과가 있으면 그대로 돌려준다(local 모드, 끝난 뒤 30분 보관).
 2. 없으면 DB에 끝난 값(`ended_at`)이 있는지 본다. 있으면 R1 `server.view`와 같은 방식으로 다시 만든 값이다: `ended: true`, `events` 끝에 `session_ended`, `summary.total_ms`는 저장된 값, `last_sequence` -1, 사건의 `deviation_type`은 `unspecified`(develop 반영, PR #119 11/12). 서버가 재시작했거나 30분이 지나도 끝난 세션을 받을 수 있다. 앱은 사건 종류를 화면에 보이지 않아(기록에만 저장, R1도 같은 값) 영향이 없다. D-57이 합쳐지면 1번은 local 모드에서만 쓴다(BE·DevOps 11/12 합의).
-3. 그것도 없으면 메모리의 진행 중 상태다. kafka 모드에서는 이 서버가 판정하지 않으므로 `ws`가 받은 마지막 `progress`·`decision`으로 요약·사건·순번을 채우고, 종료 사건과 저장 완료를 다 받았을 때만 `ended: true`다(D-57, 아직 develop 전). kafka 모드의 `closed`는 DB 저장 뒤에 오므로(D-67), 5초 뒤 부르는 S4는 대개 이 값이다.
+3. 그것도 없으면 메모리의 진행 중 상태다. kafka 모드에서는 이 서버가 판정하지 않으므로 `ws`가 받은 마지막 `progress`·`decision`으로 요약·사건·순번을 채우고, 종료 사건과 저장 완료를 다 받았을 때만 `ended: true`다(D-57, 운영은 12/01부터 kafka). kafka 모드의 `closed`는 DB 저장 뒤에 오므로(D-67), 5초 뒤 부르는 S4는 대개 이 값이다.
 4. 셋 다 없으면 404 `SESSION_LOST`.
 
 앱 처리: S4는 `end` 뒤 5초 안에 `closed`가 없을 때, `end` 뒤 `stalled`가 왔을 때(kafka 3초), `end` 뒤 WS가 먼저 닫혔을 때 한 번만 읽는다. `summary.total_ms`가 화면보다 작으면 응답을 버리고 마지막 `progress`로 끝낸다. `ended: true` 응답(서버 확정본)은 사건까지 그대로 쓰고, `ended: false`(진행 중 메모리 값)이면서 `events`가 화면보다 적으면 화면에서 받은 `decision`을 그대로 둔다. 404면 「서버에서 이번 측정을 찾지 못했어요 — 사용자 잘못이 아니에요. 서버 문제로 이번 측정은 기록에 남지 않았어요」 오류 화면(500 그림)를 보이고, 이 기기에는 아무것도 남기지 않는다. 서버에 없는 것은 서버 고장이라 드물어야 하고, 서버가 받은 만큼은 열린 세션 행으로 남고, 서버가 닫지 않으므로 R1에는 나오지 않는다(드문 경우라 요청하지 않기로 함, [FE 제안서](fe-server-proposal.md) 0장, 11/16).
@@ -1081,7 +1081,7 @@ refresh 쿠키로 새 access 토큰과 새 refresh 토큰을 받아 로그인을
 #### 시스템 처리
 
 1. `hello`에서 토큰, 세션 주인, 진행 중 여부, 기준 자세를 확인하고 `ready`를 보낸다.
-2. 구간마다 특징을 계산해 추론하고(`POST /infer`) 판정 엔진에 넣는다. #143 뒤에는 구간의 프레임 한 장으로 계산하고(평균 없음), 서버의 품질·위치·고개 돌림 거르기는 없다(앱의 양 어깨 기준만). 지금 서버 기본값(local)의 경로다. kafka 모드(D-57, `POSEGOOD_REALTIME_PIPELINE=kafka`로 켬, develop #134, 운영은 아직 local)에서는 특징을 `posture.features`로 보내고 처리 서비스가 판정한다.
+2. **운영(kafka 경로, 12/01부터, D-99)**: `ws`가 구간마다 프레임 좌표와 측정 동안 메모리에 둔 기준 좌표(S1에 실어 보낸 값)를 `posture.features`로 보낸다. 모델 서버(.117)의 RF 모델이 특징을 계산해 추론하고, 처리 서비스가 판정·저장한다(아키텍처 v5.6). local 경로(io-api 안에서 `POST /infer`로 추론하고 판정 엔진에 넣음, 코드 기본값)는 지우지 않고 대조·비상용으로 남겼다. 두 경로 모두 #143 뒤에는 구간의 프레임 한 장으로 계산하고(평균 없음), 서버의 품질·위치·고개 돌림 거르기는 없다(앱의 양 어깨 기준만).
 3. 새 사건을 DB에 쓴 뒤 `observation` → `decision` → `alert` → `progress` 순서로 보낸다. 사건이 없으면 `decision`과 `alert`는 없다. `ack`는 서버 PR #143부터 보내지 않는다(FE 제안서 요구 4). 그 전 서버는 `alert` 뒤에 `ack`를 보내고, 앱은 읽지 않고 버린다. kafka 모드에서는 `progress`가 약 1초마다, `alert`는 `decision` 앞뒤 어디든 올 수 있다. 앱은 이 순서에 기대지 않는다.
 4. 추론·DB 일시 장애는 `stalled`만 보내고 연결을 유지한다.
 5. `end`면 저장한 뒤 `decision(session_ended)` → `closed(ended)`를 보낸다.
