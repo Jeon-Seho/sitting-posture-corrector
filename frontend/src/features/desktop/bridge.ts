@@ -41,7 +41,14 @@ export type DesktopBridge = {
   setAlertPopup?: (enabled: boolean) => Promise<LaunchInfo | null>
   /** `preview` (개발자 옵션) shows the popup even while the app is in view or popups are off. */
   showAlert?: (alert: { title: string; body: string; preview?: boolean }) => Promise<AlertDelivery>
+  /** The shown popup's ring and words while the alert is open (desktop 1.0.1+, 12/03). */
+  updateAlert?: (gauge: AlertGauge) => Promise<boolean>
+  /** Hides the popup: the server confirmed recovery or the measurement ended (desktop 1.0.1+). */
+  clearAlert?: () => Promise<boolean>
 }
+
+/** Red fills while the bad posture lasts (`hold_ms`), green while recovering (`recovery_ms`). */
+export type AlertGauge = { tone: 'collapse' | 'recovery'; progress: number; title: string }
 
 declare global {
   interface Window {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CameraController } from '../../../hooks/useCamera'
 import type { Rules } from '../../../lib/engine'
 import { enableSound, playCorrection } from '../../../lib/sound'
-import { popupAlert } from '../../desktop/alertPopup'
+import { alertGauge, clearAlertPopup, popupAlert, updateAlertPopup } from '../../desktop/alertPopup'
 import { reportConnectionLost } from '../../connection/connectionLost'
 import { CAMERA_ERRORS } from '../../camera/errors'
 import { publishMeasurementStatus, registerMeasurementEnd, type MeasurementStatus } from '../sessionControl'
@@ -173,6 +173,29 @@ export function useLiveSession({ session, camera, service, alertsOn = true, open
     publishMeasurementStatus(windowStatus)
   }, [windowStatus])
   useEffect(() => () => publishMeasurementStatus(null), [])
+
+  // Desktop alert popup (12/03): while a confirmed alert is open its ring follows the server's
+  // counts (red bad, green recovering); it goes away when the alert is over.
+  const alertOpen = !over && phase === 'running' && !!state?.alerting
+  const gauge = alertOpen ? alertGauge(state?.observation, session.rules) : null
+  const gaugeTone = gauge?.tone
+  const gaugeProgress = gauge?.progress
+  const gaugeTitle = gauge?.title
+  useEffect(() => {
+    if (gaugeTone && gaugeProgress !== undefined && gaugeTitle)
+      updateAlertPopup({ tone: gaugeTone, progress: gaugeProgress, title: gaugeTitle })
+  }, [gaugeTone, gaugeProgress, gaugeTitle])
+  const popupOpen = useRef(false)
+  useEffect(() => {
+    if (alertOpen) popupOpen.current = true
+    else if (popupOpen.current) {
+      popupOpen.current = false
+      clearAlertPopup()
+    }
+  }, [alertOpen])
+  useEffect(() => () => {
+    if (popupOpen.current) clearAlertPopup()
+  }, [])
 
   useEffect(() => {
     if (phase !== 'running' || !alertsOn) setToast(null)
