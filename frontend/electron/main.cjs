@@ -50,9 +50,11 @@ if (!app.isPackaged && /^\d{4,5}$/.test(process.env.POSEGOOD_DEBUG_PORT ?? '')) 
 
 // 시작 프로그램으로 실행될 때 붙는 인자. 페이지는 이 값으로 자동 카메라 연결 여부를 정한다.
 const LOGIN_ARG = '--launched-at-login'
-// Portable 실행 파일은 임시 폴더에 풀리므로 원래 EXE를 시작 프로그램 대상으로 사용한다.
+// 설치판(NSIS)은 설치한 EXE를, portable은 임시 폴더가 아닌 원래 EXE를 시작 프로그램 대상으로 사용한다.
 const loginExecutable = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath
-const loginOptions = { path: loginExecutable, args: [LOGIN_ARG] }
+// Windows 시작 프로그램 레지스트리 값 이름. 설치판 제거 때 이 이름을 지운다(electron/installer.nsh와 같게 둔다).
+const LOGIN_ITEM_NAME = 'PoseGood'
+const loginOptions = { path: loginExecutable, args: [LOGIN_ARG], name: LOGIN_ITEM_NAME }
 const launchedAtLogin =
   process.argv.includes(LOGIN_ARG) ||
   (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin === true)

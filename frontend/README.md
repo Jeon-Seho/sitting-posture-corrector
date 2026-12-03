@@ -46,8 +46,20 @@ electron-builder가 `frontend/release/win-unpacked/`에 앱을 만들고 `fronte
 매 실행마다 파일을 임시 폴더에 푸는 작업을 없애 시작 시간을 줄였다.
 실행기와 `release/win-unpacked/`는 함께 보관해야 한다. EXE 하나만 옮기면 실행되지 않는다.
 실행기 빌드에는 Windows 기본 .NET Framework 4 C# 컴파일러가 필요하다.
-단일 파일 배포가 필요할 때만 `npm run desktop:portable`을 사용한다. 결과는 `release/PoseGood.exe`이며
-이 버전은 매 실행 시 압축 해제로 느릴 수 있다.
+단일 파일이 필요할 때만 `npm run desktop:portable`을 사용한다. 결과는 `release/PoseGood.exe`이며
+이 버전은 매 실행 시 압축 해제로 느릴 수 있다. 사용자에게 나눠 주는 정식 배포는 아래 설치판으로 한다.
+
+### 데스크톱 설치판
+
+`npm run desktop:installer`(Windows)는 NSIS 설치 파일 `release/PoseGood-Setup-<버전>.exe`를 만든다(버전은 `package.json`의 `version`, 2026-12-03 1.0.0).
+- 관리자 권한 없이 사용자 폴더(기본 `%LOCALAPPDATA%\Programs\PoseGood`)에 설치하고, 설치 위치를 바꿀 수 있다. 「모든 사용자 / 현재 사용자」 선택 화면은 없애고 항상 현재 사용자로 설치한다(`installer.nsh` `customInstallMode`, 로그인·자동 시작이 사용자별이고 학교 PC처럼 관리자 권한이 없는 곳에서도 설치되게). 바탕화면·시작 메뉴 바로가기, 「앱 및 기능」의 제거, 설치 끝나면 바로 실행.
+- 설치 화면은 한국어. 코드 서명이 없어 처음 실행할 때 Windows가 「PC 보호」 경고를 띄운다(「추가 정보 → 실행」). 서명 인증서는 두지 않았다.
+- 제거하면 앱이 등록한 시작 프로그램(레지스트리 값 `PoseGood`, `main.cjs` `LOGIN_ITEM_NAME`)도 지운다(`electron/installer.nsh`). 새 버전을 덮어 설치할 때는 지우지 않는다. 로그인 정보·앱 설정(`%APPDATA%\PoseGood`)은 제거해도 남는다.
+- 앱 화면과 MediaPipe 모델·WASM은 운영 웹(`app.posegood.site`)에서 받으므로 설치 파일에 넣지 않는다. 앱에는 연결 실패 화면·알림 팝업용 `dist`만 든다(`package.json` `build.files`에서 `dist/mediapipe`와 `node_modules` 제외 — 넣으면 설치 파일이 235MB, 빼면 113MB).
+- 화면을 고치면 웹 배포만으로 설치판 사용자에게도 반영된다. 설치판을 다시 만들어 나눠 줄 때는 앱 본체(`electron/`)가 바뀌었을 때다.
+- `node_modules/electron/dist`가 없다는 오류가 나면 `node node_modules/electron/install.js`로 Electron을 받은 뒤 다시 만든다.
+
+2026-12-03 확인: 설치판 113MB 빌드, 숨긴 창·독립 프로필로 묶은 앱(`release/win-unpacked`)을 띄워 운영 화면 열림, 앱 기능 연결(IPC)·시작 프로그램 지원, 그 화면에서 MediaPipe WASM 200. 설치·제거를 실제로 해 보는 것은 수동 확인 대상이다.
 Windows 압축 해제 후 폴더 rename에서 발생한 `EPERM`을 피하려고 설치된 Electron 배포본을 복사한다.
 이 명령은 Windows용이며 시작 프로그램 등록에는 휴대용 원본 EXE 경로를 사용한다.
 패키징된 앱은 웹과 같은 주소(`https://app.posegood.site`, `POSEGOOD_APP_URL`로 다른 https 주소)의 화면을 연다. 같은 사이트라 로그인 유지 쿠키가 실려 웹처럼 자동 로그인된다(FE 제안서 F14). 앱 기능 요청(IPC)은 이 주소에서 온 것만 받는다.
