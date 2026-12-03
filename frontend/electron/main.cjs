@@ -50,9 +50,11 @@ if (!app.isPackaged && /^\d{4,5}$/.test(process.env.POSEGOOD_DEBUG_PORT ?? '')) 
 
 // 시작 프로그램으로 실행될 때 붙는 인자. 페이지는 이 값으로 자동 카메라 연결 여부를 정한다.
 const LOGIN_ARG = '--launched-at-login'
-// Portable 실행 파일은 임시 폴더에 풀리므로 원래 EXE를 시작 프로그램 대상으로 사용한다.
+// 설치판(NSIS)은 설치한 EXE를, portable은 임시 폴더가 아닌 원래 EXE를 시작 프로그램 대상으로 사용한다.
 const loginExecutable = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath
-const loginOptions = { path: loginExecutable, args: [LOGIN_ARG] }
+// Windows 시작 프로그램 레지스트리 값 이름. 설치판 제거 때 이 이름을 지운다(electron/installer.nsh와 같게 둔다).
+const LOGIN_ITEM_NAME = 'PoseGood'
+const loginOptions = { path: loginExecutable, args: [LOGIN_ARG], name: LOGIN_ITEM_NAME }
 const launchedAtLogin =
   process.argv.includes(LOGIN_ARG) ||
   (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin === true)
@@ -165,7 +167,10 @@ ipcMain.handle('desktop:set-alert-popup', (event, enabled) => {
 })
 
 // 자세 알림 팝업: 앱 창이 가려졌거나 최소화됐을 때만 화면 오른쪽 아래에 띄운다.
-// 포커스를 가져가지 않고(showInactive) 일정 시간 뒤 스스로 숨는다. 앱을 보고 있으면 앱 안 토스트만 쓴다.
+// 포커스를 가져가지 않는다(showInactive). 앱을 보고 있으면 앱 안 토스트만 쓴다.
+// 1.0.1(12/03): 흐트러지는 동안(빨강)·회복하는 동안(초록) 화면이 서버 값으로 원 게이지를 띄우고 채우며
+// (desktop:alert-progress), 자세가 바뀌면 닫는다(desktop:alert-clear). 확정 순간은 가득 찬 원으로 잠깐 띄운다.
+// 게이지를 보내지 않는 옛 화면이면 지금처럼 POPUP_MS 뒤 스스로 숨는다.
 const POPUP_WIDTH = 360
 const POPUP_HEIGHT = 76
 const POPUP_MS = 8000
@@ -225,11 +230,37 @@ ipcMain.handle('desktop:alert', async (event, alert) => {
     y: Math.round(area.y + area.height - POPUP_HEIGHT - 12),
     width: POPUP_WIDTH, height: POPUP_HEIGHT,
   })
-  popup.webContents.send('popup:show', { title, body, durationMs: POPUP_MS, theme: popupTheme })
+  // 1.0.1: 화면이 원 게이지 시작값을 주면 그 값으로 띄우고, 숨기기는 화면이 한다(durationMs를 주면 그 뒤 스스로).
+  // 게이지 없이 부르는 옛 화면·개발자 미리보기는 예전처럼 빨강 가득·POPUP_MS 뒤 숨김.
+  const tone = ['collapse', 'recovery'].includes(alert?.gauge?.tone) ? alert.gauge.tone : null
+  const progress = Number(alert?.gauge?.progress)
+  const gauge = tone && Number.isFinite(progress) ? { tone, progress: Math.min(Math.max(progress, 0), 1) } : null
+  const durationMs = Number(alert?.durationMs)
+  let hideAfter = POPUP_MS
+  if (gauge) hideAfter = Number.isFinite(durationMs) && durationMs > 0 ? Math.min(durationMs, POPUP_MS) : null
+  popup.webContents.send('popup:show', { title, body, gauge, theme: popupTheme })
   if (!process.argv.includes('--posegood-smoke-hidden')) popup.showInactive()
   if (popupTimer) clearTimeout(popupTimer)
-  popupTimer = setTimeout(hidePopup, POPUP_MS)
+  popupTimer = hideAfter ? setTimeout(hidePopup, hideAfter) : null
   return 'popup'
+})
+ipcMain.handle('desktop:alert-progress', (event, gauge) => {
+  if (!trusted(event) || !mainWindow || event.sender !== mainWindow.webContents) return false
+  if (!popupWindow || popupWindow.isDestroyed() || !popupWindow.isVisible()) return false
+  const tone = ['collapse', 'recovery'].includes(gauge?.tone) ? gauge.tone : null
+  const progress = Number(gauge?.progress)
+  const title = popupText(gauge?.title, 60)
+  if (!tone || !Number.isFinite(progress) || !title) return false
+  // 화면이 게이지를 보내기 시작했으니 시간으로 숨기지 않는다. 닫기는 회복 확정·X·앱으로 돌아오기.
+  if (popupTimer) clearTimeout(popupTimer)
+  popupTimer = null
+  popupWindow.webContents.send('popup:progress', { tone, progress: Math.min(Math.max(progress, 0), 1), title })
+  return true
+})
+ipcMain.handle('desktop:alert-clear', (event) => {
+  if (!trusted(event) || !mainWindow || event.sender !== mainWindow.webContents) return false
+  hidePopup()
+  return true
 })
 ipcMain.on('popup:close', (event) => {
   if (popupWindow && event.sender === popupWindow.webContents) hidePopup()

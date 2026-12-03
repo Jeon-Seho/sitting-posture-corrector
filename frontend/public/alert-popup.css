@@ -84,16 +84,18 @@ body {
   stroke: var(--ring-track);
 }
 
-/* Time left: full at the start, emptying clockwise over the popup's duration. */
+/* Posture gauge (1.0.1): fills clockwise — red while the bad posture lasts, green while recovering.
+   alert-popup.js sets the fill from the server's counts; the colours match the camera window border. */
 .ring-time {
-  stroke: var(--ring);
+  stroke: #e5484d;
   stroke-linecap: round;
   stroke-dasharray: 106.8;
   stroke-dashoffset: 0;
+  transition: stroke-dashoffset 300ms linear, stroke 200ms ease;
 }
 
-.ring-time.running {
-  animation: countdown var(--duration, 8s) linear forwards;
+.pill[data-tone='recovery'] .ring-time {
+  stroke: #52c58c;
 }
 
 .chair {
@@ -161,12 +163,6 @@ strong {
   white-space: nowrap;
 }
 
-@keyframes countdown {
-  to {
-    stroke-dashoffset: 106.8;
-  }
-}
-
 @keyframes enter {
   from {
     opacity: 0;
@@ -183,8 +179,10 @@ strong {
 
 @media (prefers-reduced-motion: reduce) {
   .pill,
-  .pill.leaving,
-  .ring-time.running {
+  .pill.leaving {
     animation: none;
+  }
+  .ring-time {
+    transition: none;
   }
 }
