@@ -9,7 +9,6 @@ import type { CameraController } from '../hooks/useCamera'
 import { usePostureRegistration } from '../features/camera/usePostureRegistration'
 import { CameraPicker } from '../features/camera/CameraPicker'
 import { CAPTURE_MS } from '../features/baseline/landmarkCapture'
-import { JudgementRecordControls } from '../features/judgementRecord/JudgementRecordControls'
 
 /** Seconds of steady upper-body input needed for the baseline (see calibration.ts). */
 const CALIBRATION_SECONDS = CAPTURE_MS / 1000
@@ -126,7 +125,6 @@ export function SetupPage({
           <p className="page-desc">{desc}</p>
         </div>
         <div className="page-actions">
-          <JudgementRecordControls />
           {on && (
             <button className="chip" onClick={camera.stop}>
               <Square size={14} weight="bold" className="icon" />

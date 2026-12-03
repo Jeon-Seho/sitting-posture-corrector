@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { beginCapture, observeCapture, type CapturedBaseline, type LandmarkCapture, type RegisteredPosture } from './landmarkCapture'
 import { subscribeServerAuth } from '../platform/serverAuth'
 import type { Observation } from '../camera/types'
-import { baselinePoints, nineJoints, record, recordingOn } from '../judgementRecord/recorder'
 
 const OUT_OF_FRAME = '얼굴과 양쪽 어깨가 화면 안에 들어오게 앉은 뒤 다시 등록해 주세요.'
 
@@ -33,31 +32,15 @@ export function useServerBaseline(enabled: boolean) {
       registeredAt: new Date().toISOString(),
       landmarks: captured.landmarks,
     }
-    record('registration_mean', {
-      calibration_ms: captured.calibrationMs,
-      sample_count: captured.sampleCount,
-      baseline: baselinePoints(captured.landmarks),
-    })
     setBaseline(kept)
   }, [])
 
   const observe = useCallback((observation: Observation, observationGap: number) => {
     if (!capture.current) return
     const next = observeCapture(capture.current, observation.measurable ? observation.landmarks : null, observation.timeMs, observationGap)
-    if (recordingOn())
-      record('registration_frame', {
-        t_ms: Math.round(observation.timeMs),
-        measurable: observation.measurable,
-        shoulders: observation.shoulders ?? null,
-        video_width: observation.width,
-        video_height: observation.height,
-        restarted: next.capture.count === 0,
-        p: nineJoints(observation.landmarks),
-      })
     capture.current = next.capture
     setProgress(next.progress)
     if (next.outOfFrame) {
-      record('registration_out_of_frame', {})
       capture.current = null
       setProgress(null)
       setRegistrationError(OUT_OF_FRAME)
