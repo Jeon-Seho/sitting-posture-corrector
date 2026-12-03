@@ -52,6 +52,7 @@ electron-builder가 `frontend/release/win-unpacked/`에 앱을 만들고 `fronte
 ### 데스크톱 설치판
 
 `npm run desktop:installer`(Windows)는 NSIS 설치 파일 `release/PoseGood-Setup-<버전>.exe`를 만든다(버전은 `package.json`의 `version`, 2026-12-03 1.0.0 → 1.0.1: 알림창 원 게이지가 흐트러짐 빨강·회복 초록으로 차오름, 회복 확정 때 닫힘).
+- 만든 뒤 바탕화면에 바로가기 `PoseGood 설치 파일`을 만들거나 새 설치 파일로 갱신한다(`scripts/installer-shortcut.mjs`, 설치된 앱의 `PoseGood` 바로가기와 따로).
 - 관리자 권한 없이 사용자 폴더(기본 `%LOCALAPPDATA%\Programs\PoseGood`)에 설치하고, 설치 위치를 바꿀 수 있다. 「모든 사용자 / 현재 사용자」 선택 화면은 없애고 항상 현재 사용자로 설치한다(`installer.nsh` `customInstallMode`, 로그인·자동 시작이 사용자별이고 학교 PC처럼 관리자 권한이 없는 곳에서도 설치되게). 바탕화면·시작 메뉴 바로가기, 「앱 및 기능」의 제거, 설치 끝나면 바로 실행.
 - 설치 화면은 한국어. 코드 서명이 없어 처음 실행할 때 Windows가 「PC 보호」 경고를 띄운다(「추가 정보 → 실행」). 서명 인증서는 두지 않았다.
 - 제거하면 앱이 등록한 시작 프로그램(레지스트리 값 `PoseGood`, `main.cjs` `LOGIN_ITEM_NAME`)도 지운다(`electron/installer.nsh`). 새 버전을 덮어 설치할 때는 지우지 않는다. 로그인 정보·앱 설정(`%APPDATA%\PoseGood`)은 제거해도 남는다.
