@@ -13,26 +13,34 @@ import org.posegood.api.common.KstTime;
 import org.posegood.api.contract.Policy;
 import org.posegood.api.contract.SessionView.DecisionEvent;
 import org.posegood.api.engine.ExcludedSpan;
-import org.posegood.api.policy.PolicyValues;
+import org.posegood.api.policy.ThresholdPolicyService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /** DB V2.3 session/event storage. Mutations run inside the caller's transaction. */
 @Repository("monitorSessionRepository")
 public class SessionRepository {
-	private static final String SESSION = "SELECT m.*,p.threshold,p.hold_seconds,p.recover_seconds,p.realert_seconds,"
+	private static final String SESSION = "SELECT m.*,"
 		+ "(SELECT COUNT(*) FROM collapse_event e WHERE e.monitor_session_id=m.monitor_session_id) AS collapse_count,"
 		+ "(SELECT COUNT(*) FROM correction_alert a WHERE a.monitor_session_id=m.monitor_session_id) AS alert_count"
-		+ " FROM monitor_session m JOIN threshold_policy p ON p.threshold_policy_id=m.threshold_policy_id";
+		+ " FROM monitor_session m";
 	private final JdbcTemplate jdbc;
+	private final ThresholdPolicyService policies;
 
-	public SessionRepository(JdbcTemplate jdbc) {
+	public SessionRepository(JdbcTemplate jdbc, ThresholdPolicyService policies) {
 		this.jdbc = jdbc;
+		this.policies = policies;
 	}
 
+	/** 세션 행 하나. 판정 기준은 정책 테이블을 JOIN하지 않고 {@link ThresholdPolicyService}로 읽는다(계획 0108). */
 	public Stored find(UUID id) {
-		var rows = jdbc.query(SESSION + " WHERE m.client_session_uuid=?", this::stored, id.toString());
-		return rows.isEmpty() ? null : rows.get(0);
+		var rows = jdbc.query(SESSION + " WHERE m.client_session_uuid=?", SessionRepository::row, id.toString());
+		if (rows.isEmpty()) {
+			return null;
+		}
+		var row = rows.get(0);
+		return new Stored(row.key(), row.id(), row.owner(), policies.read(row.policyId()).policy(), row.alertEnabled(),
+			row.startedAt(), row.endedAt(), row.goodSec(), row.collapseCount(), row.alertCount());
 	}
 
 	/**
@@ -109,15 +117,16 @@ public class SessionRepository {
 		return BigDecimal.valueOf(ms, 3).setScale(1, RoundingMode.DOWN);
 	}
 
-	private Stored stored(ResultSet row, int rowNumber) throws SQLException {
-		long owner = row.getLong("user_account_id");
-		var policy = new PolicyValues(row.getBigDecimal("threshold"),
-			row.getBigDecimal("hold_seconds"),
-			row.getBigDecimal("recover_seconds"), row.getInt("realert_seconds")).policy();
-		return new Stored(row.getLong("monitor_session_id"), UUID.fromString(row.getString("client_session_uuid")),
-			owner, policy, row.getBoolean("alert_enabled"),
+	private static Row row(ResultSet row, int rowNumber) throws SQLException {
+		return new Row(row.getLong("monitor_session_id"), UUID.fromString(row.getString("client_session_uuid")),
+			row.getLong("user_account_id"), row.getLong("threshold_policy_id"), row.getBoolean("alert_enabled"),
 			KstTime.read(row, "started_at"), KstTime.read(row, "ended_at"), row.getBigDecimal("good_sec"),
 			row.getLong("collapse_count"), row.getLong("alert_count"));
+	}
+
+	/** DB에서 읽은 세션 행(정책은 아직 ID). */
+	private record Row(long key, UUID id, long owner, long policyId, boolean alertEnabled,
+		Instant startedAt, Instant endedAt, BigDecimal goodSec, long collapseCount, long alertCount) {
 	}
 
 	public record Stored(long key, UUID id, long owner, Policy policy, boolean alertEnabled,

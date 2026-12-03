@@ -40,14 +40,14 @@
 | 일 | 담당 | 상태 | 근거 |
 |---|---|---|---|
 | 설정 조회·저장 `/workspace`. 조회(W1) 응답의 측정 기록 `records`는 2026-12-02 뺌(앱이 읽지 않음, 기록은 R1 — 계획 0062 4단계) | DB/BE | 구현됨 | `workspace/WorkspaceController.java` |
-| 기록 목록 `/records` (세션 테이블에서 다시 만듦). 기록 삭제(R3)는 2026-11-12 삭제(앱이 부르지 않음). 기록 저장(R2)은 2026-10-28 삭제 — 서버가 측정 종료 때 저장(계획 0062) | DB/BE | 구현됨 | `workspace/RecordRebuild.java`, `RecordRebuildTest.java` |
+| 기록 목록 `/records` (세션 테이블에서 다시 만듦). 기록 삭제(R3)는 2026-11-12 삭제(앱이 부르지 않음). 기록 저장(R2)은 2026-10-28 삭제 — 서버가 측정 종료 때 저장(계획 0062) | DB/BE | 구현됨 | `workspace/RecordRebuild.java`(재계산), `session/ClosedSessionRows.java`(세션 테이블 읽기, 2026-12-03 계획 0108), `RecordRebuildTest.java` |
 | `daily_stat` 쓰기 중단 (읽기만) | DB/BE | 구현됨 | `session/SessionRepository.java` 66줄 주석, 계획 0026 10/15 기록 |
 | 알림 설정 `alerts_on` → `sound_alert_enabled` → 세션 `alert_enabled`. 새 계정 기본값 켜짐(DB V2.6, 2026-10-27 — 미결이던 DB false / FE 켜짐을 켜짐으로 정함) | DB/BE | 구현됨 (develop PR #70) | [ADR 0021](decisions/0021-app-sends-information-server-judges.md) 1절 5번, [DB 안내](../database/README.md) 세션 줄, `backend/README.md`, migration 016 |
 | 일별 통계 조회 T1 `GET /stats/daily`, 기록 하나 조회 R1b `GET /records/{id}` | DB/BE | 구현 전 — T1 형식은 확정(2026-10-26: 어제까지로 자름, 빈 날은 0으로 채움, `{today, from, to, days}` 객체, 필드는 `daily_stat` 컬럼 이름 그대로). `daily_stat`은 Spark J2(매일 00:10, 2026-11-01 서버 cron 등록, PR #93)가 채운다. 11/08부터 어제~7일 전을 매일 다시 계산해 바뀐 날만 쓴다(D-81, PR #100) — 최근 7일 값과 `computed_at`은 바뀔 수 있다. R1b는 형식 미정 | FE 요청 BE-2·BE-5 ③ ([FE 제안서](design/fe/fe-server-proposal.md) 1장, V3 브랜치), [API 명세 T1](design/api-spec.md#t1) |
 
 표시 정책: 오늘 기록까지 R1로 조회하며 기기에 측정 기록을 누적 저장하지 않는다(2026-11-13 변경, [FE 연동 명세 4.5](design/fe/api-ws-spec.md#45-기록통계-r1r1bt1)). 서버 통계(T1)는 어제까지 제공하는 설계이며 구현 전이다.
 
-기록 재계산의 한계(2026-11-10 확인, `workspace/ClosedSessions.java` — 11/11 `RecordHistory`에서 옮겨 S4도 같이 씀):
+기록 재계산의 한계(2026-11-10 확인, `workspace/ClosedSessions.java` — 11/11 `RecordHistory`에서 옮겨 S4도 같이 씀. 12/03부터 세션 테이블 SQL은 `session/ClosedSessionRows.java`, 계획 0108):
 
 - 기록의 `server.modelVersion`은 측정 당시가 아니라 지금 설정된 모델 버전이다(기록에 모델 버전을 저장하지 않음). 모델을 바꾸면 옛 기록에도 새 버전이 보인다.
 - `GET /records` 응답은 그 사용자의 끝난 세션 전체와 사건을 매번 다시 계산한다(`/workspace`는 2026-12-02부터 기록을 싣지 않아 계산하지 않음). 기록이 많이 쌓이면 느려질 수 있다.
@@ -210,6 +210,7 @@
 | 2026-12-01 | 재설정 MySQL 통합 시험(`PasswordResetMySqlIntegrationTest.mailedCodeResetsOnceAndEndsLogins`)이 「reset mail was not sent」로 실패하던 것 수정: #160·#161 병합(`dea09d52`)이 발송기는 #160의 HTML+일반 텍스트 메일(`MimeMessage`)을, 이 시험은 #161의 `SimpleMailMessage` 버전을 가져와 시험의 가짜 발송기가 메일을 잡지 못했다(기본 빌드는 MySQL 통합 시험을 건너뛰어 병합 때 안 보임). `86ab47bd`의 시험 수정(MimeMessage 잡기, 첫 본문 부분 읽기, 현재 안내 문구)을 되살림. `build -Pmysql-integration` 통과(api 215·processing 77, 실패 0) | `fix/backend-reset-mail-integration-test` |
 | 2026-12-01 | 계획 0062 3단계: 앱이 11/30부터 부르지 않는 A6 비밀번호 변경 `PUT /auth/password` 삭제(앱은 메일 코드 재설정 `/auth/password-reset/*`로 바꿈). `AuthController.password`·`AccountService.changePassword`·`AccountContracts.PasswordChange`·`IdentityGuard`의 경로 삭제. MySQL 시험: 로그인 철회·실시간 연결 닫기 확인을 탈퇴로, 재설정 코드 무효 확인을 탈퇴로 옮기고 경로 삭제 확인에 추가 | `refactor/repo-remove-password-change-api` |
 | 2026-12-02 | 계획 0107 마무리(계획 0062 4단계 뒤): DB V3.1 — migration 022로 `monitor_session.baseline_posture_id`와 `baseline_posture` 삭제, `schema_V3_1.sql`. API `SchemaVerifier`는 기준 자세 테이블을 보지 않아 V3.0·V3.1 모두에서 시작, 처리 서비스는 목표 판 V3.1(V3.0이면 022 경고), J3는 기준 자세 단계 삭제(남은 행은 FK-04 CASCADE). 시험 DB·Compose는 V3.1. 운영은 이 백엔드·J3 배포 → 022 |
+| 2026-12-03 | 계획 0108 io-api 패키지 경계 정리(DevOps 「모놀리스 구축 정리」 공지 요청, **동작 변경 없음**): ① `policy` — `PolicyValues`(옛 `ThresholdPolicyRepository.Values`)·공개 `ThresholdPolicyService` 추가, 저장소는 package-private. ② `account` — `Account` record 분리, `AccountService.optionalProfileConsent`·`updateSettings`(잠금·트랜잭션·검사·저장 순서 그대로), `WorkspaceService`는 계정·동의 저장소를 쓰지 않음. ③ `session` — 끝난 세션 SQL을 `workspace/ClosedSessions`에서 공개 조회 `session/ClosedSessionRows`로 옮김. 세션 SQL의 `threshold_policy` JOIN을 빼고 정책은 서비스로 읽음(세션 하나 찾을 때 쿼리 +1, 기록 목록은 정책 ID마다 한 번). 남은 예외: 시작 스키마 검사 `system/SchemaVerifier`는 모든 테이블을 읽음, `account` 저장소는 MySQL 통합 시험이 직접 써서 public 유지. 검증: 기본 검사 통과(api·processing 336개, 실패 0), MySQL 포함 통합 33개 통과 | `refactor/backend-api-package-boundaries` |
 
 ### 2026-11-22 최종 검토 승인과 목적별 커밋
 

@@ -28,7 +28,7 @@ io-api(`backend/api`)는 `account`·`workspace`·`policy`·`session`·`realtime`
 |---|---|
 | ③ `policy` | 새 `PolicyValues`(공개 record, `ThresholdPolicyRepository.Values`를 그대로 옮김), 새 `ThresholdPolicyService`(공개: `defaultId`·`read`·`resolve`, 기본값 설정 검사도 여기로). `ThresholdPolicyRepository`는 package-private |
 | ① `account` | `AccountService`에 공개 메서드 2개: `optionalProfileConsent(owner)`, `updateSettings(owner, profile, rules, alerts)`(사용자 잠금 + 트랜잭션 + 활성 확인 + 프로필·동의 검사 + 정책 찾기/추가 + 저장, 지금과 같은 순서). `AccountRepository.Account`를 `account/Account.java`로 옮김(`requireActive`가 저장소 타입을 밖으로 내보내지 않게) |
-| ② `session` | 새 `session/ClosedSessionRows`(공개 조회 컴포넌트): 끝난 세션·사건·알림·제외 구간을 읽어 **세션 경과 ms** 값으로 준다. `workspace/ClosedSessions`는 SQL을 지우고 이걸 불러 `RecordRebuild.view`로 다시 만드는 일만 한다 |
+| ② `session` | 새 `session/ClosedSessionRows`(공개 조회 컴포넌트): 끝난 세션·사건·알림·제외 구간을 읽어 **세션 경과 ms** 값으로 준다. `workspace/ClosedSessions`는 SQL을 지우고 이걸 불러 `RecordRebuild.view`로 다시 만드는 일만 한다. `RecordRebuild`는 자기 `Episode`·`Span` 대신 `ClosedSessionRows.Episode`·`Span`을 쓴다(같은 모양이라 중복 삭제) |
 | `workspace` | `WorkspaceService` 의존: `Json`·`AccountService`·`ThresholdPolicyService`·`RecordHistory`만. `AccountRepository`·`ConsentRepository`·`UserLocks`·`TransactionTemplate` 뺌 |
 | 문서 | [개발 상태](../../backend-status.md) 줄(43·50줄 `ClosedSessions` 설명)·변경 이력, `backend/README.md` 패키지 트리(`policy/`·`workspace/`·`session/` 설명 줄) |
 | 제외 | `system/SchemaVerifier`(시작할 때 모든 테이블을 검사하는 공통 기능이라 예외로 둠), 처리 서비스, `account` 패키지 안에서 자기 저장소를 쓰는 곳, `EndedSessionViews` 방향(아래 결정 3) |
@@ -45,8 +45,8 @@ io-api(`backend/api`)는 `account`·`workspace`·`policy`·`session`·`realtime`
 | `account/AccountService.java` | `ThresholdPolicyRepository` → `ThresholdPolicyService`, 공개 메서드 2개 추가 |
 | `account/AccountAuthenticationProvider`·`AuthController`·`PasswordResetService`·`SocialLoginService` | `AccountRepository.Account` → `Account`(이름만) |
 | `workspace/WorkspaceService.java` | 저장소 4개 대신 `AccountService`·`ThresholdPolicyService` 사용 |
-| `workspace/ClosedSessions.java` | SQL 삭제, `ClosedSessionRows` 결과를 `RecordRebuild.Episode`·`Span`으로 옮겨 담기. `JdbcTemplate` 의존 삭제 |
-| `workspace/RecordRebuild.java`·`RecordHistory.java` | `ThresholdPolicyRepository.Values` → `PolicyValues` |
+| `workspace/ClosedSessions.java` | SQL 삭제, `ClosedSessionRows` 결과로 `RecordRebuild.view` 호출. `JdbcTemplate` 의존 삭제 |
+| `workspace/RecordRebuild.java` | `ThresholdPolicyRepository.Values` → `PolicyValues`, 자기 `Episode`·`Span` 삭제하고 `ClosedSessionRows`의 것 사용 |
 | `session/ClosedSessionRows.java` | **새로**. `ClosedSessions.load`의 SQL 4개를 그대로 옮김(정책 JOIN만 빼고 `threshold_policy_id`로 `ThresholdPolicyService.read`) |
 | `session/SessionRepository.java` | `SESSION` SQL의 `threshold_policy` JOIN 빼고 `ThresholdPolicyService.read`로 정책 채우기(결정 2) |
 | `session/SessionService.java` | `ThresholdPolicyRepository` → `ThresholdPolicyService`, `Values` → `PolicyValues` |
@@ -57,9 +57,10 @@ io-api(`backend/api`)는 `account`·`workspace`·`policy`·`session`·`realtime`
 - [x] 공지 요청과 현재 코드 확인(2026-12-03, develop `c1dbe4ee`)
 - [x] 1단계 `policy`: `PolicyValues`·`ThresholdPolicyService` 만들고 모든 사용처 옮기기, 저장소 package-private. `make check-backend`
 - [x] 2단계 `account`: `Account` 옮기기, `AccountService` 공개 메서드 2개, `WorkspaceService` 정리. `make check-backend`
-- [ ] 3단계 `session`: `ClosedSessionRows`로 SQL 옮기기, `SessionRepository` 정책 JOIN 빼기. `make check-backend` + MySQL 통합 시험(R1·S4·기록 재계산이 이 경로를 탐)
-- [ ] 경계 확인 grep(아래), checkstyle
-- [ ] `docs/backend-status.md` 갱신, 계획 completed로
+- [x] 3단계 `session`: `ClosedSessionRows`로 SQL 옮기기, `SessionRepository` 정책 JOIN 빼기. `make check-backend` + MySQL 통합 시험(R1·S4·기록 재계산이 이 경로를 탐)
+- [x] 경계 확인 grep(아래), checkstyle
+- [x] `docs/backend-status.md`·`backend/README.md` 갱신
+- [ ] PR 병합 뒤 계획 completed로
 
 단계마다 커밋을 나눠(정책 → 계정 → 세션) 리뷰와 되돌리기를 쉽게 한다. PR은 하나.
 
@@ -77,8 +78,9 @@ io-api(`backend/api`)는 `account`·`workspace`·`policy`·`session`·`realtime`
 - MySQL 통합 시험 `-Pmysql-integration`(설정 저장·정책 동시 추가·R1·S4 포함)
 - 경계 grep(결과 0줄이어야 함):
   - `grep -rn "account\.\(AccountRepository\|ConsentRepository\)\|policy\.ThresholdPolicyRepository" backend/api/src/main --include=*.java | grep -v "/account/\|/policy/"`
-  - `grep -rln "monitor_session\|collapse_event\|correction_alert\|excluded_interval" backend/api/src/main | grep -v "/session/\|SchemaVerifier"`
-  - `grep -rn "threshold_policy" backend/api/src/main/java/org/posegood/api/session`
+  - `grep -rnE "(FROM|JOIN|INTO|UPDATE) +(monitor_session|collapse_event|correction_alert|excluded_interval)" backend/api/src/main --include=*.java | grep -v "/session/\|SchemaVerifier"`
+  - `grep -rnE "(FROM|JOIN|INTO|UPDATE) +threshold_policy\b" backend/api/src/main/java/org/posegood/api/session`
+  - (테이블 이름만 찾으면 주석과 `monitor_session.threshold_policy_id` 칸 이름이 걸려서 SQL 모양으로 찾는다.)
 
 ## 검증 결과와 남은 한계
 
@@ -86,3 +88,7 @@ io-api(`backend/api`)는 `account`·`workspace`·`policy`·`session`·`realtime`
   `python tools/dev.py check-backend` — BUILD SUCCESSFUL, 시험 336개 중 실패 0·건너뜀 33(MySQL 통합 등 조건부). checkstyle은 기존과 같은 경고만(줄바꿈 CRLF·기존 파일의 줄 길이), 새로 바꾼 줄의 경고 없음. MySQL 통합 시험(`policyResolveFindsARowAnotherTransactionCommittedFirst` 포함)은 3단계 끝에 함께 돌린다.
 - 2026-12-03 2단계(`account`): `AccountRepository.Account` → `account/Account.java`(본 4·시험 3개 파일 이름만), `AccountService.optionalProfileConsent`·`updateSettings` 추가(잠금 → 트랜잭션 → 활성 확인 → 프로필·동의 검사 → 정책 찾기/추가 → 계정 행 변경, 옮기기 전과 같은 순서). `WorkspaceService` 의존은 `Json`·`AccountService`·`ThresholdPolicyService`·`RecordHistory`만.
   경계 grep 1번 0줄. `python tools/dev.py check-backend` — BUILD SUCCESSFUL, 시험 336개 중 실패 0·건너뜀 33. 바꾼 파일의 checkstyle 경고는 `SessionServiceTest`의 기존 줄(84·165 줄 길이, 426·444·459 메서드 이름)뿐. 설정 저장(`PUT /workspace`) 경로의 MySQL 통합 시험은 3단계 끝에 함께.
+- 2026-12-03 3단계(`session`): `session/ClosedSessionRows` 추가(옛 `ClosedSessions.load`의 SQL 4개 그대로, 정책 JOIN만 빼고 `threshold_policy_id` → `ThresholdPolicyService.read`, 호출 안에서 ID마다 한 번). `ClosedSessions`는 재계산만, 기준 UUID 계산(`BaselineIds`)은 그대로 여기. `SessionRepository.find`는 JOIN 대신 세션 행을 읽은 뒤 정책을 서비스로 읽음(행을 다 읽은 뒤라 결과 집합 안에서 다른 쿼리를 열지 않음). 계획과 달리 `RecordRebuild.Episode`·`Span`은 지우고 `ClosedSessionRows`의 같은 모양 record를 씀.
+  경계 grep 3개 모두 0줄. `python tools/dev.py check-backend` — BUILD SUCCESSFUL, 시험 336개 중 실패 0·건너뜀 33. 바꾼 파일의 새 checkstyle 경고 없음(`RecordRebuildTest` 77줄 길이 초과는 줄을 나눠 고침).
+  MySQL 통합 시험 `POSEGOOD_TEST_MYSQL_PASSWORD=… backend/gradlew -p backend :api:test -Pmysql-integration` — `MySqlIntegrationTest` 16·`PasswordResetMySqlIntegrationTest` 9·`AccountMailIntegrationTest` 8, 모두 통과(건너뜀 0). 설정 조회·저장(`accountSettingsAndLoginRemoval`), 정책 동시 추가, 기록 재계산 R1(`measurementWritesTheV2TablesAndRecordsAreRebuilt`), DB에서 S4(`sessionViewAnswersFromTheDatabaseWhenMemoryNeverJudged`), 측정 경로를 지난다.
+- 남은 한계: 시작 스키마 검사 `system/SchemaVerifier`는 모든 테이블을 읽는다(공통 시작 검사라 예외). `AccountRepository`·`ConsentRepository`는 MySQL 통합 시험이 직접 써서 public으로 두고 grep으로만 지킨다. 운영 Kafka 경로·실제 서버에서는 확인하지 않았다(동작 변경 없는 리팩터링이라 배포 때 함께 확인).

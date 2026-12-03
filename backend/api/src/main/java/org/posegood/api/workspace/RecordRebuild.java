@@ -9,6 +9,8 @@ import org.posegood.api.contract.Policy;
 import org.posegood.api.contract.SessionView;
 import org.posegood.api.contract.SessionView.DecisionEvent;
 import org.posegood.api.policy.PolicyValues;
+import org.posegood.api.session.ClosedSessionRows.Episode;
+import org.posegood.api.session.ClosedSessionRows.Span;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.DoubleNode;
@@ -17,21 +19,13 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * DB 행으로 세션 조회 응답과 앱 기록을 다시 만든다.
+ * 끝난 세션 행({@link org.posegood.api.session.ClosedSessionRows})으로 세션 조회 응답과 앱 기록을 다시 만든다.
  *
  * V2.1에서 `client_record`가 없어져서 필요하다. 테이블에 판정 시각이 있으므로 사건·제외 구간·통계는
  * 판정 엔진과 같은 정의로 계산한다. 테이블에 없는 자세 방향(T-36 `collapse_type` 보류), 입력 개수,
  * 0.1초 미만의 바른 자세 시간은 각각 "unspecified", -1, 저장된 `good_sec`이 된다.
  */
 final class RecordRebuild {
-	/** `collapse_event` 한 행과 그 `correction_alert` 행들(세션 경과 ms). */
-	record Episode(long onsetMs, long confirmedMs, Long endedMs, String endReason, List<Long> alertMs) {
-	}
-
-	/** `excluded_interval` 한 행(세션 경과 ms). */
-	record Span(long startMs, long endMs, String reason) {
-	}
-
 	private RecordRebuild() {
 	}
 
