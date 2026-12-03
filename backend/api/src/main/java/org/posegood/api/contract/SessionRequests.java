@@ -27,7 +27,7 @@ public final class SessionRequests {
 
 	/**
 	 * 보정 동안 9개 관절의 MediaPipe 정규화 좌표 평균. 0~1 밖의 값(화면 밖 추정)은
-	 * 보정 실패로 처리한다(database/README.md 9장). B1 {@code landmarks}와 S1 {@code baseline}이 같은 모양이다.
+	 * 보정 실패로 처리한다(database/README.md 9장). S1 {@code baseline}의 모양이다(예전 B1 {@code landmarks}와 같음).
 	 */
 	public record Landmarks(
 		@NotNull @Valid Point nose,
@@ -39,7 +39,7 @@ public final class SessionRequests {
 		@NotNull @Valid Point mouthRight,
 		@NotNull @Valid Point leftShoulder,
 		@NotNull @Valid Point rightShoulder) {
-		/** `baseline_posture` 컬럼 순서(nose_x, nose_y, left_eye_x, ...). */
+		/** 관절 순서(nose, left_eye, right_eye, ...). 추론 요청의 기준 좌표가 이 순서다. */
 		public List<Point> points() {
 			return List.of(
 				nose, leftEye, rightEye, leftEar, rightEar, mouthLeft, mouthRight, leftShoulder, rightShoulder);

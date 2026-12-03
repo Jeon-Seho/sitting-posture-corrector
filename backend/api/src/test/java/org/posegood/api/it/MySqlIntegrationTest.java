@@ -132,10 +132,9 @@ class MySqlIntegrationTest {
 		return body;
 	}
 
-	private static ObjectNode registration(double noseX) {
-		var body = MAPPER.createObjectNode().put("registration_id", UUID.randomUUID().toString())
-			.put("calibration_ms", 3000).put("sample_count", 20);
-		var landmarks = body.putObject("landmarks");
+	/** 측정 직전에 찍은 기준 좌표(S1 {@code baseline}, 관절 9개 {x, y}, 계획 0107). */
+	private static ObjectNode baseline(double noseX) {
+		var landmarks = MAPPER.createObjectNode();
 		landmarks.putObject("nose").put("x", noseX).put("y", 0.4);
 		landmarks.putObject("left_eye").put("x", 0.52).put("y", 0.37);
 		landmarks.putObject("right_eye").put("x", 0.48).put("y", 0.37);
@@ -145,30 +144,18 @@ class MySqlIntegrationTest {
 		landmarks.putObject("mouth_right").put("x", 0.485).put("y", 0.45);
 		landmarks.putObject("left_shoulder").put("x", 0.65).put("y", 0.62);
 		landmarks.putObject("right_shoulder").put("x", 0.35).put("y", 0.623456);
-		return body;
-	}
-
-	/** B1 본문: 앱이 낸 평균으로 {@code points}(관절 9개 {x, y})를 보낸다(ADR 0021 5절). */
-	private static ObjectNode registration(double[][] points) {
-		var body = MAPPER.createObjectNode().put("registration_id", UUID.randomUUID().toString())
-			.put("calibration_ms", 3000).put("sample_count", 20);
-		var landmarks = body.putObject("landmarks");
-		String[] joints = {"nose", "left_eye", "right_eye", "left_ear", "right_ear", "mouth_left", "mouth_right",
-			"left_shoulder", "right_shoulder"};
-		for (int i = 0; i < joints.length; i++) {
-			landmarks.putObject(joints[i]).put("x", points[i][0]).put("y", points[i][1]);
-		}
-		return body;
-	}
-
-	/** 측정 직전에 찍은 기준 좌표(S1 {@code baseline}, B1 {@code landmarks}와 같은 모양). B1은 부르지 않는다(계획 0107). */
-	private static ObjectNode baseline(double noseX) {
-		return (ObjectNode)registration(noseX).get("landmarks");
+		return landmarks;
 	}
 
 	/** 합성 기준 좌표 UPRIGHT. 실시간 측정의 {@link #frame} 치우침은 이 기준과 비교한다. */
 	private static ObjectNode upright() {
-		return (ObjectNode)registration(UPRIGHT).get("landmarks");
+		var landmarks = MAPPER.createObjectNode();
+		String[] joints = {"nose", "left_eye", "right_eye", "left_ear", "right_ear", "mouth_left", "mouth_right",
+			"left_shoulder", "right_shoulder"};
+		for (int i = 0; i < joints.length; i++) {
+			landmarks.putObject(joints[i]).put("x", UPRIGHT[i][0]).put("y", UPRIGHT[i][1]);
+		}
+		return landmarks;
 	}
 
 	/** S1은 기준 좌표를 DB에 저장하지 않는다: 그 사용자의 세션 행 기준 칸은 모두 NULL, 기준 자세 행은 0(DB V3.0). */
@@ -217,14 +204,14 @@ class MySqlIntegrationTest {
 	@Test
 	void unusedRoutesAreRemoved() {
 		// 계획 0062: 앱 기능이 없는 S2·S5·S6·R2(2026-10-28), 앱이 부르지 않는 S3·R3·C1(2026-11-12),
-		// 메일 코드 재설정으로 대신한 A6 비밀번호 변경(2026-12-01)을 지웠다.
+		// 메일 코드 재설정으로 대신한 A6 비밀번호 변경(2026-12-01), S1이 기준 좌표를 싣게 되어 안 쓰는 B1·B2(2026-12-02)를 지웠다.
 		var routes = new ArrayList<String>();
 		mappings.getHandlerMethods().keySet().forEach(info -> info.getPatternValues().forEach(
 			pattern -> info.getMethodsCondition().getMethods().forEach(method -> routes.add(method + " " + pattern))));
 		for (var removed : List.of(
 			"POST /sessions/{id}/features", "GET /sessions/{id}/metadata", "DELETE /sessions/{id}",
 			"POST /records", "POST /sessions/{id}/end", "DELETE /records/{id}",
-			"PUT /consents/optional-profile", "PUT /auth/password")) {
+			"PUT /consents/optional-profile", "PUT /auth/password", "POST /baselines", "GET /baselines/current")) {
 			assertFalse(routes.contains(removed), removed);
 		}
 		for (var kept : List.of(
@@ -579,7 +566,8 @@ class MySqlIntegrationTest {
 			assertEquals(expected, rebuiltView.get("events").get(index));
 		}
 		assertEquals("referenceChange", rebuilt.get("events").get(0).get("type").asString());
-		assertEquals(records, api.get("/workspace").body().get("records"));
+		// 설정 조회(W1)는 기록을 싣지 않는다. 기록은 R1만 준다(2026-12-02, 계획 0062 4단계).
+		assertFalse(api.get("/workspace").body().has("records"));
 
 		// 세션 조회(S4): 메모리에 끝난 결과가 있으면 그것, 메모리에서 빠지면 DB로 다시 만든 결과(BE-11, R1과 같은 값).
 		assertEquals(view, api.get(path).body());
@@ -680,7 +668,6 @@ class MySqlIntegrationTest {
 		assertEquals(409, busy.status());
 		assertEquals("MEASUREMENT_IN_PROGRESS", busy.body().get("code").asString());
 		assertNoBaselineStored(api);
-		assertEquals(404, api.get("/baselines/current").status());
 		var missingSetup = MAPPER.createObjectNode();
 		missingSetup.set("policy", policy());
 		assertEquals(400, api.put("/sessions/" + UUID.randomUUID(), missingSetup).status());
@@ -740,7 +727,7 @@ class MySqlIntegrationTest {
 		var workspace = api.get("/workspace").body();
 		assertTrue(workspace.get("consents").get("optional_profile").asBoolean());
 		var update = ((ObjectNode)workspace).deepCopy();
-		update.remove(List.of("schema_version", "records", "consents"));
+		update.remove(List.of("schema_version", "consents"));
 		((ObjectNode)update.get("profile")).put("age", 30);
 		assertEquals(200, api.put("/workspace", update).status());
 		((ObjectNode)update.get("profile")).put("age", 13);
@@ -766,33 +753,13 @@ class MySqlIntegrationTest {
 	}
 
 	@Test
-	void baselineRetryIsImmutableAndAnEmptyMeasurementEnds() throws Exception {
+	void oldSessionShapeIsRejectedAndAnEmptyMeasurementEnds() throws Exception {
 		var api = client();
 		api.register(email());
-		assertEquals(404, api.get("/baselines/current").status());
 		// 옛 S1 본문({policy, baseline_id})은 기준 좌표가 없어 400이다(계획 0107 — 새 FE와 같은 때 배포).
 		var oldShape = MAPPER.createObjectNode().put("baseline_id", UUID.randomUUID().toString());
 		oldShape.set("policy", policy());
 		assertEquals(400, api.put("/sessions/" + UUID.randomUUID(), oldShape).status());
-		var registration = registration(0.5);
-		var before = java.time.Instant.now().minusSeconds(1);
-		var saved = api.post("/baselines", registration);
-		assertEquals(200, saved.status());
-		// The server stamps registered_at itself (ADR 0028); the app no longer sends a time.
-		var registeredAt = java.time.Instant.parse(saved.body().get("registered_at").asString());
-		assertTrue(!registeredAt.isBefore(before) && !registeredAt.isAfter(java.time.Instant.now().plusSeconds(1)),
-			registeredAt.toString());
-		// A retry with the same registration_id returns the stored row, even seconds later.
-		assertEquals(saved.body(), api.post("/baselines", registration).body());
-		((ObjectNode)registration.get("landmarks").get("nose")).put("x", 0.51);
-		assertEquals(409, api.post("/baselines", registration).status());
-		// A new registration_id is a new capture: a new row becomes the current baseline.
-		registration.put("registration_id", UUID.randomUUID().toString());
-		var second = api.post("/baselines", registration);
-		assertEquals(200, second.status());
-		assertNotEquals(saved.body().get("baseline_id").asString(), second.body().get("baseline_id").asString());
-		registration.remove("registration_id");
-		assertEquals(400, api.post("/baselines", registration).status());
 		UUID id = UUID.randomUUID();
 		String path = "/sessions/" + id;
 		assertEquals(200, api.put(path, create(baseline(0.5))).status());

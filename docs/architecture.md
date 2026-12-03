@@ -7,7 +7,7 @@
 상태: 논리적 경계를 정의했고, [현재 계획서](references/current-proposal-review.md)의 배치 방향을 추가로 참고한다.
 구체적인 전송 방식과 실행 환경은 프로토타입 후 ADR로 결정한다.
 
-지금 앱(FE V3, 2026-10-21~)은 DB V2.6·HTTP 계정 v2(토큰 로그인)에 연결하고, 기준 자세는 앱이 낸 관절 평균을 B1로 등록하며, 측정 중에는 `/realtime`으로 관절 좌표만 보낸다([ADR 0021](decisions/0021-app-sends-information-server-judges.md)). 특징값·점수·판정은 서버가 한다. Kafka 경로는 [계획 0031](plans/active/0031-realtime-kafka-transition.md)이다.
+지금 앱(FE V3, 2026-10-21~)은 DB V2.6·HTTP 계정 v2(토큰 로그인)에 연결하고, 기준 자세는 앱이 측정마다 낸 관절 평균을 측정 시작(S1)에 실으며(2026-12-01 계획 0107, 등록 B1은 2026-12-02 삭제), 측정 중에는 `/realtime`으로 관절 좌표만 보낸다([ADR 0021](decisions/0021-app-sends-information-server-judges.md)). 특징값·점수·판정은 서버가 한다. Kafka 경로는 [계획 0031](plans/active/0031-realtime-kafka-transition.md)이다.
 
 현재 체험용 구현의 초기 선택은 옛 ADR 0002(지금 [ADR 0007](decisions/0007-lite-pose-tracker.md) 1절)에 따라 `frontend/`와 `model/prototype/`를
 같은 브라우저에서 실행한다. 영상은 서버에 보내지 않는다. 서비스에는 9점 좌표를 전송한다.
@@ -41,7 +41,7 @@
 현재 계획은 React/TypeScript 클라이언트에서 MediaPipe 키포인트를 추출하고 필요한 특징을 추론 서비스에 전송하며,
 Spring Boot는 사용자·세션·기록 서비스를 담당하는 방향이다. Python/LSTM 추론 서비스와 사용자 관리 서비스는 분리한다.
 앱(FE V3, 2026-10-21)은 관절 9개 좌표를 `/realtime`에 보내고(10/21 0.5초 구간, 2026-10-27부터 프레임마다), 특징값·점수·판정은 서버가 한다([ADR 0021](decisions/0021-app-sends-information-server-judges.md)).
-기준 자세는 앱이 관절 9개 3초 평균을 내서 B1로 저장한다([ADR 0021](decisions/0021-app-sends-information-server-judges.md)). 예전(v1) 개발 흐름의 브라우저 특징 변화량(`model/prototype/serverFeatures.ts`)과 앱의 머리·고개 돌림 판정은 2026-10-22 지웠다.
+기준 자세는 앱이 측정할 때마다 관절 9개 3초 평균을 내서 S1에 싣고, 서버는 측정 동안 메모리에만 둔다([ADR 0021](decisions/0021-app-sends-information-server-judges.md), [ADR 0055](decisions/0055-baseline-per-measurement.md), [계획 0107](plans/active/0107-baseline-memory-only.md)). 예전(v1) 개발 흐름의 브라우저 특징 변화량(`model/prototype/serverFeatures.ts`)과 앱의 머리·고개 돌림 판정은 2026-10-22 지웠다.
 학습 모델·배포 런타임과 품질/정확도 검증은 후속 결정이다.
 원본 영상은 가능한 한 기기 안에서 처리한다. 추론 위치를 정할 때 기기 성능·지연·데이터 이동을 함께 검토한다.
 새 서버 흐름의 지속시간·회복·재알림 판정은 API의 판정 엔진 한 곳에서 수행한다. Spring Boot API는
@@ -100,7 +100,7 @@ API를 재시작하면 진행 중 세션은 복구하지 않고 `SESSION_LOST`�
 기록은 오늘 것까지 서버 R1 하나로 보고, 앱은 R1 값을 메모리에만 두며 측정 결과를 이 기기에 남기지 않는다. 서버 확인 없이 끝난 측정은 앱이 켜진 동안 R1·S4로 확인한다([ADR 0027](decisions/0027-today-records-from-collected-server-results.md), [연동 명세 4.5](design/fe/api-ws-spec.md#45-기록통계-r1r1bt1)). 서버 통계(T1)는 아직 없다.
 로그아웃/인증 변경은 카메라와 처리/UI를 중단하고 다른 계정으로 요청을 전송하지 않는다.
 탭을 닫은 뒤 기기 간 활성 측정 찾기와 실제 카메라 기준 복원은 후속 제품 설계 대상이다.
-앱이 붙을 서버는 BE 입출구 서버(REST `/auth`·`/workspace`·`/baselines`·`/sessions`·`/records`, WebSocket `/realtime`, DB V2.6)이고 앱 쪽 규칙은 [연동 명세](design/fe/api-ws-spec.md)다.
+앱이 붙을 서버는 BE 입출구 서버(REST `/auth`·`/workspace`·`/sessions`·`/records`, WebSocket `/realtime`, DB V2.6)이고 앱 쪽 규칙은 [연동 명세](design/fe/api-ws-spec.md)다.
 
 마이그레이션은 [database](../database/README.md), 실행/내부 토큰/배포는 [infra](../infra/README.md),
 연구 export와 분석 시스템은 [아키텍처 v5.6 스택별 역할](design/architecture_v5.6_stack_roles.md)(DevOps)이 소유한다.
@@ -121,7 +121,7 @@ CPU 추론은 지원 환경에서 별도 classic Worker로 옮겨 메인 스레�
 API는 account/session/engine/workspace/realtime 경계로 구현한다.
 Python 추론은 app/schemas/service/routes, 개발 도구는 CLI/작업/런타임/시험 프로세스 책임으로 구분한다.
 구조와 수정 경로는 [코드 지도](code-structure.md)를 따른다. 이 분리는 기존 UI·계약·시간 정책을 바꾸지 않는다.
-프로필·판정 기준·기준 자세·측정·기록은 서버가 기준이다(W1·W2·B1·B2·S1·R1). 브라우저 localStorage에는 테마·카메라·추적 속도 같은 화면 설정, 예시 기록 표시 여부, 프로필 사본만 둔다. 시험 전용 로컬 로그인이 쓰는 계정·설정 키(`features/storage/types.ts`의 `posegood.*`, 11/18 전 `posegood.v2.*`)는 [FE 제안서](design/fe/fe-server-proposal.md) 할 일 3에서 지운다.
+프로필·판정 기준·측정·기록은 서버가 기준이다(W1·W2·S1·R1). 기준 자세는 측정할 때마다 찍어 S1에 싣고 서버는 측정 동안만 둔다(계획 0107). 브라우저 localStorage에는 테마·카메라·추적 속도 같은 화면 설정, 예시 기록 표시 여부, 프로필 사본만 둔다. 시험 전용 로컬 로그인이 쓰는 계정·설정 키(`features/storage/types.ts`의 `posegood.*`, 11/18 전 `posegood.v2.*`)는 [FE 제안서](design/fe/fe-server-proposal.md) 할 일 3에서 지운다.
 [수집 v3 규격](research/guided-collection-v2.md)을 따른다. 스켈레톤 평활화는 UI 전용이다.
 
 `serviceStore`는 읽기/쓰기 전에 요약·사건·전체 Machine의 수치와 구조를 검사한다.

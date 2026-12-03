@@ -53,7 +53,9 @@ public class WorkspaceService {
 	}
 
 	/**
-	 * 설정 + 기록 조회.
+	 * 설정 조회.
+	 *
+	 * 측정 기록은 넣지 않는다. 앱은 기록을 R1({@code GET /records})로 받는다(2026-12-02, 계획 0062 4단계).
 	 *
 	 * {@code alerts_on} is the 「자세 알림」 switch, `user_account.sound_alert_enabled` (V2.3).
 	 */
@@ -64,7 +66,6 @@ public class WorkspaceService {
 		result.set("rules", RecordRebuild.rules(policy));
 		result.putObject("preferences").put("alerts_on", account.alertsEnabled());
 		result.putObject("consents").put("optional_profile", consents.optional(owner));
-		result.set("records", json.tree(records(owner)));
 		return result;
 	}
 
@@ -96,7 +97,7 @@ public class WorkspaceService {
 		return get(owner);
 	}
 
-	/** 기록 목록(세션 테이블에서 다시 만듦). */
+	/** R1 기록 목록(세션 테이블에서 다시 만듦). */
 	public List<JsonNode> records(long owner) {
 		return history.list(owner);
 	}
