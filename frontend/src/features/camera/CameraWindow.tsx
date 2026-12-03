@@ -32,6 +32,7 @@ const STATUS_TEXT: Record<MeasurementStatus | 'camera' | 'demo', string> = {
   camera: '카메라 사용 중',
   demo: 'PiP 예시 · 카메라 미사용',
   good: '바른 자세예요',
+  caution: '자세가 흐트러지고 있어요',
   alert: '자세가 흐트러졌어요',
   unknown: '자세를 확인할 수 없어요',
   paused: '쉬는 중',

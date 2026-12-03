@@ -6,7 +6,7 @@ import { popupAlert } from '../../desktop/alertPopup'
 import { reportConnectionLost } from '../../connection/connectionLost'
 import { CAMERA_ERRORS } from '../../camera/errors'
 import { publishMeasurementStatus, registerMeasurementEnd, type MeasurementStatus } from '../sessionControl'
-import { LiveSession, type LiveState, type Policy, type SocketLike } from './LiveSession'
+import { LiveSession, type LivePhase, type LiveState, type Policy, type SocketLike } from './LiveSession'
 import type { BaselineLandmarks } from '../../baseline/landmarkCapture'
 
 /** A measurement as the app starts it: the id for S1 and what it is judged against. */
@@ -55,6 +55,18 @@ export function policyFor(rules: Rules): Policy {
     reminder_ms: Math.round(rules.realertSeconds * 1000),
     threshold: rules.threshold,
   }
+}
+
+/**
+ * What the small camera window shows: a confirmed collapse (`alert`), else the server's posture of
+ * this moment (`caution` when bad by its threshold, `good`), else not judgeable or resting.
+ */
+export function measurementStatus(phase: LivePhase, state: LiveState | null): MeasurementStatus {
+  if (phase === 'paused') return 'paused'
+  if (phase !== 'running') return 'unknown'
+  if (state?.alerting) return 'alert'
+  if (!state?.placeable || !state.observation?.valid) return 'unknown'
+  return state.observation.posture === 'bad' ? 'caution' : 'good'
 }
 
 /** React owns the camera, sound and window; LiveSession owns the server conversation. */
@@ -156,17 +168,7 @@ export function useLiveSession({ session, camera, service, alertsOn = true, open
     })
   }, [over])
 
-  const windowStatus: MeasurementStatus | null = over
-    ? null
-    : phase === 'running'
-      ? state?.alerting
-        ? 'alert'
-        : state?.placeable && state?.observation?.valid
-          ? 'good'
-          : 'unknown'
-      : phase === 'paused'
-        ? 'paused'
-        : 'unknown'
+  const windowStatus = over ? null : measurementStatus(phase, state)
   useEffect(() => {
     publishMeasurementStatus(windowStatus)
   }, [windowStatus])

@@ -9,7 +9,8 @@ export const CAMERA_WINDOW_STYLE = `
   .camera-window-view video { display:block; width:100%; height:100%; object-fit:contain; transform:scaleX(-1); }
   .camera-window-bar { position:absolute; inset:0; background:linear-gradient(#0009,transparent 40%,transparent 65%,#0008); opacity:0; transition:opacity 180ms ease-out; pointer-events:none; }
   .camera-window-view:hover .camera-window-bar, .camera-window-view:focus-within .camera-window-bar,
-  .camera-window-view.is-minimized .camera-window-bar, .camera-window-view.status-alert .camera-window-bar { opacity:1; }
+  .camera-window-view.is-minimized .camera-window-bar, .camera-window-view.status-alert .camera-window-bar,
+  .camera-window-view.status-caution .camera-window-bar { opacity:1; }
   .camera-window-label { position:absolute; bottom:12px; left:12px; font-size:12px; font-weight:600; text-shadow:0 1px 3px #000; }
   .camera-window-label::before { content:''; display:inline-block; width:6px; height:6px; margin-right:6px; border-radius:50%; background:#52c58c; }
   .camera-window-tools { position:absolute; top:8px; right:8px; display:flex; gap:4px; pointer-events:auto; -webkit-app-region:no-drag; }
@@ -18,8 +19,10 @@ export const CAMERA_WINDOW_STYLE = `
   .camera-window-tools button:focus-visible { outline:2px solid white; outline-offset:2px; }
   .camera-window-view.is-minimized .camera-window-bar { background:#171717; }
   .camera-window-view.is-minimized .camera-window-label { bottom:16px; }
-  .camera-window-view.status-alert { box-shadow:inset 0 0 0 3px #000; }
-  .status-alert .camera-window-label::before { background:#E5484D; }
+  /* 자세 테두리(12/03): 서버가 이 순간 bad로 본 때(caution)와 확정 경고(alert)는 빨강, good은 초록. 판정 불가·쉬는 중은 없음 */
+  .camera-window-view.status-good { box-shadow:inset 0 0 0 3px #52c58c; }
+  .camera-window-view.status-caution, .camera-window-view.status-alert { box-shadow:inset 0 0 0 3px #E5484D; }
+  .status-caution .camera-window-label::before, .status-alert .camera-window-label::before { background:#E5484D; }
   .status-unknown .camera-window-label::before, .status-paused .camera-window-label::before { background:#b7bec3; }
   .camera-window-demo { height:100%; display:grid; place-content:center; justify-items:center; gap:12px; background:#18212a; }
   .camera-window-demo img { width:90px; height:100px; object-fit:contain; }
