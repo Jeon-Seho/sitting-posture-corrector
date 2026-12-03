@@ -34,7 +34,11 @@ export function endRunningMeasurement(reason: string) {
  * What the small window shows: `alert` is a confirmed posture alert (the same moment the app
  * alerts), `unknown` the posture cannot be judged, `paused` a pause. null: no measurement.
  */
-export type MeasurementStatus = 'good' | 'alert' | 'unknown' | 'paused'
+/**
+ * `caution`: the server judged this moment bad (`observation.posture`, its threshold) but has not
+ * confirmed an alert yet; `alert`: a confirmed collapse is open (`decision`).
+ */
+export type MeasurementStatus = 'good' | 'caution' | 'alert' | 'unknown' | 'paused'
 
 let status: MeasurementStatus | null = null
 const listeners = new Set<() => void>()
