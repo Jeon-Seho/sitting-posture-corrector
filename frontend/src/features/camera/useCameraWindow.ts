@@ -18,7 +18,7 @@ export const CAMERA_WINDOW_STYLE = `
   .camera-window-tools button:focus-visible { outline:2px solid white; outline-offset:2px; }
   .camera-window-view.is-minimized .camera-window-bar { background:#171717; }
   .camera-window-view.is-minimized .camera-window-label { bottom:16px; }
-  .camera-window-view.status-alert { box-shadow:inset 0 0 0 3px #E5484D; }
+  .camera-window-view.status-alert { box-shadow:inset 0 0 0 3px #000; }
   .status-alert .camera-window-label::before { background:#E5484D; }
   .status-unknown .camera-window-label::before, .status-paused .camera-window-label::before { background:#b7bec3; }
   .camera-window-demo { height:100%; display:grid; place-content:center; justify-items:center; gap:12px; background:#18212a; }
