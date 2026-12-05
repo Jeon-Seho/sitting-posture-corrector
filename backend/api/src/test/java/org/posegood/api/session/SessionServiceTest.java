@@ -27,7 +27,7 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
-import org.posegood.api.account.AccountRepository;
+import org.posegood.api.account.Account;
 import org.posegood.api.account.AccountService;
 import org.posegood.api.account.UserLocks;
 import org.posegood.api.common.ApiError;
@@ -39,7 +39,8 @@ import org.posegood.api.contract.Policy;
 import org.posegood.api.contract.SessionRequests;
 import org.posegood.api.contract.SessionView;
 import org.posegood.api.engine.SessionEngine;
-import org.posegood.api.policy.ThresholdPolicyRepository;
+import org.posegood.api.policy.PolicyValues;
+import org.posegood.api.policy.ThresholdPolicyService;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -62,7 +63,7 @@ class SessionServiceTest {
 	/** DB에 끝난 값이 있는 세션(가짜 {@link EndedSessionViews}, 주인은 {@link #OWNER}). */
 	private final Map<UUID, SessionView> stored = new HashMap<>();
 	private final AccountService accounts = mock(AccountService.class);
-	private final ThresholdPolicyRepository policies = mock(ThresholdPolicyRepository.class);
+	private final ThresholdPolicyService policies = mock(ThresholdPolicyService.class);
 	private LiveSessions live;
 
 	private SessionService service(Duration unmeasurableTimeout) {
@@ -484,8 +485,8 @@ class SessionServiceTest {
 		var service = service(Duration.ZERO);
 		service.finish(OWNER, ID, 0L); // 미리 넣어 둔 세션을 끝내 다른 세션을 시작할 수 있게 한다
 		when(accounts.requireActive(OWNER)).thenReturn(
-			new AccountRepository.Account(OWNER, "test@example.invalid", null, null, true, 3, true));
-		when(policies.read(3)).thenReturn(ThresholdPolicyRepository.Values.of(POLICY));
+			new Account(OWNER, "test@example.invalid", null, null, true, 3, true));
+		when(policies.read(3)).thenReturn(PolicyValues.of(POLICY));
 		var otherRow = new SessionRepository.Stored(2, OTHER, OWNER, POLICY, true,
 			Instant.parse("2026-10-26T02:00:00Z"), null, null, 0, 0);
 		when(repository.find(OTHER)).thenReturn(null, otherRow); // 시작 전에는 없고, INSERT 뒤에 읽힌다

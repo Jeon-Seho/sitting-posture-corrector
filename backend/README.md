@@ -14,13 +14,15 @@ backend/api/src/main/java/org/posegood/api/
 ├── contract/   # 경계 계약 record (특징 입력, 관측, 사건·조회, 세션 요청)
 ├── engine/     # 판정 엔진: SessionEngine(순서·누락·중복), Timeline(시간 누적),
 │               # EpisodeLedger(사건·통계), DecisionRules(정책 임계 비교 — 이곳에만 있다)
-├── policy/     # threshold_policy 찾기·추가 (행은 고치지 않는다)
+├── policy/     # 판정 정책: 공개 ThresholdPolicyService·PolicyValues, threshold_policy 찾기·추가(행은 고치지 않는다)
 ├── account/    # 가입·로그인(JWT access + refresh 토큰)·비밀번호·탈퇴 접수(철회 없음, 최종 삭제는 Spark J3)
-├── session/    # 세션 생성·특징·종료·삭제, 진행 중 상태(LiveSessions), FastAPI 호출, DB 기록
-├── workspace/  # 설정(user_account + threshold_policy), 앱 기록 검증·세션 테이블에서 다시 만들기
+├── session/    # 세션 생성·특징·종료·삭제, 진행 중 상태(LiveSessions), FastAPI 호출, DB 기록, 끝난 세션 조회(ClosedSessionRows)
+├── workspace/  # 설정(AccountService·ThresholdPolicyService로), 앱 기록 검증·끝난 세션에서 다시 만들기
 ├── realtime/   # /realtime WebSocket
 └── system/     # /health, 시작 시 스키마 V2.6 확인
 ```
+
+패키지끼리는 공개 서비스·조회(`AccountService`, `ThresholdPolicyService`, `ClosedSessionRows` 등)로만 부르고, 다른 패키지의 저장소·테이블은 쓰지 않는다(아키텍처 v5 원칙, 계획 0108). 예외는 시작 스키마 검사 `system/SchemaVerifier`.
 
 흐름: `SessionController`·`RealtimeHandler`(좌표 → `FrameFeatures`) → `SessionService` → `InferenceClient`(FastAPI) → `SessionEngine` → `SessionRepository`(MySQL).
 세션 하나의 요청은 세션 잠금 안에서 차례로 처리한다(추론 호출 포함). 판정 결과는 처리 직후 DB에 쓰고 실시간 채널로 보낸다.
