@@ -103,4 +103,6 @@ B1·B2 삭제 PR(브랜치 `refactor/repo-remove-workspace-records-and-baseline-
 - Python(`.venv`, UTF-8 출력): J3·실시간 계약·점검 도구 시험 42개 통과. `py_compile`(`batch_testkit.py`·J3·`test_mysql.py`·`integrity_check.py`), `bash -n integration_test.sh`, `git diff --check` 통과.
 - 하지 않음: API가 V3.0 DB에서도 시작하는지 MySQL로 직접(시험 DB는 V3.1만 만든다 — `SchemaVerifier`가 기준 자세 테이블을 보지 않고 세션 INSERT가 칸을 넣지 않아 V3.0에서도 그대로라고 봄), 원격 DB CI, 실서버 통합 시험, FE 검사(FE 파일 변경 없음).
 
-남은 것: PR(앞 PR 병합 뒤), 운영 배포 → 022 적용, ERD를 V3.1로 다시 그려 PNG 내보내기, 명세서 V3.1 반영(DB 담당).
+ERD V3.1(2026-12-06, 브랜치 `docs/db-erd-v3-1`): 원본을 `database/erd/posture_erd_V3_1.drawio`로 옮겨 개념 ERD에서 기준 자세(E-04)와 R-03·R-09를, 논리 ERD에서 `baseline_posture`(T-30)·R-03(FK-04)과 `monitor_session.baseline_posture_id` 줄을 지우고 「기준」 묶음을 판정 정책에 맞게 줄였다. 논리 ERD의 「로그인·인증」 묶음(표 5개)은 아래 가로 줄에서 계정 묶음 왼쪽 세로 줄로 옮기고, 계정에서 가는 FK-28~31 선을 표 오른쪽으로 다시 이었다. 확인: XML 읽기, 끊어진 관계선 없음, `baseline`·「기준 자세」 글자 없음. PNG 2장은 유진이 draw.io에서 V3.1로 다시 내보냈다(`posture_erd_V3_1-개념 ERD.png`·`-논리 ERD.png`, V3.0 PNG 삭제).
+
+남은 것: PR(앞 PR 병합 뒤), 운영 배포 → 022 적용, 명세서 V3.1 반영(DB 담당).

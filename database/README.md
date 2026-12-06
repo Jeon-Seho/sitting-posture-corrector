@@ -134,10 +134,10 @@ database/
 │   └── 022_drop_baseline_posture.sql
 ├── tests/
 │   └── integrity_check.py             ← 무결성 검사 (8장)
-└── erd/                               ← V3.0 (V3.1 반영 전 — 기준 자세 표가 아직 그려져 있음)
-    ├── posture_erd_V3_0.drawio        ← 원본 (개념·논리 2페이지)
-    ├── posture_erd_V3_0-개념 ERD.png   ← draw.io에서 내보낸 그림
-    └── posture_erd_V3_0-논리 ERD.png
+└── erd/                               ← V3.1
+    ├── posture_erd_V3_1.drawio        ← 원본 (개념·논리 2페이지)
+    ├── posture_erd_V3_1-개념 ERD.png   ← draw.io에서 내보낸 그림
+    └── posture_erd_V3_1-논리 ERD.png
 ```
 
 ---
