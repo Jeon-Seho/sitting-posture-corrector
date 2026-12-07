@@ -6,7 +6,8 @@ import java.util.Locale;
 
 import org.posegood.api.common.ApiError;
 import org.posegood.api.common.KstTime;
-import org.posegood.api.policy.ThresholdPolicyRepository;
+import org.posegood.api.policy.PolicyValues;
+import org.posegood.api.policy.ThresholdPolicyService;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -21,7 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class AccountService {
 	private final AccountRepository accounts;
-	private final ThresholdPolicyRepository policies;
+	private final ThresholdPolicyService policies;
 	private final ConsentRepository consents;
 	private final PasswordEncoder passwords;
 	private final UserLocks locks;
@@ -30,7 +31,7 @@ public class AccountService {
 
 	public AccountService(
 		AccountRepository accounts,
-		ThresholdPolicyRepository policies,
+		ThresholdPolicyService policies,
 		ConsentRepository consents,
 		PasswordEncoder passwords,
 		UserLocks locks,
@@ -53,7 +54,7 @@ public class AccountService {
 	/**
 	 * 정상(ACTIVE) 계정만 통과. 없거나 탈퇴 중이면 401.
 	 */
-	public AccountRepository.Account requireActive(long id) {
+	public Account requireActive(long id) {
 		var account = accounts.find(id);
 		if (account == null || !account.active()) {
 			throw new ApiError(401, "UNAUTHENTICATED", "authentication required");
@@ -62,7 +63,7 @@ public class AccountService {
 	}
 
 	/** 가입: 비밀번호 규칙·동의 확인 후 기본 판정 정책으로 계정을 만든다. */
-	public AccountRepository.Account register(AccountContracts.Register body) {
+	public Account register(AccountContracts.Register body) {
 		requireNewPassword(body.password());
 		ConsentRepository.validate(body.consents(), body.profile());
 		long id = tx.execute(
@@ -83,7 +84,7 @@ public class AccountService {
 	 * 이메일은 제공자가 확인한 주소다. 동의·프로필 규칙은 일반 가입과 같다.
 	 * 이 계정에는 비밀번호 변경·재설정을 제공하지 않는다(비밀번호를 붙이는 길은 이메일 가입, 계획 0096 BE 2단계).
 	 */
-	public AccountRepository.Account registerSocial(
+	public Account registerSocial(
 		String email, AccountContracts.Profile profile, List<AccountContracts.Consent> consentList,
 		String provider, String subject, SocialIdentityRepository identities) {
 		ConsentRepository.validate(consentList, profile);
@@ -97,8 +98,29 @@ public class AccountService {
 		return requireActive(id);
 	}
 
+	/** 선택 정보(나이·직업) 동의가 지금 유효한가. 설정 화면이 쓴다. */
+	public boolean optionalProfileConsent(long owner) {
+		return consents.optional(owner);
+	}
+
 	/**
-	 * 비밀번호 재설정 반영: 새 해시를 저장하고 모든 로그인을 끊는다. 호출한 쪽의 트랜잭션 안에서 실행한다.
+	 * 설정 저장: 프로필, 판정 기준, 자세 알림.
+	 *
+	 * 사용자 잠금 안의 한 트랜잭션에서 정상 계정 확인 → 프로필·선택 동의 검사 → 같은 값의 정책 행 찾기/추가 → 계정 행
+	 * 변경 순서로 한다(계획 0108 전 {@code WorkspaceService}와 같은 순서).
+	 */
+	public void updateSettings(long owner, AccountContracts.Profile profile, PolicyValues rules, boolean alerts) {
+		locks.run(
+			owner,
+			() -> tx.executeWithoutResult(status -> {
+				requireActive(owner);
+				ConsentRepository.validateProfile(profile, consents.optional(owner));
+				accounts.updateSettings(owner, profile, policies.resolve(rules), alerts);
+			}));
+	}
+
+	/**
+	 * 비밀번호 재설정 반영:새 해시를 저장하고 모든 로그인을 끊는다. 호출한 쪽의 트랜잭션 안에서 실행한다.
 	 * 실시간 연결 닫기({@link LoginsRemoved})는 트랜잭션이 끝난 뒤 호출한 쪽이 알린다.
 	 */
 	void applyResetPassword(long id, String newPassword) {

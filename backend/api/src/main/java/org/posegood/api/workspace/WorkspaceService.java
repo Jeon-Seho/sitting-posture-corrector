@@ -5,14 +5,11 @@ import java.util.Map;
 import java.util.Set;
 
 import org.posegood.api.account.AccountContracts;
-import org.posegood.api.account.AccountRepository;
 import org.posegood.api.account.AccountService;
-import org.posegood.api.account.ConsentRepository;
-import org.posegood.api.account.UserLocks;
 import org.posegood.api.common.Json;
-import org.posegood.api.policy.ThresholdPolicyRepository;
+import org.posegood.api.policy.PolicyValues;
+import org.posegood.api.policy.ThresholdPolicyService;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -23,33 +20,25 @@ import tools.jackson.databind.node.ObjectNode;
  * 설정은 `user_account`와 바뀌지 않는 `threshold_policy` 행에 있다. 앱 기록 원문은 받지 않는다
  * (V2.1에서 `client_record` 삭제, 2026-10-28 기록 저장 R2 삭제): 측정은 서버가 종료 때 저장하고, 조회는
  * 세션 테이블에서 다시 만든다({@link RecordHistory}).
+ *
+ * 계정·동의·정책은 각 패키지의 공개 서비스({@link AccountService}, {@link ThresholdPolicyService})로만 다룬다(계획 0108).
  */
 @Service
 public class WorkspaceService {
 	private final Json json;
 	private final AccountService accounts;
-	private final AccountRepository accountRows;
-	private final ThresholdPolicyRepository policies;
+	private final ThresholdPolicyService policies;
 	private final RecordHistory history;
-	private final UserLocks locks;
-	private final ConsentRepository consents;
-	private final TransactionTemplate tx;
 
 	public WorkspaceService(
 		Json json,
 		AccountService accounts,
-		AccountRepository accountRows,
-		ThresholdPolicyRepository policies,
-		RecordHistory history,
-		UserLocks locks, ConsentRepository consents, TransactionTemplate tx) {
+		ThresholdPolicyService policies,
+		RecordHistory history) {
 		this.json = json;
 		this.accounts = accounts;
-		this.accountRows = accountRows;
 		this.policies = policies;
 		this.history = history;
-		this.locks = locks;
-		this.consents = consents;
-		this.tx = tx;
 	}
 
 	/**
@@ -65,7 +54,7 @@ public class WorkspaceService {
 		ObjectNode result = (ObjectNode)json.tree(Map.of("schema_version", "2.0", "profile", account.profile()));
 		result.set("rules", RecordRebuild.rules(policy));
 		result.putObject("preferences").put("alerts_on", account.alertsEnabled());
-		result.putObject("consents").put("optional_profile", consents.optional(owner));
+		result.putObject("consents").put("optional_profile", accounts.optionalProfileConsent(owner));
 		return result;
 	}
 
@@ -80,20 +69,14 @@ public class WorkspaceService {
 		RecordValidator.preferences(body.get("preferences"));
 		RecordValidator.shape(body.get("profile"), Set.of("name", "age", "occupation"), Set.of());
 		var rules = body.get("rules");
-		var values = ThresholdPolicyRepository.Values.ofSeconds(
+		var values = PolicyValues.ofSeconds(
 			rules.get("holdSeconds").asDouble(),
 			rules.get("recoverSeconds").asDouble(),
 			rules.get("realertSeconds").asDouble(),
 			rules.get("threshold").asDouble());
 		var profile = json.convert(body.get("profile"), AccountContracts.Profile.class);
 		boolean alerts = body.get("preferences").get("alerts_on").asBoolean();
-		locks.run(
-			owner,
-			() -> tx.executeWithoutResult(status -> {
-				accounts.requireActive(owner);
-				ConsentRepository.validateProfile(profile, consents.optional(owner));
-				accountRows.updateSettings(owner, profile, policies.resolve(values), alerts);
-			}));
+		accounts.updateSettings(owner, profile, values, alerts);
 		return get(owner);
 	}
 

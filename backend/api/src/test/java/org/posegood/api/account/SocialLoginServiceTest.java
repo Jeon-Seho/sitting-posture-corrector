@@ -52,8 +52,8 @@ class SocialLoginServiceTest {
 			identities, accounts, accountService, new UserLocks());
 	}
 
-	private static AccountRepository.Account account(long id, boolean active, String hash) {
-		return new AccountRepository.Account(id, "user" + id + "@example.test", hash, PROFILE, active, 1, true);
+	private static Account account(long id, boolean active, String hash) {
+		return new Account(id, "user" + id + "@example.test", hash, PROFILE, active, 1, true);
 	}
 
 	/** 시작 후 Discord가 돌려보낸 것처럼 콜백을 부른다. */

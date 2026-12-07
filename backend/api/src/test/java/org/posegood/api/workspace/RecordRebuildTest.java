@@ -17,7 +17,8 @@ import org.posegood.api.contract.Observation;
 import org.posegood.api.contract.Policy;
 import org.posegood.api.contract.SessionView;
 import org.posegood.api.engine.SessionEngine;
-import org.posegood.api.policy.ThresholdPolicyRepository;
+import org.posegood.api.policy.PolicyValues;
+import org.posegood.api.session.ClosedSessionRows;
 import org.posegood.api.session.SessionService;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -60,7 +61,7 @@ class RecordRebuildTest {
 	/** 판정 엔진의 사건·제외 구간에 대해 SessionRepository가 쓰는 행들로 다시 만든 조회 응답. */
 	private SessionView rebuilt() {
 		var view = engine.view();
-		var episodes = new ArrayList<RecordRebuild.Episode>();
+		var episodes = new ArrayList<ClosedSessionRows.Episode>();
 		long onset = 0;
 		long confirmed = 0;
 		List<Long> alerts = null;
@@ -73,10 +74,11 @@ class RecordRebuildTest {
 				}
 				case "reminder" -> alerts.add(event.timestampMs());
 				case "recovery_confirmed" ->
-					episodes.add(new RecordRebuild.Episode(onset, confirmed, event.timestampMs(), "RECOVERED", alerts));
+					episodes.add(
+						new ClosedSessionRows.Episode(onset, confirmed, event.timestampMs(), "RECOVERED", alerts));
 				case "interrupted" ->
 					episodes.add(
-						new RecordRebuild.Episode(
+						new ClosedSessionRows.Episode(
 							onset,
 							confirmed,
 							event.timestampMs(),
@@ -87,7 +89,7 @@ class RecordRebuildTest {
 			}
 		}
 		var spans = engine.excluded().stream()
-			.map(span -> new RecordRebuild.Span(span.startMs(), span.endMs(), span.reason().name()))
+			.map(span -> new ClosedSessionRows.Span(span.startMs(), span.endMs(), span.reason().name()))
 			.toList();
 		long good = view.summary().normalMs() / 100 * 100; // good_sec은 DECIMAL(9,1)
 		return RecordRebuild.view(id, POLICY, view.summary().totalMs(), good, episodes, spans);
@@ -173,7 +175,7 @@ class RecordRebuildTest {
 		var closed = mock(ClosedSessions.class);
 		when(closed.load(17, null)).thenReturn(List.of(new ClosedSessions.Closed(
 			id, UUID.randomUUID(), started, started.plusSeconds(1), "STORED",
-			ThresholdPolicyRepository.Values.of(POLICY), rebuilt())));
+			PolicyValues.of(POLICY), rebuilt())));
 		var sessions = mock(SessionService.class);
 		when(sessions.modelVersion()).thenReturn("reference-feature-rule-v1");
 		var json = new Json(JsonMapper.builder().build());
@@ -187,7 +189,7 @@ class RecordRebuildTest {
 
 	@Test
 	void lostSessionHasNoViewAndZeroTotals() {
-		var rules = org.posegood.api.policy.ThresholdPolicyRepository.Values.of(POLICY);
+		var rules = PolicyValues.of(POLICY);
 		var record = RecordRebuild.record(
 			id.toString(),
 			"2026-10-10T00:00:00Z",
