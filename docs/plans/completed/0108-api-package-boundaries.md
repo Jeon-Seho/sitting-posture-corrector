@@ -1,6 +1,6 @@
 # io-api 패키지 경계 정리 (동작 변경 없음)
 
-- 상태: in_progress
+- 상태: completed (2026-12-07, PR #180 develop 병합 `9b35e578`)
 - 담당: DB·BE(Kimyoujin)
 - 시작일: 2026-12-03
 - 브랜치: `refactor/backend-api-package-boundaries`(develop `c1dbe4ee`에서 만듦)
@@ -60,7 +60,7 @@ io-api(`backend/api`)는 `account`·`workspace`·`policy`·`session`·`realtime`
 - [x] 3단계 `session`: `ClosedSessionRows`로 SQL 옮기기, `SessionRepository` 정책 JOIN 빼기. `make check-backend` + MySQL 통합 시험(R1·S4·기록 재계산이 이 경로를 탐)
 - [x] 경계 확인 grep(아래), checkstyle
 - [x] `docs/backend-status.md`·`backend/README.md` 갱신
-- [ ] PR 병합 뒤 계획 completed로
+- [x] PR 병합 뒤 계획 completed로(2026-12-07, PR #180)
 
 단계마다 커밋을 나눠(정책 → 계정 → 세션) 리뷰와 되돌리기를 쉽게 한다. PR은 하나.
 
@@ -92,4 +92,5 @@ io-api(`backend/api`)는 `account`·`workspace`·`policy`·`session`·`realtime`
   경계 grep 3개 모두 0줄. `python tools/dev.py check-backend` — BUILD SUCCESSFUL, 시험 336개 중 실패 0·건너뜀 33. 바꾼 파일의 새 checkstyle 경고 없음(`RecordRebuildTest` 77줄 길이 초과는 줄을 나눠 고침).
   MySQL 통합 시험 `POSEGOOD_TEST_MYSQL_PASSWORD=… backend/gradlew -p backend :api:test -Pmysql-integration` — `MySqlIntegrationTest` 16·`PasswordResetMySqlIntegrationTest` 9·`AccountMailIntegrationTest` 8, 모두 통과(건너뜀 0). 설정 조회·저장(`accountSettingsAndLoginRemoval`), 정책 동시 추가, 기록 재계산 R1(`measurementWritesTheV2TablesAndRecordsAreRebuilt`), DB에서 S4(`sessionViewAnswersFromTheDatabaseWhenMemoryNeverJudged`), 측정 경로를 지난다.
 - 2026-12-03 전체 다시 확인(커밋 `090bb04f`): `python tools/dev.py check` — Python 270개 통과(건너뜀 12, Windows에서는 `PYTHONUTF8=1` 필요 — 없으면 J3 배치 로그의 `—`가 cp949로 안 써져 6개 오류), 추론 pytest 35개 통과, FE vitest 1061개 중 1개 실패(`recordTimezone.test.tsx` — Node 24.14/ICU 78.2가 `ko-KR` 시각을 「AM 12:30」으로 써서 「오전」 기대와 다름. 이 브랜치는 `frontend/`를 바꾸지 않아 develop에서도 같음)로 검사가 멈춤. 그래서 BE는 따로 `backend/gradlew -p backend clean build -Pmysql-integration` — BUILD SUCCESSFUL, api 215·engine 43·processing 78 모두 통과(건너뜀 0, MySQL 통합 포함).
+- 2026-12-07 PR #180으로 develop에 병합(`9b35e578`), 계획을 completed로 옮김.
 - 남은 한계: 시작 스키마 검사 `system/SchemaVerifier`는 모든 테이블을 읽는다(공통 시작 검사라 예외). 저장소 7개는 public이지만 다른 패키지에서 쓰는 곳은 없다(grep 확인, 결정 5). 그중 4개는 MySQL 통합 시험이 직접 쓴다. 운영 Kafka 경로·실제 서버에서는 확인하지 않았다(동작 변경 없는 리팩터링이라 배포 때 함께 확인).
