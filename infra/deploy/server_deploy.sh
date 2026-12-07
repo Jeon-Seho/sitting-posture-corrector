@@ -117,7 +117,10 @@ if [ "$CHANGED" = 0 ]; then notify "변경 없음 (sha-$TARGET)"; exit 0; fi
 for i in "${!KEYS[@]}"; do
   docker pull -q "$NS/${REPOS[$i]}:sha-$TARGET" || fail "이미지 받기 실패 $NS/${REPOS[$i]}:sha-$TARGET (CD가 끝났는지 Actions 확인)"
 done
-cp "$ENV_FILE" "$ENV_FILE.before-deploy"
+# (D-127) 바꾸기 전 env 사본 — 이름이 *.env.bak이라 infra/compose/.gitignore에 걸린다.
+# 배포 성공·자동 되돌리기 성공이면 지우고, 되돌리기도 실패하면 사람이 고치도록 남긴다(이전 이미지 값은 로그에도 있음).
+BACKUP="$ENV_FILE.bak"
+cp "$ENV_FILE" "$BACKUP"; chmod 600 "$BACKUP"
 for i in "${!KEYS[@]}"; do setenv "${KEYS[$i]}" "$NS/${REPOS[$i]}:sha-$TARGET"; done
 "${DC[@]}" up -d --no-deps --no-build "${SERVICES[@]}"
 if ! wait_healthy; then
@@ -126,8 +129,8 @@ if ! wait_healthy; then
     if [ -n "${PREV[$i]}" ]; then setenv "${KEYS[$i]}" "${PREV[$i]}"; else sed -i "/^${KEYS[$i]}=/d" "$ENV_FILE"; fi
   done
   "${DC[@]}" up -d --no-deps --no-build "${SERVICES[@]}"
-  if wait_healthy; then fail "sha-$TARGET 상태 확인 실패 — 이전 판으로 되돌림(정상). docker logs ${CONTAINERS[*]}"
-  else fail "sha-$TARGET 실패, 되돌린 판도 healthy 아님 — 사람이 확인 필요"; fi
+  if wait_healthy; then rm -f "$BACKUP"; fail "sha-$TARGET 상태 확인 실패 — 이전 판으로 되돌림(정상). docker logs ${CONTAINERS[*]}"
+  else fail "sha-$TARGET 실패, 되돌린 판도 healthy 아님 — 사람이 확인 필요(바꾸기 전 값: $(basename "$BACKUP"))"; fi
 fi
 
 # 4. 마무리 — 메인: 모델 서버 연결 확인. 웹은 Actions가 따로(main push, vercel-deploy.yml)
@@ -140,5 +143,6 @@ if [ "$ROLE" = main ]; then
     else EXTRA="$EXTRA · ⚠️ 모델 서버($MODEL_IP) 컨슈머 없음 — 꺼져 있으면 모델 서버 배포도 안 됨"; fi
   fi
 fi
+rm -f "$BACKUP"
 docker image prune -f >/dev/null 2>&1 || true
 notify "✅ sha-$TARGET 배포 완료 (${SERVICES[*]})$EXTRA"
