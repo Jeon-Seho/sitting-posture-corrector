@@ -34,7 +34,7 @@ bash infra/deploy/server_deploy.sh main deploy --sha abc1234   # 그 커밋 이�
 1. 저장소가 `main`이고 커밋 안 한 변경이 없는지 확인 → `main`으로 빨리 감기(compose·배치 잡을 이미지와 같은 판으로). 아니면 멈추고 알림.
    **배포 서버 저장소는 `main`에 두고, 개발·패치 확인은 worktree에서 한다.** (compose 실행 위치는 그대로 원래 저장소)
 2. `.env`(메인)·`model-server.env`(모델)의 이미지 값이 대상과 같으면 「변경 없음」으로 끝.
-3. `docker pull`(받아 뒀으면 바로 끝남) → 이미지 값을 `sha-` 태그로(이전 파일은 `*.before-deploy`) → `up -d --no-deps --no-build` → healthcheck healthy(최대 3분).
+3. `docker pull`(받아 뒀으면 바로 끝남) → 이미지 값을 `sha-` 태그로(바꾸기 전 파일은 `<env 파일>.bak` — 성공·자동 되돌리기 성공이면 지움, 되돌리기도 실패하면 남김) → `up -d --no-deps --no-build` → healthcheck healthy(최대 3분).
 4. 실패하면 이전 값으로 되돌리고 다시 올림 → 알림.
 5. 메인: 모델 서버 컨슈머 확인(`INFERENCE_LOCATION=remote`), `docker image prune -f`, 알림.
 
