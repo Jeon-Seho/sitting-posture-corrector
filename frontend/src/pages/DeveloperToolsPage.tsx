@@ -6,7 +6,6 @@ import { DeveloperPreviewDialog } from '../features/developer/DeveloperPreviewDi
 import { DeveloperRow } from '../features/developer/DeveloperRow'
 import { InteractionPreview } from '../features/developer/DeveloperGroup'
 import { TrackingRateCheck } from '../features/camera/TrackingRateCheck'
-import { reportConnectionLost } from '../features/connection/connectionLost'
 import { CameraWindowTest } from '../features/developer/CameraWindowTest'
 import { AlertPreview } from '../features/desktop/AlertPreview'
 import { probeAcceleration, type PerformanceNotice } from '../features/camera/acceleration'
@@ -49,6 +48,8 @@ export function DeveloperToolsPage({ camera, hasHistory, onHasHistory, onCollect
   const [interaction, setInteraction] = useState(false)
   const [webError, setWebError] = useState<typeof WEB_ERRORS[number][0]>('server')
   const [webErrorPreview, setWebErrorPreview] = useState(false)
+  const [silentKind, setSilentKind] = useState<'measure_offline' | 'measure_server'>('measure_offline')
+  const [silentPreview, setSilentPreview] = useState(false)
   const [renderFailure, setRenderFailure] = useState(false)
   if (renderFailure) throw new Error('Synthetic developer test: screen rendering failure')
   const openGraphics = () => graphics === 'probe' ? setNotice(probeAcceleration()) : setSimulation(graphics)
@@ -84,8 +85,9 @@ export function DeveloperToolsPage({ camera, hasHistory, onHasHistory, onCollect
       </Group>
       <Group id="alerts">
         <AlertPreview />
-        <DeveloperRow name="서버 연결 끊김" description="장애 안내 팝업을 열어요. 실제 서버 연결은 바꾸지 않아요.">
-          <button className="btn btn-sm dev-go" aria-label="서버 연결 끊김 열기" onClick={() => reportConnectionLost({ reason: 'test' })}>열기</button>
+        <DeveloperRow name="측정 중 응답 없음" description="측정 중 인터넷이 끊기거나 서버 응답이 5초 넘게 없을 때 측정 화면을 덮는 안내예요. 30초가 지나면 측정을 마쳐요.">
+          <select className="dev-row-select" aria-label="응답 없음 종류" value={silentKind} onChange={event => setSilentKind(event.target.value as typeof silentKind)}><option value="measure_offline">인터넷 끊김</option><option value="measure_server">서버 응답 없음</option></select>
+          <button className="btn btn-sm dev-go" aria-label="측정 중 응답 없음 재현" onClick={() => setSilentPreview(true)}>재현</button>
         </DeveloperRow>
       </Group>
       <Group id="account">
@@ -125,6 +127,7 @@ export function DeveloperToolsPage({ camera, hasHistory, onHasHistory, onCollect
     {errorPreview && <CameraFaultPreview scenario="failed" errorKey={errorPreview} onClose={() => setErrorPreview(null)} />}
     {accountPreview && <DeveloperPreviewDialog title="계정 메일 흐름 · 합성 점검" onClose={() => setAccountPreview(false)}><AccountFlowPreview onClose={() => setAccountPreview(false)} /></DeveloperPreviewDialog>}
     {interaction && <DeveloperPreviewDialog title="준비 단계·차트·설명" onClose={() => setInteraction(false)}><InteractionPreview /></DeveloperPreviewDialog>}
+    {silentPreview && <DeveloperPreviewDialog title="측정 중 응답 없음" onClose={() => setSilentPreview(false)}><ErrorPage kind={silentKind} onClose={() => setSilentPreview(false)} /></DeveloperPreviewDialog>}
     {webErrorPreview && <DeveloperPreviewDialog title="웹 오류 페이지" onClose={() => setWebErrorPreview(false)}>{webError === 'connecting' ? <iframe className="dev-connecting-preview" title="앱 연결 중 화면" src={connectingUrl} /> : <ErrorPage kind={webError} status={webError === 'request' ? 400 : webError === 'server' ? 503 : null} at={Date.now()} recordsSafe onClose={() => setWebErrorPreview(false)} />}</DeveloperPreviewDialog>}
   </div>
 }

@@ -30,6 +30,8 @@ describe('measurementStatus (small camera window border)', () => {
   it('has no posture when not judgeable, paused or not running', () => {
     expect(measurementStatus('running', live({ valid: false }))).toBe('unknown')
     expect(measurementStatus('running', live({ placeable: false }))).toBe('unknown')
+    // No word from the server: the last posture is not shown as current (12/07).
+    expect(measurementStatus('running', { ...live({ posture: 'bad' }), unreachable: 'server' })).toBe('unknown')
     expect(measurementStatus('paused', live({ posture: 'bad' }))).toBe('paused')
     expect(measurementStatus('connecting', null)).toBe('unknown')
   })

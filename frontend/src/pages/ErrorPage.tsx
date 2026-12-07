@@ -15,7 +15,12 @@ export const ERROR_PAGES = {
   app: { art: 500, title: '화면을 불러오지 못했어요', description: '새로 고치면 대부분 해결돼요.', action: '새로 고침' },
   // 측정하기: the measurement could not start — the server could not open it (S1 5xx, Kafka down) or
   // the connection to it failed (socket not opened, closed or no `ready` in 5 s). Nothing was measured.
-  measure: { art: 500, title: '지금은 측정을 시작할 수 없어요', description: '서버와 연결하지 못해 측정을 시작하지 못했어요. 인터넷 연결을 확인하고 잠시 뒤 다시 시작해 주세요.', action: '다시 시도' },
+  // 503 (the resting server) so the user sees it is the server's side, not their Wi-Fi (12/07).
+  measure: { art: 503, title: '지금은 측정을 시작할 수 없어요', description: '서버와 연결하지 못해 측정을 시작하지 못했어요. 인터넷 연결을 확인하고 잠시 뒤 다시 시작해 주세요.', action: '다시 시도' },
+  // While measuring, no server message (LiveSession `unreachable`, 12/07): the device lost the
+  // internet, or 5 s passed without a message. It goes on if the connection comes back within 30 s.
+  measure_offline: { art: 502, title: '인터넷 연결을 확인해 주세요', description: '연결되면 측정을 그대로 이어 가요. 30초 안에 연결되지 않으면 측정을 마쳐요.', action: '측정 종료' },
+  measure_server: { art: 503, title: '서버 응답을 기다리고 있어요', description: '사용자 잘못이 아니에요. 응답이 오면 측정을 그대로 이어 가요. 30초 안에 오지 않으면 측정을 마쳐요.', action: '측정 종료' },
   // 측정 종료: S4 404 — the server has neither the running measurement nor a stored result. Nothing is kept on this device.
   result: { art: 500, title: '서버에서 이번 측정을 찾지 못했어요', description: '사용자 잘못이 아니에요. 서버 문제로 이번 측정은 기록에 남지 않았어요.', action: '다시 준비하기' },
   not_found: { art: 404, title: '페이지를 찾을 수 없어요', description: '주소를 확인하거나 홈으로 돌아가 주세요.', action: null },

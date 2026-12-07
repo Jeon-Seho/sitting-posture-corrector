@@ -3,7 +3,6 @@ import type { CameraController } from '../../../hooks/useCamera'
 import type { Rules } from '../../../lib/engine'
 import { enableSound, playCorrection } from '../../../lib/sound'
 import { useAlertPopup } from '../../desktop/useAlertPopup'
-import { reportConnectionLost } from '../../connection/connectionLost'
 import { CAMERA_ERRORS } from '../../camera/errors'
 import { publishMeasurementStatus, registerMeasurementEnd, type MeasurementStatus } from '../sessionControl'
 import { LiveSession, type LivePhase, type LiveState, type Policy, type SocketLike } from './LiveSession'
@@ -63,7 +62,7 @@ export function policyFor(rules: Rules): Policy {
  */
 export function measurementStatus(phase: LivePhase, state: LiveState | null): MeasurementStatus {
   if (phase === 'paused') return 'paused'
-  if (phase !== 'running') return 'unknown'
+  if (phase !== 'running' || state?.unreachable) return 'unknown'
   const judged = !!state?.placeable && !!state.observation?.valid
   // Inside an alert, sitting well again counts toward recovery: green like any good moment (12/03).
   if (state?.alerting) return judged && state.observation?.posture === 'good' ? 'recovering' : 'alert'
@@ -123,11 +122,11 @@ export function useLiveSession({ session, camera, service, alertsOn = true, open
       },
       // KST midnight: the server stored the previous session (R1 shows it); the measurement goes on.
       onRolledOver: () => setRolledOver(true),
+      // A lost connection ends on the result screen with its reason; no blocking popup (12/07, ADR 0024 수정).
       onEnded: (ended) => {
         latest.current.camera.stop()
         // The posture belonged to this measurement: the next 「측정하기」 registers again (ADR 0055).
         latest.current.camera.forgetBaseline()
-        if (ended.lost) reportConnectionLost({ reason: 'realtime', session: latest.current.service.sessionLabel })
         latest.current.service.onEnded(ended, noteRef.current || ended.message)
       },
     })
@@ -137,6 +136,14 @@ export function useLiveSession({ session, camera, service, alertsOn = true, open
       next.ingest(frame.timeMs, frame.landmarks, frame.shoulders !== 'missing'),
     )
     void next.start()
+    // The device says when it loses the internet: the measurement screen says so at once (12/07).
+    const network = () => next.setOffline(typeof navigator !== 'undefined' && navigator.onLine === false)
+    network()
+    const listening = typeof window !== 'undefined' && typeof window.addEventListener === 'function'
+    if (listening) {
+      window.addEventListener('online', network)
+      window.addEventListener('offline', network)
+    }
     const timer = setInterval(() => {
       if (next.state.phase === 'ended' || next.state.phase === 'failed') return
       next.tick()
@@ -157,6 +164,10 @@ export function useLiveSession({ session, camera, service, alertsOn = true, open
     }, 250)
     return () => {
       unsubscribe()
+      if (listening) {
+        window.removeEventListener('online', network)
+        window.removeEventListener('offline', network)
+      }
       clearInterval(timer)
       if (toastTimer.current !== null) clearTimeout(toastTimer.current)
       next.dispose()
@@ -189,7 +200,7 @@ export function useLiveSession({ session, camera, service, alertsOn = true, open
   // each confirmation shows full for a moment (useAlertPopup).
   const recoveredEventId = lastRecoveredEventId(state)
   const { flashCollapse } = useAlertPopup({
-    active: !over && phase === 'running' && alertsOn,
+    active: !over && phase === 'running' && alertsOn && !state?.unreachable,
     alerting: !!state?.alerting,
     observation: state?.observation,
     rules: session.rules,

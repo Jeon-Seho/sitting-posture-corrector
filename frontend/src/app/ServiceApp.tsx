@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useCamera } from '../hooks/useCamera'
 import { LocalServiceApp } from './LocalServiceApp'
-import { ConnectionLostDialog } from '../features/connection/ConnectionLostDialog'
 import { CameraPerformanceDialog } from '../features/camera/CameraPerformanceDialog'
 import { ForecastPage } from '../pages/ForecastPage'
 import { ErrorPage, errorKindForPath, type ErrorKind } from '../pages/ErrorPage'
@@ -19,7 +18,7 @@ const route = (): Route => {
 
 function ServiceCameraApp() {
   const camera = useCamera()
-  return <><LocalServiceApp camera={camera} /><ConnectionLostDialog /><CameraPerformanceDialog /></>
+  return <><LocalServiceApp camera={camera} /><CameraPerformanceDialog /></>
 }
 
 function ResearchCameraApp({ kind }: { kind: 'developer' | 'forecast' }) {

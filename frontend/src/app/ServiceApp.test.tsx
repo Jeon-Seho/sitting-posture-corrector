@@ -60,6 +60,7 @@ describe('service recovery and saving with synthetic storage only', () => {
     busy: false,
     resultMissing: false,
     late: false,
+    unreachable: null,
     startedAt: null,
     endedAt: null,
   })

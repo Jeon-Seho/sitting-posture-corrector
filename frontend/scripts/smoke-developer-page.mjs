@@ -81,9 +81,9 @@ try {
  await showAlertPreview('toast')
  await until(()=>cdp.evaluate(`!!document.querySelector('.toast')`),'actual-position posture toast')
  console.log('PASS: seven settings-style sections, user-flow modals, nested CPU notice, camera permission screen, motion dialog and actual-position alert')
- await cdp.evaluate(`document.querySelector('[aria-label="서버 연결 끊김 열기"]').click()`)
- await until(()=>cdp.evaluate(`!![...document.querySelectorAll('dialog button')].find(b=>b.textContent==='테스트 종료')`),'connection preview')
- await cdp.evaluate(`[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='테스트 종료').click()`)
+ await cdp.evaluate(`document.querySelector('[aria-label="측정 중 응답 없음 재현"]').click()`)
+ await until(()=>cdp.evaluate(`!![...document.querySelectorAll('dialog button')].find(b=>b.textContent==='미리보기 닫기')`),'no-answer preview')
+ await cdp.evaluate(`[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='미리보기 닫기').click()`)
  await until(()=>cdp.evaluate(`!document.querySelector('dialog[open]')`),'preview dismissal')
 
 

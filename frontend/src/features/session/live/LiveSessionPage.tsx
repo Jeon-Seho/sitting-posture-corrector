@@ -271,6 +271,9 @@ export function LiveSessionPage(props: LiveSessionPageProps) {
     </details>
   )
 
+  // No word from the server while measuring: cover the measurement so the user knows why nothing moves.
+  if ((running || phase === 'paused') && state?.unreachable)
+    return <ErrorPage kind={state.unreachable === 'offline' ? 'measure_offline' : 'measure_server'} inline onRetry={screen.end} />
   if (phase === 'failed' && state?.serverDown) return <ErrorPage kind="measure" inline onRetry={onRetry} />
   if (phase === 'ended' && state?.resultMissing) return <ErrorPage kind="result" inline onRetry={onPrepare} />
 

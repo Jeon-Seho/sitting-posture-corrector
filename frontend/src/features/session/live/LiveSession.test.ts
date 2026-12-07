@@ -232,6 +232,55 @@ describe('server measurement over /realtime (synthetic server only)', () => {
     expect(live.state.phase).toBe('running')
   })
 
+  it('says the server is quiet after 5 s without a message, goes on when one comes, ends as lost at 30 s (12/07)', async () => {
+    const live = await started()
+    socket.push({ type: 'ready', purpose: 'measure', session_id: SESSION })
+    now += 4900
+    live.tick()
+    expect(live.state.unreachable).toBeNull()
+    now += 200
+    live.tick()
+    expect(live.state).toMatchObject({ phase: 'running', unreachable: 'server' })
+    socket.push({ type: 'progress', last_sequence: 0, summary: EMPTY_SUMMARY, paused_reason: null })
+    expect(live.state.unreachable).toBeNull()
+    live.pause()
+    now += 5000
+    live.tick()
+    expect(live.state).toMatchObject({ phase: 'paused', unreachable: 'server' })
+    now += 25000
+    live.tick()
+    expect(live.state).toMatchObject({ phase: 'ended', lost: true, unreachable: null })
+    expect(live.state.message).toContain('서버 응답이 30초 넘게 없어')
+    expect(ended).toHaveLength(1)
+    expect(socket.readyState).toBe(3)
+  })
+
+  it('says the internet is lost at once on offline, and a server message clears it (12/07)', async () => {
+    const live = await started()
+    socket.push({ type: 'ready', purpose: 'measure', session_id: SESSION })
+    live.setOffline(true)
+    expect(live.state.unreachable).toBe('offline')
+    socket.push({ type: 'progress', last_sequence: 0, summary: EMPTY_SUMMARY, paused_reason: null })
+    expect(live.state.unreachable).toBeNull()
+    live.setOffline(true)
+    now += 30000
+    live.tick()
+    expect(live.state).toMatchObject({ phase: 'ended', lost: true })
+    expect(live.state.message).toContain('인터넷 연결이 30초 넘게 끊겨')
+  })
+
+  it('does not watch for silence before ready or after end', async () => {
+    const live = await started()
+    live.setOffline(true)
+    expect(live.state.unreachable).toBeNull()
+    socket.push({ type: 'ready', purpose: 'measure', session_id: SESSION })
+    live.setOffline(false)
+    live.end()
+    now += 30000
+    live.tick()
+    expect(live.state).toMatchObject({ phase: 'ending', unreachable: null, lost: false })
+  })
+
   it('never lets an older result replace the one on screen (4.0 sequence)', async () => {
     const live = await started()
     socket.push({ type: 'ready', purpose: 'measure', session_id: SESSION })
