@@ -5,7 +5,7 @@ import type { Rules } from '../../lib/engine'
 import type { ServiceSession } from './types'
 import type { LiveState } from './live/LiveSession'
 import { getServerAuth, subscribeServerAuth } from '../platform/serverAuth'
-import { clearPageError, reportPageError } from '../connection/pageError'
+import { clearPageError, pageErrorKind, reportPageError } from '../connection/pageError'
 import { dropOldPendingResults, fetchServerRecords, settleUnconfirmed } from '../storage/serverRecords'
 
 /** Measurements the server lost (S4 404 while checking them); the same reason as the S4 404 page. */
@@ -43,7 +43,7 @@ export function useSessionPersistence({ session, setSession, ended, workspace, c
   const latest = useRef({ measuring, setRecords, setError })
   latest.current = { measuring, setRecords, setError }
   const syncing = useRef(false)
-  /** The last R1 failed: later failures in a row keep quiet (the 기록 screens show their error page). */
+  /** The last R1 failed with an answer the screens cannot show: later ones in a row keep quiet. */
   const failing = useRef(false)
   const syncRecords = useCallback(async function syncRecords() {
     const userId = getServerAuth()?.userId
@@ -64,8 +64,10 @@ export function useSessionPersistence({ session, setSession, ended, workspace, c
     } catch (error) {
       console.error('[features/session/useSessionPersistence.ts:syncRecords] Operation failed', error)
       if (getServerAuth()?.userId !== userId) return
-      // Once per run of failures (12/07): every 15 s while the server is down the card came back.
-      if (!failing.current) latest.current.setError(error instanceof Error ? error.message : '기록을 확인하지 못했어요.')
+      // A server or connection failure is the records page error: the 기록 screens show their page and
+      // the others a card that stays until R1 works again (RecordsDownNotice, 12/07). Anything else
+      // (an answer the app could not read) gets one short notice per run of failures.
+      if (!pageErrorKind(error) && !failing.current) latest.current.setError(error instanceof Error ? error.message : '기록을 확인하지 못했어요.')
       failing.current = true
       reportPageError('records', error, () => void syncRecords())
     } finally { syncing.current = false }

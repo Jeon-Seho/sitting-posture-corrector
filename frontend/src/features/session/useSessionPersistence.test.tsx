@@ -9,6 +9,8 @@ import { useSessionPersistence } from './useSessionPersistence'
 
 const records = vi.hoisted(() => ({ fetchServerRecords: vi.fn(), settleUnconfirmed: vi.fn(), dropOldPendingResults: vi.fn() }))
 vi.mock('../storage/serverRecords', () => records)
+const pageErrors = vi.hoisted(() => ({ reportPageError: vi.fn(), clearPageError: vi.fn() }))
+vi.mock('../connection/pageError', async (original) => ({ ...(await original<typeof import('../connection/pageError')>()), ...pageErrors }))
 
 /** Background record checks (R1 every 15 s while not measuring) with a synthetic server only. */
 describe('background record checks (12/07)', () => {
@@ -40,6 +42,8 @@ describe('background record checks (12/07)', () => {
     setError.mockReset()
     setRecords.mockReset()
     records.fetchServerRecords.mockReset()
+    pageErrors.reportPageError.mockReset()
+    pageErrors.clearPageError.mockReset()
     vi.stubGlobal('navigator', { get onLine() { return online } })
     vi.stubGlobal('window', {
       addEventListener: vi.fn((name: string, listener: () => void) => { listeners[name] = listener }),
@@ -55,18 +59,30 @@ describe('background record checks (12/07)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('shows the failure card once while the server stays down, and again after a success', async () => {
+  it('leaves a server failure to the records error state (no repeating card), and resets on success', async () => {
     records.fetchServerRecords.mockRejectedValue(new ApiError('server', '서버 기록을 확인하지 못했어요.', 503))
     act(() => { renderer = create(<Probe />) })
     await flush()
     await after(15000)
     await after(15000)
     expect(records.fetchServerRecords).toHaveBeenCalledTimes(3)
-    expect(setError).toHaveBeenCalledTimes(1)
+    expect(setError).not.toHaveBeenCalled()
+    expect(pageErrors.reportPageError).toHaveBeenCalledTimes(3)
 
     records.fetchServerRecords.mockResolvedValueOnce([])
     await after(15000)
     expect(setRecords).toHaveBeenCalledWith([])
+    expect(pageErrors.clearPageError).toHaveBeenCalledWith('records')
+  })
+
+  it('says an unreadable answer once per run of failures, and again after a success', async () => {
+    records.fetchServerRecords.mockRejectedValue(new Error('서버 기록 응답을 확인하지 못했어요.'))
+    act(() => { renderer = create(<Probe />) })
+    await flush()
+    await after(15000)
+    expect(setError).toHaveBeenCalledTimes(1)
+    records.fetchServerRecords.mockResolvedValueOnce([])
+    await after(15000)
     await after(15000)
     expect(setError).toHaveBeenCalledTimes(2)
   })
