@@ -9,7 +9,8 @@ import { recordsByDay } from '../storage/dailyMeasurement'
  * docs/design/fe/api-ws-spec.md so the screen does not change when the server takes over:
  * - `GET /records?date=YYYY-MM-DD` → sessions of one day  → `sessionsOn`
  * - `GET /stats/daily?from&to` (≤ 92 days, past days only) → `dailyStats`
- * Until then both are computed from the records saved on this computer.
+ * The server has neither yet, so both are computed from the server records R1 returned (nothing
+ * about a measurement is saved on this computer since 11/13, ADR 0027). T1 is not used for now (12/07).
  */
 export type DailyStat = {
   date: string
