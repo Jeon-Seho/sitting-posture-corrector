@@ -252,7 +252,8 @@ function DesktopCameraWindow({ camera, floating, onExpand, measuring }: {
   }, [supported, floating, pipWindow, demo, close])
   if (camera.state !== 'on' && !demo) return null
   const controls = {
-    status: demo ? 'demo' as const : (measuring && posture) || ('camera' as const),
+    // The example window also shows a published status (개발자 옵션의 알림 흐름 재생), so the border can be checked without a camera.
+    status: demo ? posture ?? ('demo' as const) : (measuring && posture) || ('camera' as const),
     minimized,
     measuring: measuring && !demo,
     onMinimize: () => {

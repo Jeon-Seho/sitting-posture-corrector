@@ -48,10 +48,11 @@ export function popupGaugeSupported() {
 /**
  * Shows the popup with its ring set (1.0.1+). `durationMs` hides it on its own (the confirmed
  * collapse / recovery flash); without it the app hides it. Resolves whether it is on screen.
+ * `preview` (개발자 옵션의 알림 흐름 재생) shows it even while the app is in view or popups are off.
  */
-export async function showAlertPopup(title: string, gauge: AlertGauge, durationMs?: number) {
+export async function showAlertPopup(title: string, gauge: AlertGauge, durationMs?: number, preview = false) {
   try {
-    return (await desktopBridge()?.showAlert?.({ title, body: '', gauge: { tone: gauge.tone, progress: gauge.progress }, durationMs })) === 'popup'
+    return (await desktopBridge()?.showAlert?.({ title, body: '', gauge: { tone: gauge.tone, progress: gauge.progress }, durationMs, ...(preview ? { preview } : {}) })) === 'popup'
   } catch (caughtError) {
     console.error('[features/desktop/alertPopup.ts:showAlertPopup] Operation failed', caughtError)
     return false

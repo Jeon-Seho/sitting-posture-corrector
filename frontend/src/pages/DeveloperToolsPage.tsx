@@ -9,6 +9,7 @@ import { TrackingRateCheck } from '../features/camera/TrackingRateCheck'
 import { reportConnectionLost } from '../features/connection/connectionLost'
 import { CameraWindowTest } from '../features/developer/CameraWindowTest'
 import { AlertPreview } from '../features/desktop/AlertPreview'
+import { AlertFlowPreview } from '../features/desktop/AlertFlowPreview'
 import { probeAcceleration, type PerformanceNotice } from '../features/camera/acceleration'
 import { PerformanceDialog } from '../features/camera/CameraPerformanceDialog'
 import { CAMERA_ERRORS } from '../features/camera/errors'
@@ -84,6 +85,7 @@ export function DeveloperToolsPage({ camera, hasHistory, onHasHistory, onCollect
       </Group>
       <Group id="alerts">
         <AlertPreview />
+        <AlertFlowPreview />
         <DeveloperRow name="서버 연결 끊김" description="장애 안내 팝업을 열어요. 실제 서버 연결은 바꾸지 않아요.">
           <button className="btn btn-sm dev-go" aria-label="서버 연결 끊김 열기" onClick={() => reportConnectionLost({ reason: 'test' })}>열기</button>
         </DeveloperRow>

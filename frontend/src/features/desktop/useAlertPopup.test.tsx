@@ -84,3 +84,45 @@ describe('desktop alert popup flow (1.0.1)', () => {
     expect(calls).toEqual(['show 좋아요, 그대로 있어 주세요 recovery 0.5', 'clear'])
   })
 })
+
+// Read on 2026-12-07 (PR #179 review): the shell hides the popup when the app gets focus or the user
+// presses X, and answers `updateAlert` with false from then on. The hook does not read that answer,
+// so a count already shown is not shown again when the app is covered once more — only the next
+// kind of popup (the confirmed flash, the other count) brings it back. Pinned here as it behaves.
+describe('desktop alert popup: hidden by the shell in the middle of a count', () => {
+  let root: ReactTestRenderer
+  beforeEach(() => {
+    calls.length = 0
+    vi.useFakeTimers()
+    vi.stubGlobal('window', { posegoodDesktop: bridge })
+  })
+  afterEach(() => {
+    act(() => root?.unmount())
+    bridge.updateAlert.mockImplementation(async (gauge: { tone: string; progress: number }) => {
+      calls.push(`update ${gauge.tone} ${gauge.progress}`)
+      return true
+    })
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps sending the ring to a hidden popup instead of showing it again', async () => {
+    const render = (hold_ms: number) => act(async () => {
+      const node = <Probe {...base} observation={{ valid: true, posture: 'bad', hold_ms } as never} />
+      if (root) root.update(node)
+      else root = create(node)
+    })
+    await render(900)
+    bridge.updateAlert.mockImplementation(async (gauge: { tone: string; progress: number }) => {
+      calls.push(`update ${gauge.tone} ${gauge.progress} → hidden`)
+      return false
+    })
+    await render(1800)
+    await render(2700)
+    expect(calls).toEqual([
+      'show 자세가 흐트러지고 있어요 collapse 0.3',
+      'update collapse 0.6 → hidden',
+      'update collapse 0.9 → hidden',
+    ])
+  })
+})

@@ -21,6 +21,8 @@ type Input = {
   rules: { holdSeconds: number; recoverSeconds: number }
   /** Id of the last `recovery_confirmed` decision, so each recovery shows once. */
   recoveredEventId: number | null
+  /** 개발자 옵션의 알림 흐름 재생: show the popup even while the app is in view or popups are off. */
+  preview?: boolean
 }
 
 /**
@@ -33,7 +35,7 @@ type Input = {
  * is covered or minimized and the setting is on. A shell before 1.0.1 has no ring control, so it
  * keeps the old popup on the confirmed collapse only.
  */
-export function useAlertPopup({ active, alerting, observation, rules, recoveredEventId }: Input) {
+export function useAlertPopup({ active, alerting, observation, rules, recoveredEventId, preview = false }: Input) {
   const shown = useRef<ProgressPopup['kind'] | null>(null)
   const flashing = useRef(false)
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -44,13 +46,13 @@ export function useAlertPopup({ active, alerting, observation, rules, recoveredE
     shown.current = null
     flashing.current = true
     if (flashTimer.current) clearTimeout(flashTimer.current)
-    void showAlertPopup(title, { tone, progress: 1, title }, FLASH_MS)
+    void showAlertPopup(title, { tone, progress: 1, title }, FLASH_MS, preview)
     flashTimer.current = setTimeout(() => {
       flashing.current = false
       flashTimer.current = null
       setFlashEnded((n) => n + 1)
     }, FLASH_MS)
-  }, [])
+  }, [preview])
 
   /** The server confirmed a collapse (`alert`; `reminder` again later). */
   const flashCollapse = useCallback((reminder: boolean) => {
@@ -88,10 +90,10 @@ export function useAlertPopup({ active, alerting, observation, rules, recoveredE
     // Not up yet (or the other kind): show it. While the app is in view the main process declines;
     // then try again on the next count so it appears once the app is covered.
     shown.current = kind
-    void showAlertPopup(title, gauge).then((onScreen) => {
+    void showAlertPopup(title, gauge, undefined, preview).then((onScreen) => {
       if (!onScreen && shown.current === kind) shown.current = null
     })
-  }, [supported, kind, tone, progress, title, flashEnded])
+  }, [supported, kind, tone, progress, title, flashEnded, preview])
 
   // The measurement is over or alerts went off: nothing stays on screen.
   useEffect(() => {

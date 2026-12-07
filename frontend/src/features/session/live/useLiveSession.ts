@@ -61,7 +61,10 @@ export function policyFor(rules: Rules): Policy {
  * What the small camera window shows: a confirmed collapse (`alert`), else the server's posture of
  * this moment (`caution` when bad by its threshold, `good`), else not judgeable or resting.
  */
-export function measurementStatus(phase: LivePhase, state: LiveState | null): MeasurementStatus {
+export function measurementStatus(
+  phase: LivePhase,
+  state: Pick<LiveState, 'placeable' | 'observation' | 'alerting'> | null,
+): MeasurementStatus {
   if (phase === 'paused') return 'paused'
   if (phase !== 'running') return 'unknown'
   const judged = !!state?.placeable && !!state.observation?.valid
