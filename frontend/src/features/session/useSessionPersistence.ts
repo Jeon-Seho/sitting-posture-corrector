@@ -43,6 +43,8 @@ export function useSessionPersistence({ session, setSession, ended, workspace, c
   const latest = useRef({ measuring, setRecords, setError })
   latest.current = { measuring, setRecords, setError }
   const syncing = useRef(false)
+  /** The last R1 failed: later failures in a row keep quiet (the 기록 screens show their error page). */
+  const failing = useRef(false)
   const syncRecords = useCallback(async function syncRecords() {
     const userId = getServerAuth()?.userId
     if (!userId || syncing.current || latest.current.measuring) return
@@ -51,6 +53,7 @@ export function useSessionPersistence({ session, setSession, ended, workspace, c
       const records = await fetchServerRecords(userId)
       if (getServerAuth()?.userId !== userId) return
       latest.current.setRecords(records)
+      failing.current = false
       clearPageError('records')
       if (unconfirmed.current.length) {
         const { remaining, lost } = await settleUnconfirmed(userId, unconfirmed.current, records)
@@ -61,7 +64,9 @@ export function useSessionPersistence({ session, setSession, ended, workspace, c
     } catch (error) {
       console.error('[features/session/useSessionPersistence.ts:syncRecords] Operation failed', error)
       if (getServerAuth()?.userId !== userId) return
-      latest.current.setError(error instanceof Error ? error.message : '기록을 확인하지 못했어요.')
+      // Once per run of failures (12/07): every 15 s while the server is down the card came back.
+      if (!failing.current) latest.current.setError(error instanceof Error ? error.message : '기록을 확인하지 못했어요.')
+      failing.current = true
       reportPageError('records', error, () => void syncRecords())
     } finally { syncing.current = false }
   }, [])
@@ -71,6 +76,7 @@ export function useSessionPersistence({ session, setSession, ended, workspace, c
       if (owner.current !== userId) {
         owner.current = userId
         unconfirmed.current = []
+        failing.current = false
         latest.current.setRecords([])
       }
       if (userId) {
@@ -80,8 +86,17 @@ export function useSessionPersistence({ session, setSession, ended, workspace, c
     }
     changed()
     const unsubscribe = subscribeServerAuth(changed)
-    const timer = setInterval(() => { if (!latest.current.measuring) void syncRecords() }, 15000)
-    return () => { unsubscribe(); clearInterval(timer) }
+    // No requests while the device has no internet (12/07); read again as soon as it is back.
+    const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false
+    const timer = setInterval(() => { if (!latest.current.measuring && !offline()) void syncRecords() }, 15000)
+    const back = () => { if (!latest.current.measuring) void syncRecords() }
+    const listening = typeof window !== 'undefined' && typeof window.addEventListener === 'function'
+    if (listening) window.addEventListener('online', back)
+    return () => {
+      unsubscribe()
+      clearInterval(timer)
+      if (listening) window.removeEventListener('online', back)
+    }
   }, [syncRecords])
 
   useEffect(() => {
