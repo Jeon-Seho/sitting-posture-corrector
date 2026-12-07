@@ -23,16 +23,27 @@
     document.documentElement.dataset.dark = String(theme.dark === true)
   }
   bridge.onTheme?.(applyTheme)
-  bridge.onShow(({ title, body, durationMs, theme }) => {
+  // The ring (1.0.1, 12/03): red fills while the bad posture lasts, green while recovering, from the
+  // server's counts the app sends (`popup:progress`); it starts again when the posture changes.
+  const CIRCUMFERENCE = 106.8
+  function setGauge(tone, progress) {
+    pill.dataset.tone = tone
+    ring.style.strokeDashoffset = String(CIRCUMFERENCE * (1 - Math.min(Math.max(progress, 0), 1)))
+  }
+  bridge.onShow(({ title, body, gauge, theme }) => {
     applyTheme(theme)
     document.getElementById('title').textContent = title
     document.getElementById('body').textContent = body
     reset()
-    ring.classList.remove('running')
-    ring.style.setProperty('--duration', `${durationMs}ms`)
-    // Restart the countdown for a repeated alert.
+    // Start where the app says, without animating from the last popup; an old app sends none → full red.
+    ring.style.transition = 'none'
+    setGauge(gauge?.tone ?? 'collapse', gauge ? gauge.progress : 1)
     void ring.getBoundingClientRect()
-    ring.classList.add('running')
+    ring.style.transition = ''
+  })
+  bridge.onProgress?.(({ tone, progress, title }) => {
+    setGauge(tone, progress)
+    if (title) document.getElementById('title').textContent = title
   })
   bridge.onHide(() => pill.classList.add('leaving'))
 

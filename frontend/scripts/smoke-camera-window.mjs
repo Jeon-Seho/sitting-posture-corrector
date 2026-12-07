@@ -46,8 +46,11 @@ try {
   assert.equal(await evaluate(`window.posegoodDesktop.cameraWindow`), true)
   await click('카메라 켜기')
   await until(() => evaluate(`document.querySelector('.webcam-preview')?.readyState >= 2`), 'synthetic camera')
-  assert.equal(await evaluate(`!!document.querySelector('.camera-stage-pip')?.closest('.stage') && !document.querySelector('.camera-window-launch')`), true)
-  await click('작은 창 열기')
+  // The 「작은 창」 button is gone (12/03): the window opens when the app loses focus or is minimized.
+  // Open it the same way the app does, without needing focus changes in a hidden test window.
+  const openNative = () => evaluate(`window.dispatchEvent(new CustomEvent('posegood:camera-window-test', { detail: 'open' }))`)
+  assert.equal(await evaluate(`!document.querySelector('.camera-stage-pip')`), true)
+  await openNative()
   const popupReady = `!!window.open('', 'posegood-camera')?.document.querySelector('video')?.srcObject`
   // Inspect the named window, without requesting another camera or opening arbitrary content.
   await until(() => evaluate(popupReady), 'native portal video')
@@ -78,9 +81,12 @@ try {
   } finally { popupCdp.close() }
   assert.equal(await evaluate(`window.open('https://example.com', 'other') === null`), true)
   await evaluate(`window.open('', 'posegood-camera').close()`)
-  await until(() => evaluate(`!![...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === '작은 창 열기')`), 'native close reflected in React')
+  await until(async () => {
+    const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
+    return !pages.some(page => page.type === 'page' && page.url === 'about:blank')
+  }, 'native close reflected')
   assert.equal(await evaluate(`document.querySelector('.capture-source').srcObject.getVideoTracks()[0].readyState`), 'live')
-  await click('작은 창 열기')
+  await openNative()
   await until(() => evaluate(popupReady), 'native reopen')
   await click('카메라 끄기')
   await until(async () => {

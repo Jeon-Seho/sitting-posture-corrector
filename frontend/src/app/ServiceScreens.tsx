@@ -24,6 +24,7 @@ import { summary } from '../lib/serviceStore'
 import { AppSidebar } from './AppSidebar'
 import { ErrorPage, useOfflineArt } from '../pages/ErrorPage'
 import { PAGE_ERROR_SCREENS, retryPageErrors, useOnline, usePageErrors, type PageErrorSource } from '../features/connection/pageError'
+import { RecordsDownNotice } from '../features/connection/RecordsDownNotice'
 import { CAMERA_PAGES, resolvePage, type Page, type Tab } from './navigation'
 
 type Props = {
@@ -98,7 +99,7 @@ export function ServiceScreens({
   }, [showDemo, serverDay])
   const shownRecords = example ?? records
   const today = summary(historyFor(records, 'all', 'today', serverDay))
-  // Never over a measurement: it has its own pause and connection-lost handling (frontend README 「오류 안내 페이지」).
+  // Never over a measurement: it has its own pause and no-answer screens (frontend README 「오류 안내 페이지」).
   const online = useOnline()
   const failed = usePageErrors()
   const source = (Object.keys(PAGE_ERROR_SCREENS) as PageErrorSource[]).find(s => failed[s] && PAGE_ERROR_SCREENS[s].includes(view))
@@ -168,6 +169,11 @@ export function ServiceScreens({
             onRetry={errorKind === 'offline' ? retryPageErrors : pageError?.retry}
           />
         )}
+        {/* A short notice goes first; the record-check card comes back after it (same place). */}
+        <RecordsDownNotice
+          failure={failed.records}
+          shown={showPageErrors && online && !measuring && !errorKind && !error && !settingsSection && !PAGE_ERROR_SCREENS.records.includes(view)}
+        />
         {error && !errorKind && !settingsSection && (
           <p role="status" className={`service-notice ${noticeTone(error)}`}>
             {noticeTone(error) === 'is-warn' ? (

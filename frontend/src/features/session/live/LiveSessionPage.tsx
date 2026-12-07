@@ -9,7 +9,6 @@ import { postureScore } from '../../../lib/postureScore'
 import { formatClock, formatDuration, formatPercent, formatRate } from '../../../lib/stats'
 import { ErrorPage } from '../../../pages/ErrorPage'
 import { EventTable } from '../SessionEvents'
-import { JudgementRecordControls } from '../../judgementRecord/JudgementRecordControls'
 import { collapseEvents } from './events'
 import type { LiveState } from './LiveSession'
 import type { SocketLike } from './LiveSession'
@@ -272,6 +271,9 @@ export function LiveSessionPage(props: LiveSessionPageProps) {
     </details>
   )
 
+  // No word from the server while measuring: cover the measurement so the user knows why nothing moves.
+  if ((running || phase === 'paused') && state?.unreachable)
+    return <ErrorPage kind={state.unreachable === 'offline' ? 'measure_offline' : 'measure_server'} inline onRetry={screen.end} />
   if (phase === 'failed' && state?.serverDown) return <ErrorPage kind="measure" inline onRetry={onRetry} />
   if (phase === 'ended' && state?.resultMissing) return <ErrorPage kind="result" inline onRetry={onPrepare} />
 
@@ -349,9 +351,6 @@ export function LiveSessionPage(props: LiveSessionPageProps) {
               다시 측정
             </button>
           </div>
-          <div className="page-actions">
-            <JudgementRecordControls />
-          </div>
         </section>
         {details}
       </>
@@ -368,7 +367,6 @@ export function LiveSessionPage(props: LiveSessionPageProps) {
           </p>
         </div>
         <div className="page-actions">
-          <JudgementRecordControls download={false} />
           <button
             className="chip"
             aria-pressed={screen.showSkeleton}

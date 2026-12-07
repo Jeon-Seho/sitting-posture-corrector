@@ -2,12 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import type { CameraController } from '../../../hooks/useCamera'
 import type { Rules } from '../../../lib/engine'
 import { enableSound, playCorrection } from '../../../lib/sound'
-import { popupAlert } from '../../desktop/alertPopup'
-import { reportConnectionLost } from '../../connection/connectionLost'
+import { useAlertPopup } from '../../desktop/useAlertPopup'
 import { CAMERA_ERRORS } from '../../camera/errors'
 import { publishMeasurementStatus, registerMeasurementEnd, type MeasurementStatus } from '../sessionControl'
-import { LiveSession, type LiveState, type Policy, type SocketLike } from './LiveSession'
-import { baselinePoints, featuresBody, record, recordingOn } from '../../judgementRecord/recorder'
+import { LiveSession, type LivePhase, type LiveState, type Policy, type SocketLike } from './LiveSession'
 import type { BaselineLandmarks } from '../../baseline/landmarkCapture'
 
 /** A measurement as the app starts it: the id for S1 and what it is judged against. */
@@ -58,6 +56,27 @@ export function policyFor(rules: Rules): Policy {
   }
 }
 
+/**
+ * What the small camera window shows: a confirmed collapse (`alert`), else the server's posture of
+ * this moment (`caution` when bad by its threshold, `good`), else not judgeable or resting.
+ */
+export function measurementStatus(phase: LivePhase, state: LiveState | null): MeasurementStatus {
+  if (phase === 'paused') return 'paused'
+  if (phase !== 'running' || state?.unreachable) return 'unknown'
+  const judged = !!state?.placeable && !!state.observation?.valid
+  // Inside an alert, sitting well again counts toward recovery: green like any good moment (12/03).
+  if (state?.alerting) return judged && state.observation?.posture === 'good' ? 'recovering' : 'alert'
+  if (!judged) return 'unknown'
+  return state?.observation?.posture === 'bad' ? 'caution' : 'good'
+}
+
+/** The event id of the last confirmed recovery in this measurement, or null. */
+export function lastRecoveredEventId(state: LiveState | null) {
+  const events = state?.events ?? []
+  for (let i = events.length - 1; i >= 0; i--) if (events[i].kind === 'recovery_confirmed') return events[i].event_id
+  return null
+}
+
 /** React owns the camera, sound and window; LiveSession owns the server conversation. */
 export function useLiveSession({ session, camera, service, alertsOn = true, openSocket }: Options) {
   const [state, setState] = useState<LiveState | null>(null)
@@ -75,6 +94,8 @@ export function useLiveSession({ session, camera, service, alertsOn = true, open
   latest.current = { camera, service, soundOn, alertsOn }
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const noteRef = useRef('')
+  /** The desktop popup for a confirmed collapse; set below from useAlertPopup. */
+  const popupRef = useRef<(reminder: boolean) => void>(() => {})
 
   useEffect(() => {
     const video = latest.current.camera.videoRef.current
@@ -84,62 +105,45 @@ export function useLiveSession({ session, camera, service, alertsOn = true, open
       setNote(text)
       next.end()
     }
-    // 판정 기록 (test only): the baseline this measurement is judged against, as S1 sends it.
-    const baseline = baselinePoints(session.baseline)
-    record('session_started', {
-      session_id: session.id,
-      capture_id: session.baselineId,
-      policy: policyFor(session.rules),
-      video_size: size,
-      baseline,
-    })
-    let recordedSize = size
     const next = new LiveSession({
       sessionId: session.id,
       policy: policyFor(session.rules),
       baseline: session.baseline,
       openSocket,
-      // The server's `baseline_id` for this session is not known to the app; the D-117 scripts do not need it.
-      onSent: (batch) => {
-        if (recordingOn()) record('features', featuresBody(batch, null, baseline))
-      },
-      onMessage: (message) => {
-        if (!recordingOn()) return
-        if (message.type === 'observation') record('observation', message.observation)
-        else record('server', message)
-      },
       onChange: setState,
       onAlert: (kind) => {
         if (!latest.current.alertsOn) return
         if (latest.current.soundOn && !playCorrection())
           setSoundError('소리를 재생하지 못했습니다. 소리 켜기를 다시 눌러 주세요.')
-        popupAlert(kind === 'reminder')
+        popupRef.current(kind === 'reminder')
         setToast(kind === 'reminder' ? '흐트러진 자세가 이어져 다시 알려드려요.' : '흐트러진 자세가 이어지고 있어요.')
         if (toastTimer.current !== null) clearTimeout(toastTimer.current)
         toastTimer.current = setTimeout(() => setToast(null), 3000)
       },
       // KST midnight: the server stored the previous session (R1 shows it); the measurement goes on.
       onRolledOver: () => setRolledOver(true),
+      // A lost connection ends on the result screen with its reason; no blocking popup (12/07, ADR 0024 수정).
       onEnded: (ended) => {
-        record('session_ended', { phase: ended.phase, message: ended.message, lost: !!ended.lost, summary: ended.summary ?? null })
         latest.current.camera.stop()
         // The posture belonged to this measurement: the next 「측정하기」 registers again (ADR 0055).
         latest.current.camera.forgetBaseline()
-        if (ended.lost) reportConnectionLost({ reason: 'realtime', session: latest.current.service.sessionLabel })
         latest.current.service.onEnded(ended, noteRef.current || ended.message)
       },
     })
     live.current = next
     setState(next.state)
-    const unsubscribe = latest.current.camera.subscribe((frame) => {
-      const frameSize = `${frame.width}x${frame.height}`
-      if (frameSize !== recordedSize) {
-        recordedSize = frameSize
-        record('video_size', { video_size: frameSize })
-      }
-      next.ingest(frame.timeMs, frame.landmarks, frame.shoulders !== 'missing')
-    })
+    const unsubscribe = latest.current.camera.subscribe((frame) =>
+      next.ingest(frame.timeMs, frame.landmarks, frame.shoulders !== 'missing'),
+    )
     void next.start()
+    // The device says when it loses the internet: the measurement screen says so at once (12/07).
+    const network = () => next.setOffline(typeof navigator !== 'undefined' && navigator.onLine === false)
+    network()
+    const listening = typeof window !== 'undefined' && typeof window.addEventListener === 'function'
+    if (listening) {
+      window.addEventListener('online', network)
+      window.addEventListener('offline', network)
+    }
     const timer = setInterval(() => {
       if (next.state.phase === 'ended' || next.state.phase === 'failed') return
       next.tick()
@@ -160,6 +164,10 @@ export function useLiveSession({ session, camera, service, alertsOn = true, open
     }, 250)
     return () => {
       unsubscribe()
+      if (listening) {
+        window.removeEventListener('online', network)
+        window.removeEventListener('offline', network)
+      }
       clearInterval(timer)
       if (toastTimer.current !== null) clearTimeout(toastTimer.current)
       next.dispose()
@@ -182,21 +190,23 @@ export function useLiveSession({ session, camera, service, alertsOn = true, open
     })
   }, [over])
 
-  const windowStatus: MeasurementStatus | null = over
-    ? null
-    : phase === 'running'
-      ? state?.alerting
-        ? 'alert'
-        : state?.placeable && state?.observation?.valid
-          ? 'good'
-          : 'unknown'
-      : phase === 'paused'
-        ? 'paused'
-        : 'unknown'
+  const windowStatus = over ? null : measurementStatus(phase, state)
   useEffect(() => {
     publishMeasurementStatus(windowStatus)
   }, [windowStatus])
   useEffect(() => () => publishMeasurementStatus(null), [])
+
+  // Desktop alert popup (12/03): red ring while a collapse is counted, green while the recovery is;
+  // each confirmation shows full for a moment (useAlertPopup).
+  const recoveredEventId = lastRecoveredEventId(state)
+  const { flashCollapse } = useAlertPopup({
+    active: !over && phase === 'running' && alertsOn && !state?.unreachable,
+    alerting: !!state?.alerting,
+    observation: state?.observation,
+    rules: session.rules,
+    recoveredEventId,
+  })
+  popupRef.current = flashCollapse
 
   useEffect(() => {
     if (phase !== 'running' || !alertsOn) setToast(null)

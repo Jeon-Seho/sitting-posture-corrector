@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { alertPopupText, popupAlert } from './alertPopup'
+import { alertPopupText, popupAlert, progressPopup } from './alertPopup'
 
 // The test runner has no DOM; a plain object stands in for the page's window.
 describe('desktop posture alert popup', () => {
@@ -30,5 +30,32 @@ describe('desktop posture alert popup', () => {
     popupAlert(true)
     expect(showAlert).toHaveBeenCalledWith(alertPopupText(true))
     await Promise.resolve()
+  })
+})
+
+describe('alert popup ring (1.0.1)', () => {
+  const rules = { holdSeconds: 3, recoverSeconds: 3 }
+  const obs = (o: object) => ({ valid: true, ...o }) as never
+
+  it('fills red while a collapse is counted, before any alert', () => {
+    expect(progressPopup(obs({ posture: 'bad', hold_ms: 1500 }), false, rules))
+      .toEqual({ kind: 'caution', gauge: { tone: 'collapse', progress: 0.5, title: '자세가 흐트러지고 있어요' } })
+  })
+
+  it('fills green while the recovery is counted inside an alert', () => {
+    expect(progressPopup(obs({ posture: 'good', recovery_ms: 2250 }), true, rules))
+      .toEqual({ kind: 'recovering', gauge: { tone: 'recovery', progress: 0.75, title: '좋아요, 그대로 있어 주세요' } })
+  })
+
+  it('shows nothing when nothing is counted: good without alert, bad inside the alert, a broken count', () => {
+    expect(progressPopup(obs({ posture: 'good', hold_ms: 0 }), false, rules)).toBeNull()
+    expect(progressPopup(obs({ posture: 'bad', hold_ms: 9000 }), true, rules)).toBeNull()
+    expect(progressPopup(obs({ posture: 'good', recovery_ms: 0 }), true, rules)).toBeNull()
+    expect(progressPopup(obs({ valid: false, posture: null }), false, rules)).toBeNull()
+  })
+
+  it('does not pop up for a blip, but keeps a popup already shown', () => {
+    expect(progressPopup(obs({ posture: 'bad', hold_ms: 300 }), false, rules)).toBeNull()
+    expect(progressPopup(obs({ posture: 'bad', hold_ms: 300 }), false, rules, 'caution')?.gauge.progress).toBe(0.1)
   })
 })

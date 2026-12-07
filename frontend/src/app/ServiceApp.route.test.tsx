@@ -6,7 +6,6 @@ const calls = vi.hoisted(() => ({ useCamera: vi.fn(() => ({ marker: 'shared-came
 vi.mock('../hooks/useCamera', () => ({ useCamera: calls.useCamera }))
 vi.mock('./LocalServiceApp', () => ({ LocalServiceApp: () => <div>service-only</div> }))
 vi.mock('../features/developer/DeveloperRoute', () => ({ default: () => <div>local-observation-only</div> }))
-vi.mock('../features/connection/ConnectionLostDialog', () => ({ ConnectionLostDialog: () => null }))
 vi.mock('../features/camera/CameraPerformanceDialog', () => ({ CameraPerformanceDialog: () => null }))
 
 describe('service and local observation routes', () => {

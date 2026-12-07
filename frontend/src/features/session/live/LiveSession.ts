@@ -72,6 +72,12 @@ export type LiveState = {
   resultMissing: boolean
   /** `closed` did not come within `END_TIMEOUT_MS` after 「측정 종료」: the result is from S4 or the last `progress`. */
   late: boolean
+  /**
+   * While measuring, no word from the server: `offline` as soon as the device says it lost the
+   * internet, `server` after `SILENT_AFTER_MS` without any message (12/07). Any message clears it;
+   * after `LOST_AFTER_MS` the measurement ends as a lost connection.
+   */
+  unreachable: 'offline' | 'server' | null
   /** When the server started and ended the session (`ready.started_at`, `closed.ended_at`, ADR 0029); null until sent. */
   startedAt: string | null
   endedAt: string | null
@@ -100,10 +106,6 @@ type Options = {
   onEnded?: (state: LiveState) => void
   /** KST midnight: the previous session as the server stored it; the measurement goes on (`session_rollover`). */
   onRolledOver?: (previous: LiveState) => void
-  /** 판정 기록 (test only): an interval that went out on the socket. */
-  onSent?: (batch: FrameBatch) => void
-  /** 판정 기록 (test only): every parsed server message, before it is handled. */
-  onMessage?: (message: ServerMessage) => void
   now?: () => number
   openSocket?: (url: string) => SocketLike
   api?: ApiOptions
@@ -116,6 +118,13 @@ export const READY_TIMEOUT_MS = 5000
 // 2026-11-11: 5 s (was 10). Local mode answers in under a second, kafka mode in about 1–3 s;
 // longer only when a server service is down, and then the last `progress` result is shown.
 export const END_TIMEOUT_MS = 5_000
+/**
+ * 2026-12-07 user decision: results come every 0.5 s (kafka mode 1–3 s late), so 5 s of silence means
+ * the connection or the server is not answering; the screen says so. 30 s ends the measurement (the
+ * server keeps what it received). The server's own `stalled` is also 5 s and is itself a message.
+ */
+export const SILENT_AFTER_MS = 5_000
+export const LOST_AFTER_MS = 30_000
 
 const MESSAGES: Record<ApiErrorKind, string> = {
   signed_out: '로그인이 필요해요. 다시 로그인한 뒤 측정해 주세요.',
@@ -156,6 +165,8 @@ const CLOSED_WHILE_MEASURING: Record<string, { message: string; failed: boolean;
 /** S1 409 MEASUREMENT_IN_PROGRESS: 로그인은 여러 기기에서 되지만 측정은 계정당 한 기기만 한다. */
 export const MEASURING_ELSEWHERE = '다른 기기에서 측정 중이에요. 그 기기에서 측정을 끝낸 뒤 다시 시작해 주세요.'
 const LOST = '서버 연결이 끊겨 측정을 마쳤어요. 저장이 확인되면 기록에 나와요.'
+const LOST_OFFLINE = '인터넷 연결이 30초 넘게 끊겨 측정을 마쳤어요. 저장이 확인되면 기록에 나와요.'
+const LOST_SILENT = '서버 응답이 30초 넘게 없어 측정을 마쳤어요. 저장이 확인되면 기록에 나와요.'
 
 /** A server time from a message: kept as given and moves 「오늘」 (ADR 0029); null when absent or not a time. */
 function serverTime(value: unknown): string | null {
@@ -189,6 +200,7 @@ export class LiveSession {
     busy: false,
     resultMissing: false,
     late: false,
+    unreachable: null,
     startedAt: null,
     endedAt: null,
   }
@@ -207,6 +219,10 @@ export class LiveSession {
   private ending = false
   /** S4 is on its way: the timer, a closed socket and `stalled` must not ask twice. */
   private fetching = false
+  /** When the last server message came (`ready` on); the silence watch counts from here. */
+  private lastHeard = 0
+  /** The device reported no internet (`offline`) and no server message has come since. */
+  private offline = false
   private readonly now: () => number
 
   constructor(private readonly options: Options) {
@@ -227,7 +243,7 @@ export class LiveSession {
   private finish(patch: Partial<LiveState>) {
     if (this.over()) return
     this.clearTimer()
-    this.set({ ...patch, alerting: false })
+    this.set({ ...patch, alerting: false, unreachable: null })
     const socket = this.socket
     this.socket = null
     if (socket) {
@@ -340,8 +356,11 @@ export class LiveSession {
 
   private receive(text: string) {
     const message = parseServerMessage(text)
-    if (message) this.options.onMessage?.(message)
     if (!message || this.over()) return
+    // Any message proves the connection works, whatever the device said about the internet.
+    this.lastHeard = this.now()
+    this.offline = false
+    if (this.state.unreachable) this.set({ unreachable: null })
     this.handle(message)
   }
 
@@ -350,6 +369,7 @@ export class LiveSession {
       case 'ready':
         if (this.ready) return
         this.ready = true
+        this.lastHeard = this.now()
         this.clearTimer()
         this.set({ phase: this.state.sending === 'running' ? 'running' : 'paused', startedAt: serverTime(message.started_at) })
         // Intervals made before `ready` go first, one per message in order (api-ws-spec 1.1).
@@ -465,7 +485,6 @@ export class LiveSession {
     }
     if (this.socket?.readyState !== OPEN) return
     this.socket.send(JSON.stringify({ type: 'features', ...batch }))
-    this.options.onSent?.(batch)
   }
 
   private sendAll(batches: FrameBatch[]) {
@@ -492,6 +511,26 @@ export class LiveSession {
   tick() {
     if (!this.sendingNow()) return
     this.sendAll(this.batcher!.tick(this.now()))
+    this.watch()
+  }
+
+  /** The device lost (true) or got back (false) the internet (`offline`/`online` events). */
+  setOffline(offline: boolean) {
+    this.offline = offline
+    this.watch()
+  }
+
+  /** While measuring: say when the server has gone quiet, and end after `LOST_AFTER_MS`. */
+  private watch() {
+    const phase = this.state.phase
+    if (!this.ready || (phase !== 'running' && phase !== 'paused')) return
+    const silent = this.now() - this.lastHeard
+    if (silent >= LOST_AFTER_MS) {
+      this.finish({ phase: 'ended', lost: true, message: this.offline ? LOST_OFFLINE : LOST_SILENT })
+      return
+    }
+    const unreachable = this.offline ? 'offline' : silent >= SILENT_AFTER_MS ? 'server' : null
+    if (unreachable !== this.state.unreachable) this.set({ unreachable })
   }
 
   private switchTo(phase: FramePhase) {
@@ -530,7 +569,7 @@ export class LiveSession {
     const now = this.now()
     this.sendAll(this.batcher.finish(now))
     const endMs = Math.max(0, Math.round(now - this.origin))
-    this.set({ phase: 'ending' })
+    this.set({ phase: 'ending', unreachable: null })
     if (this.socket?.readyState === OPEN) this.socket.send(JSON.stringify({ type: 'end', end_ms: endMs }))
     this.clearTimer()
     this.timer = setTimeout(() => void this.fetchResult(true), this.options.endTimeoutMs ?? END_TIMEOUT_MS)
