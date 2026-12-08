@@ -41,9 +41,9 @@
      되돌리기(먼저 API를 V3.1용으로 → CHECK·칼럼 삭제), 「023만 먼저 적용해도 V3.1용 API는 문제없음」
    - [x] 스키마 파일 경로 V3_1 → V3_2: `DisposableDatabase.java`, `infra/mysql/initdb/10-posegood-schema.sh`, `tools/test_mysql.py`,
      안내 문구(`SchemaVerifier`, 처리 서비스 `ServiceSchemaVerifier`). `db-ci.yml`은 최신 `schema_V*.sql`을 스스로 고르므로 그대로
-   - [ ] `database/README.md`: 운영 판 표기(지금 「V2.8, 2026-11-24부터」) → V3.1로 바로잡고 V3.2 적용 절·버전 표·번호 설명·생성 출처·`user_account` 설명
+   - [x] `database/README.md`: 운영 판 표기(지금 「V2.8, 2026-11-24부터」) → V3.1로 바로잡고 V3.2 적용 절·버전 표·번호 설명·생성 출처·`user_account` 설명
    - [ ] ERD drawio V3_2. **[직접]** PNG 다시 뽑기
-   - [ ] `database/tests/integrity_check.py`: 기본값 60, 101·-1 거절
+   - [x] `database/tests/integrity_check.py`: 기본값 60, 101·-1 거절
 3. [ ] BE (io-api)
    - [x] `RecordValidator.preferences`: 선택 칸 `alert_sound_volume`, 있으면 정수이고 0~100(결정 2) + `RecordValidatorTest`
    - [x] `AccountRepository`·`Account`: 칼럼 읽기, `updateSettings`는 값이 없으면 바꾸지 않음(`COALESCE(?, alert_sound_volume)`)
@@ -91,11 +91,15 @@
   `schema_V3_2.sql` + 시드 → 표·컬럼·PK·UK·FK·CHECK 17·107·17·10·15·44(스키마 끝줄과 같음)·`threshold_policy` 1행.
   `schema_V2_7.sql` + 시드 + 018~023, `schema_V3_1.sql` + 시드 + 023과 구조·설명·마스터 데이터 374줄이 모두 같음.
   V3.1 DB에 계정 행 하나를 넣고 023 적용 → 그 행 60, 0·100 저장 가능, 101은 CHECK(3819), -1은 UNSIGNED 범위(1264)로 거절.
-  아직: README, ERD, `integrity_check.py` 항목.
+  (README·`integrity_check.py`는 아래 12/08 항목)
 - 12/08 경로 V3_1 → V3_2(`DisposableDatabase.java`, `initdb/10-posegood-schema.sh`, `tools/test_mysql.py`, `backend/README.md`,
   처리 서비스 `ServiceSchemaVerifier` 다시 만들기 안내 문구와 그 시험) 뒤
   `backend\gradlew.bat -p backend build -Pmysql-integration --rerun-tasks`(로컬 MySQL 8.0.31): **통과.** api 225개(건너뜀 0,
   `MySqlIntegrationTest` 17개 — 새 `alertSoundVolumeIsSavedOnTheAccount` 포함), processing 80개, 실패 0. Checkstyle 새 경고 없음.
+- 12/08 `integrity_check.py`에 알림 소리 크기 7개(기본값 60, 0·100 저장, 101·-1·NULL 거부, 거부 뒤 값 유지)를 더함.
+  로컬 MySQL에서 V3.2 새 DB와 `schema_V2_7.sql` + 018~023 DB 모두 **188 / 188 PASS**(V3.1 181개 + 7).
+  `database/README.md`: 1장 V3.2 적용 절(023, 적용 후 확인), 운영 판 표기를 V3.1(2026-12-08 확인)로 바로잡음, 2장 스키마 파일·대응 명세서·
+  번호·생성 출처, 3장 폴더, 5장 칼럼·CHECK 수와 「V3.2에서 더한 것」, 7장 다음 번호 024, 8장 로컬 확인·DB CI·무결성 검사, 11장 백엔드 확인.
 - 처리 서비스 `ServiceSchemaVerifier`의 판 표시(`SPEC_VERSION`)는 V3.1 그대로다. 처리 서비스는 이 칼럼을 쓰지 않아 V3.2 DB에서도
   V3.1로 보고한다(동작 영향 없음). 판 표시까지 올릴지는 따로 정한다.
 

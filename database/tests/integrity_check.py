@@ -1,6 +1,6 @@
 """DB 무결성 검사 — 키·CHECK·FK 삭제 동작과 DB-04 삭제 시나리오를 실제로 실행해 확인한다.
 
-대상: 최신 스키마(schema_V*.sql)와 시드만 적용한 **빈 DB** (명세서 V3.1 기준). 테스트 계정(test-*@example.invalid)으로 행을 넣고 지우므로
+대상: 최신 스키마(schema_V*.sql)와 시드만 적용한 **빈 DB** (명세서 V3.2 기준). 테스트 계정(test-*@example.invalid)으로 행을 넣고 지우므로
 운영·개발 DB에서 실행하지 않는다. 사용자 행이 이미 있으면 시작하지 않는다.
 
 실행 (DB CI가 실행한다):
@@ -69,6 +69,19 @@ fails("비밀번호 해시 NULL 거부 (local_credential)", "UPDATE local_creden
 ok("나이·직업 입력 (선택)", "UPDATE user_account SET age=30, occupation='개발자' WHERE user_account_id=%s", (A,))
 fails("나이 0 거부", "UPDATE user_account SET age=0 WHERE user_account_id=%s", (A,), "ck_user_account_age")
 fails("나이 121 거부", "UPDATE user_account SET age=121 WHERE user_account_id=%s", (A,), "ck_user_account_age")
+# V3.2 (계획 0110): 알림 소리 크기 0~100, 새 계정 60. 켜기·끄기(sound_alert_enabled)와 따로다
+check("알림 소리 크기 — 새 계정 기본값 60 (V3.2)",
+      one("SELECT alert_sound_volume FROM user_account WHERE user_account_id=%s", (A,)) == 60)
+ok("알림 소리 크기 0 (음소거) 저장", "UPDATE user_account SET alert_sound_volume=0 WHERE user_account_id=%s", (A,))
+ok("알림 소리 크기 100 저장", "UPDATE user_account SET alert_sound_volume=100 WHERE user_account_id=%s", (A,))
+fails("알림 소리 크기 101 거부", "UPDATE user_account SET alert_sound_volume=101 WHERE user_account_id=%s", (A,),
+      "ck_user_account_alert_sound_volume")
+fails("알림 소리 크기 -1 거부 (UNSIGNED)", "UPDATE user_account SET alert_sound_volume=-1 WHERE user_account_id=%s", (A,),
+      "Out of range")
+fails("알림 소리 크기 NULL 거부", "UPDATE user_account SET alert_sound_volume=NULL WHERE user_account_id=%s", (A,),
+      "cannot be null")
+check("알림 소리 크기 — 거부된 변경 뒤 값 그대로(100)",
+      one("SELECT alert_sound_volume FROM user_account WHERE user_account_id=%s", (A,)) == 100)
 
 # ===================================================================== 사용자 동의 (FE 동의 제안서 2026-10-13)
 REQUIRED = ("TERMS", "ACCOUNT_INFO", "POSE_COORDINATES", "MEASUREMENT_RECORD", "AGE_14_OVER")
