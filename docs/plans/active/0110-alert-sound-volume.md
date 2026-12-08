@@ -35,10 +35,11 @@
 2. [ ] DB (V3.1 → V3.2)
    - [ ] **[직접]** DB 명세서 V3.2(저장소 밖): `user_account.alert_sound_volume TINYINT UNSIGNED NOT NULL DEFAULT 60`,
      `CHECK (alert_sound_volume BETWEEN 0 AND 100)`, 설명 「알림 소리 크기 0~100, 0은 음소거. `sound_alert_enabled`와 따로, 세션에 복사하지 않음」
-   - [ ] `schema_V3_2.sql`을 명세서에서 생성(SQL 직접 수정 금지, `schema_V3_1.sql`은 남김)
-   - [ ] `migrations/023_add_alert_sound_volume.sql`: 칼럼·CHECK 추가(기존 행은 60). 머리말에 적용 전·후 확인 SQL,
+   - [x] `schema_V3_2.sql`을 명세서에서 생성(SQL 직접 수정 금지, `schema_V3_1.sql`은 남김)
+     — 12/08 명세서 확정 전에 사용자 요청으로 V3.1에서 먼저 만듦(머리말에 「명세서 반영 전」). 명세서 V3.2를 고친 뒤 다시 맞춘다
+   - [x] `migrations/023_add_alert_sound_volume.sql`: 칼럼·CHECK 추가(기존 행은 60). 머리말에 적용 전·후 확인 SQL,
      되돌리기(먼저 API를 V3.1용으로 → CHECK·칼럼 삭제), 「023만 먼저 적용해도 V3.1용 API는 문제없음」
-   - [ ] 스키마 파일 경로 V3_1 → V3_2: `DisposableDatabase.java`, `infra/mysql/initdb/10-posegood-schema.sh`, `tools/test_mysql.py`,
+   - [x] 스키마 파일 경로 V3_1 → V3_2: `DisposableDatabase.java`, `infra/mysql/initdb/10-posegood-schema.sh`, `tools/test_mysql.py`,
      안내 문구(`SchemaVerifier`, 처리 서비스 `ServiceSchemaVerifier`). `db-ci.yml`은 최신 `schema_V*.sql`을 스스로 고르므로 그대로
    - [ ] `database/README.md`: 운영 판 표기(지금 「V2.8, 2026-11-24부터」) → V3.1로 바로잡고 V3.2 적용 절·버전 표·번호 설명·생성 출처·`user_account` 설명
    - [ ] ERD drawio V3_2. **[직접]** PNG 다시 뽑기
@@ -48,7 +49,7 @@
    - [x] `AccountRepository`·`Account`: 칼럼 읽기, `updateSettings`는 값이 없으면 바꾸지 않음(`COALESCE(?, alert_sound_volume)`)
    - [x] `WorkspaceService`: W1 응답에 넣기, W2에서 있으면 읽기
    - [x] `SchemaVerifier` 확인 목록에 `user_account.alert_sound_volume`(→ 023이 API보다 먼저)
-   - [ ] `MySqlIntegrationTest`: 새 계정 60 → 30 저장 뒤 30 / 칸을 빼고 저장하면 30 그대로 / 101이면 400 `INVALID_CONTRACT`·DB 값 그대로
+   - [x] `MySqlIntegrationTest`: 새 계정 60 → 30 저장 뒤 30 / 칸을 빼고 저장하면 30 그대로 / 101이면 400 `INVALID_CONTRACT`·DB 값 그대로
 4. [x] 문서·계약
    - [x] `docs/design/api-spec.md` W1 예시, W2 요청 표(`int`·선택·0~100·빠지면 그대로)·예시, 변경 이력
    - [x] `contracts/accounts.md`, `backend/README.md`, 선택: `tools/platform/io_api_smoke.py`에 W1 칸 확인
@@ -85,5 +86,17 @@
 - 12/08 문서(4단계): `api-spec.md` W1·W2 예시·W2 요청 표·변경 이력, `contracts/accounts.md`, `backend/README.md`.
   `io_api_smoke.py` W1 점검이 `alert_sound_volume`(0~100 정수)도 본다 — **이 API 배포 전 서버에 돌리면 W1이 실패로 나온다**(배포 확인용).
   `.venv` `unittest tests.test_smoke_fixed_account` 10개 통과, 새 확인 함수는 0·60·100 통과, 칸 없음·`true`·`60.0`·101 거절을 직접 확인.
+- 12/08 DB(2단계 일부): `schema_V3_2.sql`(V3.1 + `alert_sound_volume`·`ck_user_account_alert_sound_volume`, 명세서 반영 전)과
+  migration 023. 로컬 Windows MySQL 8.0.31에서 DB CI와 같은 스냅샷 비교(임시 DB 이름으로 만든 뒤 지움):
+  `schema_V3_2.sql` + 시드 → 표·컬럼·PK·UK·FK·CHECK 17·107·17·10·15·44(스키마 끝줄과 같음)·`threshold_policy` 1행.
+  `schema_V2_7.sql` + 시드 + 018~023, `schema_V3_1.sql` + 시드 + 023과 구조·설명·마스터 데이터 374줄이 모두 같음.
+  V3.1 DB에 계정 행 하나를 넣고 023 적용 → 그 행 60, 0·100 저장 가능, 101은 CHECK(3819), -1은 UNSIGNED 범위(1264)로 거절.
+  아직: README, ERD, `integrity_check.py` 항목.
+- 12/08 경로 V3_1 → V3_2(`DisposableDatabase.java`, `initdb/10-posegood-schema.sh`, `tools/test_mysql.py`, `backend/README.md`,
+  처리 서비스 `ServiceSchemaVerifier` 다시 만들기 안내 문구와 그 시험) 뒤
+  `backend\gradlew.bat -p backend build -Pmysql-integration --rerun-tasks`(로컬 MySQL 8.0.31): **통과.** api 225개(건너뜀 0,
+  `MySqlIntegrationTest` 17개 — 새 `alertSoundVolumeIsSavedOnTheAccount` 포함), processing 80개, 실패 0. Checkstyle 새 경고 없음.
+- 처리 서비스 `ServiceSchemaVerifier`의 판 표시(`SPEC_VERSION`)는 V3.1 그대로다. 처리 서비스는 이 칼럼을 쓰지 않아 V3.2 DB에서도
+  V3.1로 보고한다(동작 영향 없음). 판 표시까지 올릴지는 따로 정한다.
 
 - 남은 한계: 두 기기에서 거의 동시에 저장하면 나중 저장이 이긴다(W2가 전체를 덮어쓰는 지금 `alerts_on`·판정 기준과 같다).

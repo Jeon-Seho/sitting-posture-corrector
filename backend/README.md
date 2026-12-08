@@ -133,7 +133,7 @@ MySQL 통합 시험은 기본 검사에 포함하지 않는다. Gradle 직접 �
    `POSEGOOD_TEST_MYSQL_URL`(기본 `jdbc:mysql://127.0.0.1:3306/`)·`POSEGOOD_TEST_MYSQL_USER`로 바꿀 수 있다. 계정은 데이터베이스를 만들고 지울 수 있어야 한다.
 2. 없으면 Docker로 Compose와 같은 MySQL 이미지 컨테이너를 잠시 띄운다.
 
-시험은 `posture_service_it_<임의값>` 데이터베이스를 `schema_V3_1.sql`과 시드로 만들고 끝나면 지운다(API는 V3.0 이상 DB에서만 시작한다 — 세션의 기준 칸이 있으면 NULL 허용이어야 함, 계획 0096·0101·0107. V3.1은 그 칸과 `baseline_posture`가 없다). 합성 계정·입력만 쓴다.
+시험은 `posture_service_it_<임의값>` 데이터베이스를 `schema_V3_2.sql`과 시드로 만들고 끝나면 지운다(API는 V3.2 DB에서만 시작한다 — `user_account.alert_sound_volume`이 있어야 함, 계획 0110. V3.1 DB는 migration 023을 먼저 적용한다). 합성 계정·입력만 쓴다.
 Gradle 직접 실행에서는 `-Pmysql-integration`이 실제 MySQL 시험을 켠다. `.cache/test-mysql-password`를 자동으로 읽거나 Docker MySQL을 자동 시작하지 않는다. Windows는 `backend\gradlew.bat`을 쓴다.
 
 ```sh
