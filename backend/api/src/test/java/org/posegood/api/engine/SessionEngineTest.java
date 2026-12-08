@@ -417,6 +417,44 @@ class SessionEngineTest {
 	}
 
 	@Test
+	void smoothedScoreDecidesAndIsWhatLiveSends() {
+		// 계획 0109: τ 1초, 0.5초 구간. 0.2 → 0.9로 바뀌면 평활 점수는 0.9 − 0.7·e^(−0.5n)이라 세 번째 구간에서 0.7을 넘는다.
+		engine = new SessionEngine(UUID.randomUUID(), DEFAULTS, SessionEngine.DEFAULT_MAX_MS, 1000);
+		assertEquals(1000, engine.smoothingMs());
+		var first = acceptLive(observation(0, 0, 500, 0.2, true, Observation.Phase.running));
+		assertEquals(0.2, first.collapseProbability(), 1e-12);
+		long from = 500;
+		for (int n = 1; n <= 6; n++, from += 500) {
+			var live = acceptLive(observation(n, from, from + 500, 0.9, true, Observation.Phase.running));
+			assertEquals(0.9 - 0.7 * Math.exp(-0.5 * n), live.collapseProbability(), 1e-12);
+			assertEquals(n < 3 ? "good" : "bad", live.posture());
+			assertEquals(n < 3 ? 0 : (n - 2) * 500L, live.holdMs());
+		}
+		// 한 구간만 0.5로 떨어져도 평활 점수(약 0.72)는 0.7 위라 이탈 연속 시간이 이어진다. 원점수였다면 0으로 돌아간다.
+		double before = 0.9 - 0.7 * Math.exp(-3);
+		var dip = acceptLive(observation(7, from, from + 500, 0.5, true, Observation.Phase.running));
+		assertEquals(before + (1 - Math.exp(-0.5)) * (0.5 - before), dip.collapseProbability(), 1e-12);
+		assertEquals("bad", dip.posture());
+		assertEquals(2500, dip.holdMs());
+		from += 500;
+		// 판정 불가 뒤에는 비워져 다음 유효 구간을 원점수로 시작한다.
+		acceptLive(observation(8, from, from + 500, 0, false, Observation.Phase.running));
+		from += 500;
+		assertEquals(0.3, acceptLive(observation(9, from, from + 500, 0.3, true, Observation.Phase.running))
+			.collapseProbability(), 1e-12);
+	}
+
+	@Test
+	void zeroSmoothingJudgesTheRawScore() {
+		engine = new SessionEngine(UUID.randomUUID(), DEFAULTS, SessionEngine.DEFAULT_MAX_MS, 0);
+		acceptLive(observation(0, 0, 500, 0.9, true, Observation.Phase.running));
+		var raw = acceptLive(observation(1, 500, 1000, 0.69, true, Observation.Phase.running));
+		assertEquals(0.69, raw.collapseProbability(), 0);
+		assertEquals("good", raw.posture());
+		assertEquals(0, raw.holdMs());
+	}
+
+	@Test
 	void liveShiftMovesOnlyTheSequence() {
 		var live = Observation.V4.judged(3, "good", 0.1, 0, 1500);
 		assertEquals(Observation.V4.judged(10, "good", 0.1, 0, 1500), live.shifted(7));

@@ -91,7 +91,7 @@ class SessionServiceTest {
 		live.add(new LiveSession(row(), new SessionEngine(ID, POLICY), STANDARD));
 		return new SessionService(live, repository, policies, accounts, inference, locks,
 			tx, events, (owner, id) -> owner == OWNER ? stored.get(id) : null, Duration.ofHours(24),
-			unmeasurableTimeout, measurementGrace);
+			unmeasurableTimeout, measurementGrace, Duration.ZERO);
 	}
 
 	/** 합성 기준 좌표(코·왼눈·오른눈·왼귀·오른귀·입 왼쪽·입 오른쪽·왼어깨·오른어깨). */

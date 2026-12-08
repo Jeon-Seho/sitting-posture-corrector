@@ -1032,8 +1032,8 @@ local의 FastAPI `POST /infer`와 Kafka 워커는 같은 [평탄화 키포인트
 |---|---|---|
 | `sequence` | long | 이 결과가 어느 구간의 것인지. 앱이 보낸 순번 그대로(연결 기준, 자정 넘김 뒤에도 앱 번호). 앱은 이미 보인 것보다 작은 순번을 버리고, 보낸 시각과 비교해 점수 지연을 잴 수 있다. |
 | `valid` | boolean | 이 구간을 판정할 수 있었는지. |
-| `posture` | `good` \| `bad` \| null | 이 구간 점수에 세션 정책 `threshold`를 적용한 그 순간의 판정(점수 ≥ `threshold`면 `bad`, 이탈 후보와 같은 비교). 3초 확정·알림은 계속 `decision`·`alert`다. `valid`가 아니면 null. |
-| `collapse_probability` | number 0~1 \| null | 이탈 점수. 앱 점수 = 100 × (1 − 값). `valid`가 아니면 **null**(점수가 아님). `valid`인 0은 기준과 차이가 없다는 실제 점수다. 학습 모델 전까지 규칙 점수이고 보정된 확률이 아니다. |
+| `posture` | `good` \| `bad` \| null | 이 구간 점수에 세션 정책 `threshold`를 적용한 그 순간의 판정(점수 ≥ `threshold`면 `bad`, 이탈 후보와 같은 비교). 3초 확정·알림은 계속 `decision`·`alert`다. `valid`가 아니면 null. 점수는 아래 `collapse_probability`(평활 점수)다. |
+| `collapse_probability` | number 0~1 \| null | 이탈 점수. 앱 점수 = 100 × (1 − 값). `valid`가 아니면 **null**(점수가 아님). `valid`인 0은 기준과 차이가 없다는 실제 점수다. 학습 모델 전까지 규칙 점수이고 보정된 확률이 아니다. (2026-12-08, [계획 0109](../plans/active/0109-judge-score-smoothing.md)) 판정에 쓴 **평활 점수**다: 서버 설정 시정수 τ로 `s += (1 − exp(−구간 길이/τ)) × (원점수 − s)`, 측정 불가·휴식·자리 비움·누락 뒤 원점수로 다시 시작. 기본 τ = 0이라 지금은 원점수와 같다. 원점수는 Kafka `posture.inference`에 남는다. |
 | `hold_ms` | long | 이 구간 끝까지 이탈 후보(`bad`)가 이어진 시간(이어진 구간들의 `end_ms − start_ms` 합. 구간 = 프레임 1장이라 프레임 간격의 합과 같다). 판정 엔진이 정책 `hold_ms`와 비교해 붕괴를 확정하는 바로 그 값이다. `good` 구간·판정 불가·쉬기·자리 비움·누락으로 끊기면 0. 확정 뒤에도 `bad`가 이어지면 계속 는다. |
 | `recovery_ms` | long | 열린 사건(`collapse_confirmed` 뒤)에서 이 구간 끝까지 `good`이 이어진 시간(`hold_ms`처럼 구간 길이의 합). 판정 엔진이 정책 `recovery_ms`와 비교해 회복을 확정하는 바로 그 값이다. 열린 사건이 없으면(첫 확정 전, `recovery_confirmed`·`interrupted` 뒤) 0이고, `bad` 구간이 오면 0부터 다시 센다. 정책 값에 닿은 구간은 같은 구간의 `decision(recovery_confirmed)`로 사건이 닫혀 0이다. 판정 불가·쉬기·자리 비움·누락은 사건을 `interrupted`로 끝내므로 역시 0. 앱은 `recovery_ms / 정책 recovery_ms`로 복귀 확인 진행을 보일 수 있다. |
 | `invalid_reason` | enum \| null | `valid`면 null. 아니면 `unmeasurable`(판정 가능 프레임 없음, 휴식·자리 비움 포함) · `head_turn`(구형 서버 응답 호환용, 현재 서버는 보내지 않음) · `settling`(아직 보내지 않음). |
@@ -1278,6 +1278,7 @@ FE가 어깨 가시성을 확인하며 얼굴 점의 낮은 visibility는 허용
 
 | 날짜 | 코드 기준 | 내용 |
 |---|---|---|
+| 2026-12-08 | `feature/repo-judge-score-smoothing` (계획 0109) | 실시간 `observation` 4.0의 `collapse_probability`·`posture`를 판정에 쓴 **평활 점수** 기준으로(필드·형식 그대로, 호환성 유지). 설정 `posegood.realtime.score-smoothing`(local)·처리 서비스 `judge.smoothing-seconds`(kafka), 기본 0이라 값은 지금과 같다. τ는 ADR 0056에서 정한다 |
 | 2026-12-02 | `refactor/repo-remove-workspace-records-and-baseline-api` (계획 0062 4단계) | **B1 기준 자세 등록 `POST /baselines`·B2 현재 기준 자세 조회 `GET /baselines/current` 삭제 — 앱은 12/01부터 부르지 않음**(FE 12/02 요청). 기준 좌표는 S1에 싣는다(계획 0107). REST 14 → 12개. `404 BASELINE_NOT_FOUND` 없어짐. 앱 변경 없음. `BaselineController`·`BaselineRepository`와 계정 헤더 확인(`IdentityGuard`)의 `/baselines`를 뺌. `baseline_posture` 테이블은 남김(삭제 여부는 DB 결정, 계획 0107) |
 | 2026-12-02 | `refactor/repo-remove-workspace-records-and-baseline-api` (계획 0062 4단계) | **W1 응답에서 측정 기록 `records` 뺌 — 앱은 읽지 않음**(FE 12/02 요청, 제안서 요구 11). W1 이름 「설정 조회」, W2 응답도 같은 형식이라 `records` 없음. 기록은 R1만 준다(DB 그대로). 앱 변경 없음 |
 | 2026-12-01 | `refactor/repo-remove-password-change-api` (계획 0062 3단계) | **A6 비밀번호 변경 `PUT /auth/password` 삭제 — 앱은 11/30부터 부르지 않음**(`86ab47bd`, 설정의 비밀번호 변경을 메일 코드 재설정으로 바꿈). REST 15 → 14개. 앱 변경 없음. `AccountContracts.PasswordChange`·`AccountService.changePassword`와 계정 헤더 확인(`IdentityGuard`) 대상에서 이 경로를 뺌. 실시간 연결을 닫는 로그인 철회 MySQL 시험은 탈퇴(A7)로 옮김 |

@@ -52,6 +52,8 @@ public class SessionService {
 	private volatile SessionResults results = SessionResults.NONE;
 	/** S1 뒤 실시간 연결 전까지 그 세션을 측정 중으로 보는 시간. 한 계정은 한 기기에서만 측정한다. */
 	private final long measurementGraceNanos;
+	/** 판정 전 점수 평활의 시정수 τ(ms, 계획 0109). 0이면 평활하지 않는다. */
+	private final long smoothingMs;
 
 	public SessionService(
 		LiveSessions live,
@@ -68,7 +70,9 @@ public class SessionService {
 		@Value("${posegood.realtime.unmeasurable-timeout}")
 		Duration unmeasurableTimeout,
 		@Value("${posegood.realtime.measurement-claim-grace}")
-		Duration measurementGrace) {
+		Duration measurementGrace,
+		@Value("${posegood.realtime.score-smoothing:0ms}")
+		Duration scoreSmoothing) {
 		this.live = live;
 		this.sessions = sessions;
 		this.policies = policies;
@@ -81,6 +85,10 @@ public class SessionService {
 		this.maxSessionMs = maxSession.toMillis();
 		this.unmeasurableTimeoutMs = unmeasurableTimeout.toMillis();
 		this.measurementGraceNanos = measurementGrace.toNanos();
+		if (scoreSmoothing.isNegative()) {
+			throw new IllegalArgumentException("posegood.realtime.score-smoothing must not be negative");
+		}
+		this.smoothingMs = scoreSmoothing.toMillis();
 	}
 
 	/**
@@ -130,8 +138,8 @@ public class SessionService {
 							now);
 						return sessions.find(id);
 					});
-				var session = new LiveSession(row, new SessionEngine(id, request.policy(), maxSessionMs),
-					request.baseline());
+				var engine = new SessionEngine(id, request.policy(), maxSessionMs, smoothingMs);
+				var session = new LiveSession(row, engine, request.baseline());
 				live.add(session);
 				return session.engine().view();
 			});
@@ -239,8 +247,9 @@ public class SessionService {
 						return sessions.find(nextId);
 					});
 				var policy = previous.engine().policy();
-				var following = new LiveSession(row, new SessionEngine(nextId, policy, Math.min(maxSessionMs, limitMs)),
-					previous.baseline());
+				var nextEngine = new SessionEngine(
+					nextId, policy, Math.min(maxSessionMs, limitMs), previous.engine().smoothingMs());
+				var following = new LiveSession(row, nextEngine, previous.baseline());
 				following.connected(true); // 같은 실시간 연결로 잇는다
 				live.add(following);
 				return new Rollover(
@@ -277,7 +286,8 @@ public class SessionService {
 					});
 				var policy = previous.engine().policy();
 				long limit = Math.min(maxSessionMs, limitMs);
-				var following = new LiveSession(row, new SessionEngine(nextId, policy, limit), previous.baseline());
+				var nextEngine = new SessionEngine(nextId, policy, limit, previous.engine().smoothingMs());
+				var following = new LiveSession(row, nextEngine, previous.baseline());
 				following.connected(true); // 같은 실시간 연결로 잇는다
 				live.add(following);
 				return new Rollover(
