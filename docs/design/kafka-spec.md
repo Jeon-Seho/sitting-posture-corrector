@@ -68,7 +68,7 @@
 | features | `session_ended` | `end_ms` |
 | inference | `session_started`·`session_ended` | features에서 받은 것을 **바꾸지 않고** 넘긴다(판정이 한 토픽만 읽도록) |
 | inference | `observation` | [관측](../../contracts/posture-observation.schema.json)(`sequence`, `start_ms`·`end_ms`, 점수, `valid`, `phase`) |
-| episodes | `observation` | (D-57) 반영한 구간마다: `sequence`·`start_ms`·`end_ms`·`phase`·`valid`, 정책 threshold로 나눈 `posture`(good·bad), 점수, 이탈 후보가 이어진 `hold_ms`, 열린 사건에서 바른 구간이 이어진 `recovery_ms` — 판정 불가면 null·0. `ws`가 앱 관측 4.0으로 보낸다. 판정 결과 저장은 건너뛴다. (계획 0109) 점수는 판정기가 평활한 값이다(`judge.smoothing-seconds`, 기본 0 = 원점수). inference의 `observation` 점수는 추론 원점수 그대로다 |
+| episodes | `observation` | (D-57) 반영한 구간마다: `sequence`·`start_ms`·`end_ms`·`phase`·`valid`, 정책 threshold로 나눈 `posture`(good·bad), 점수, 이탈 후보가 이어진 `hold_ms`, 열린 사건에서 바른 구간이 이어진 `recovery_ms` — 판정 불가면 null·0. `ws`가 앱 관측 4.0으로 보낸다. 판정 결과 저장은 건너뛴다. (계획 0109) 점수는 판정기가 평활한 값이다(`judge.smoothing-seconds`, 기본 0.5초 임시값, 0 = 원점수). inference의 `observation` 점수는 추론 원점수 그대로다 |
 | episodes | `decision` | [사건](../../contracts/posture-event.schema.json) + 그 시점 요약 + `last_sequence` |
 | episodes | `progress` | 약 1초(메시지 시각 기준)마다 요약 + `last_sequence` |
 | alerts | `alert` | 알림을 낸 사건의 `event_id`·`kind`(`collapse_confirmed`·`reminder`)·`deviation_type`·`timestamp_ms`·`onset_ms`. `ws`는 받은 그대로 앱에 WebSocket `alert`로 보낸다(걸러내지 않음) |

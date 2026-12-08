@@ -90,9 +90,10 @@ judge:
   recovery-seconds: ${JUDGE_RECOVERY_SECONDS:3}
   reminder-seconds: ${JUDGE_REMINDER_SECONDS:60}
   threshold: ${JUDGE_THRESHOLD:0.7}
-  # (계획 0109) 판정 전 점수 평활의 시정수(초). 0이면 끔(원점수로 판정 — 지금까지와 같음). 값은 재생 평가 뒤 ADR 0056으로 정한다.
+  # (계획 0109) 판정 전 점수 평활의 시정수(초). 0이면 끔(원점수로 판정). 기본 0.5초는 2026-12-08 켠 **임시값**이고
+  # 재생 평가 뒤 ADR 0056에서 정식 값으로 바꾼다.
   # s += (1 − exp(−구간 길이/τ)) × (p − s), 측정 불가·휴식·자리 비움·누락·종료에서 비움. API local 판정은 POSEGOOD_SCORE_SMOOTHING.
-  smoothing-seconds: ${JUDGE_SMOOTHING_SECONDS:0}
+  smoothing-seconds: ${JUDGE_SMOOTHING_SECONDS:0.5}
   # 입력이 이 시간 동안 없는 세션은 끊김(missing)으로 닫는다. 검사 주기는 expiry-interval
   session-timeout-seconds: ${JUDGE_SESSION_TIMEOUT_SECONDS:300}
   session-expiry-interval-seconds: ${JUDGE_SESSION_EXPIRY_INTERVAL_SECONDS:60}

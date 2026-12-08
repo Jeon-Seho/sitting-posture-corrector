@@ -71,7 +71,7 @@ public class SessionService {
 		Duration unmeasurableTimeout,
 		@Value("${posegood.realtime.measurement-claim-grace}")
 		Duration measurementGrace,
-		@Value("${posegood.realtime.score-smoothing:0ms}")
+		@Value("${posegood.realtime.score-smoothing:500ms}")
 		Duration scoreSmoothing) {
 		this.live = live;
 		this.sessions = sessions;
