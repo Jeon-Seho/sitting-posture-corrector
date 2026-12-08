@@ -195,4 +195,47 @@ class JudgeRestoreTest {
 		assertThat(registry.expireStale(300)).isEqualTo(1);
 		assertThat(store.data).isEmpty();
 	}
+
+	/** (계획 0109) 평활 상태도 스냅샷으로 이어진다: 복원한 판정기가 같은 평활 점수·사건을 낸다. */
+	@Test
+	@SuppressWarnings("unchecked")
+	void restoredSmoothingContinuesExactlyLikeTheOriginal() {
+		SessionJudge original = new SessionJudge(SID, POLICY, 1000);
+		SessionJudge restored = null;
+		for (int i = 0; i < 170; i++) {
+			double score = i == 40 ? 0.5 : i < 10 || i >= 150 ? 0.1 : 0.9;
+			Map<String, Object> body = JudgeRegistryTest.obs(i, i * 500L, i * 500L + 500, score);
+			SessionJudge.Result expected = original.accept(JudgeObservation.fromBody(body));
+			if (i == 25) {
+				restored = SessionJudge.restore((Map<String, Object>)viaJson(original.snapshot()), 0);
+				assertThat(restored.snapshot()).isEqualTo(original.snapshot());
+				continue;
+			}
+			if (restored != null) {
+				SessionJudge.Result actual = restored.accept(JudgeObservation.fromBody(body));
+				assertThat(actual.observation()).isEqualTo(expected.observation());
+				assertThat(actual.decisions()).isEqualTo(expected.decisions());
+			}
+		}
+		assertThat(restored.view()).isEqualTo(original.view());
+		assertThat(original.view().get("smoothing_ms")).isEqualTo(1000L);
+	}
+
+	/** (계획 0109) 평활 칸이 없는 예전 스냅샷은 설정의 기본 시정수로, 평활 상태가 빈 채 이어간다. */
+	@Test
+	void snapshotWithoutSmoothingFieldsUsesTheConfiguredDefault() {
+		SessionJudge judge = new SessionJudge(SID, POLICY);
+		judge.accept(JudgeObservation.fromBody(JudgeRegistryTest.obs(0, 0, 500, 0.9)));
+		Map<String, Object> old = new LinkedHashMap<>(judge.snapshot());
+		old.remove("smoothing_ms");
+		old.remove("smoothed_score");
+
+		SessionJudge restored = SessionJudge.restore(old, 1000);
+		assertThat(restored.view().get("smoothing_ms")).isEqualTo(1000L);
+		assertThat(restored.snapshot().get("smoothed_score")).isNull();
+		// 비어 있으므로 다음 구간은 원점수로 시작한다.
+		SessionJudge.Result next = restored.accept(JudgeObservation.fromBody(JudgeRegistryTest.obs(1, 500, 1000, 0.2)));
+		assertThat(next.observation().get("collapse_probability")).isEqualTo(0.2);
+		assertThat(SessionJudge.restore(old).view().get("smoothing_ms")).isEqualTo(0L);
+	}
 }

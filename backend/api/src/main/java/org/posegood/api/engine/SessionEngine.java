@@ -33,12 +33,15 @@ public final class SessionEngine {
 	private final long maxMs;
 	private final Timeline timeline = new Timeline();
 	private final EpisodeLedger episodes;
+	private final ScoreSmoother smoother;
 	private final Map<Long, Observation> accepted = recent(RETRY_WINDOW);
 	/** 사건마다 그 직후의 요약(실시간 decision 메시지용). */
 	private final List<Summary> eventSummaries = new ArrayList<>();
 	private long lastSequence = -1;
 	private boolean ended;
 	private Observation current;
+	/** {@link #current}가 유효한 측정 구간일 때 판정에 쓴 평활 점수(계획 0109). 관측 4.0도 이 값을 보낸다. */
+	private double currentScore;
 	private long unmeasurableMs;
 
 	public SessionEngine(UUID id, Policy policy) {
@@ -47,12 +50,18 @@ public final class SessionEngine {
 
 	/** {@code maxMs}: 한 세션에서 측정할 수 있는 최대 시간(세션 시작부터, 설정값). 넘는 구간은 429. */
 	public SessionEngine(UUID id, Policy policy, long maxMs) {
+		this(id, policy, maxMs, 0);
+	}
+
+	/** {@code smoothingMs}: 판정 전 점수 평활의 시정수 τ(ms, 계획 0109). 0이면 평활하지 않는다(원점수로 판정). */
+	public SessionEngine(UUID id, Policy policy, long maxMs, long smoothingMs) {
 		if (maxMs <= 0) {
 			throw new IllegalArgumentException("maximum session time must be positive");
 		}
 		this.id = id;
 		this.policy = policy;
 		this.maxMs = maxMs;
+		this.smoother = new ScoreSmoother(smoothingMs);
 		episodes = new EpisodeLedger(id);
 	}
 
@@ -105,7 +114,10 @@ public final class SessionEngine {
 			interrupt(reason, observation.startMs());
 			timeline.addExcluded(observation);
 		} else {
-			boolean candidate = DecisionRules.candidate(observation.collapseProbability(), policy);
+			// 계획 0109: 임계값과 비교하기 전에 평활한다(τ 0이면 원점수 그대로).
+			currentScore = smoother.apply(
+				observation.collapseProbability(), observation.endMs() - observation.startMs());
+			boolean candidate = DecisionRules.candidate(currentScore, policy);
 			timeline.addMeasured(observation, candidate);
 			apply(
 				DecisionRules.evaluate(
@@ -238,12 +250,15 @@ public final class SessionEngine {
 	 * 이탈 후보 판단과 같은 비교({@link DecisionRules#candidate})를 쓴다. 알림 확정(정책 {@code hold_ms}, 기본 3초)은 계속 사건이 한다.
 	 * 이어진 시간은 그 구간을 {@link #accept}한 뒤의 값으로, 확정 규칙이 세는 것과 같다(끊기면 0).
 	 * 회복 쪽은 열린 사건이 있을 때만 센다. 사건이 없으면, 이 구간에서 회복이 확정돼 사건이 닫혔어도 0이다.
+	 * 점수는 판정에 쓴 평활 점수다(계획 0109, τ 0이면 원점수). 방금 받은 구간이 아니면 원점수를 쓴다.
 	 */
 	public synchronized Observation.V4 live(Observation observation) {
 		if (!observation.valid()) {
 			return Observation.V4.unjudged(observation.sequence(), invalidReason(observation));
 		}
-		double score = observation.collapseProbability();
+		double score = current != null && current.sequence() == observation.sequence() && current.valid()
+			? currentScore
+			: observation.collapseProbability();
 		return Observation.V4.judged(
 			observation.sequence(),
 			DecisionRules.candidate(score, policy) ? "bad" : "good",
@@ -258,6 +273,11 @@ public final class SessionEngine {
 
 	public Policy policy() {
 		return policy;
+	}
+
+	/** 판정 전 점수 평활의 시정수(ms, 계획 0109). 자정에 이어지는 새 세션도 같은 값을 쓴다. */
+	public long smoothingMs() {
+		return smoother.timeConstantMs();
 	}
 
 	private void apply(DecisionRules.Decision decision) {
@@ -288,6 +308,7 @@ public final class SessionEngine {
 	private void interrupt(String reason, long at) {
 		episodes.interrupt(reason, at);
 		timeline.resetContinuity();
+		smoother.reset();
 		snapshot();
 	}
 

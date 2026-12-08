@@ -19,6 +19,9 @@ MediaPipe가 주는 관절 좌표는 프레임마다 조금씩 흔들려서, 그
 판정·기준 등록·수집에는 평활화하지 않은 원래 값을 쓴다. 화면 표시의 추가 지연과 측정 시간은 구분한다.
 코드: `components/PoseGuide.tsx` `smoothPoints`(`lib/poseGuide`), `features/camera/frameLoop.ts`(원래 관측값과 화면용 평활화를 끝까지 따로 둔다).
 
+이 절은 앱이 **화면에 그리는 좌표**의 평활화다. 서버 판정기가 추론 점수를 임계값과 비교하기 전에 하는 **판정용 점수 평활**(2026-12-08,
+[계획 0109](../plans/active/0109-judge-score-smoothing.md), [ADR 0020](0020-single-api-decision-engine.md) 2절)과는 다른 것이다. 앱이 서버로 보내는 좌표에는 여전히 평활화를 하지 않는다.
+
 ## 3. 스켈레톤과 표시 효과
 
 기존 Pose의 33개 후보 점 중 화면 안이고 가시성 0.65 이상인 점을 표시한다.
