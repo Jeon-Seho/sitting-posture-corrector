@@ -21,7 +21,8 @@ function setup() {
     handle: (name: string, handler: IpcHandler) => handlers.set(name, handler),
     removeHandler: vi.fn((name: string) => handlers.delete(name)),
   }
-  installCameraWindow({ mainWindow: main, ipcMain, trusted: (event: { trusted: boolean }) => event.trusted,
+  const onRaised = vi.fn()
+  installCameraWindow({ mainWindow: main, ipcMain, onRaised, trusted: (event: { trusted: boolean }) => event.trusted,
     screen: { getDisplayMatching: () => ({ workArea: { x: -800, y: 0, width: 800, height: 600 } }) },
   })
   const event = { sender: contents, trusted: true }
@@ -31,7 +32,7 @@ function setup() {
     removeMenu: vi.fn(), showInactive: vi.fn(), isDestroyed: () => false, destroy: vi.fn(),
     getBounds: () => ({ x: -380, y: 266, width: 360, height: 314 }), setSize: vi.fn(), setBounds: vi.fn(),
   })
-  return { main, contents, ipcMain, handlers, event, call, child, policy: (url = 'about:blank', frameName = 'posegood-camera') => policy({ url, frameName }) }
+  return { main, contents, ipcMain, handlers, event, call, child, onRaised, policy: (url = 'about:blank', frameName = 'posegood-camera') => policy({ url, frameName }) }
 }
 
 describe('native camera window policy', () => {
@@ -52,6 +53,16 @@ describe('native camera window policy', () => {
     s.child.webContents.emit('will-navigate', event)
     expect(event.preventDefault).toHaveBeenCalledOnce()
     expect(s.child.webContents.setWindowOpenHandler.mock.calls[0][0]().action).toBe('deny')
+  })
+  it('lets the alert popup go back above the preview whenever the preview comes forward', () => {
+    const s = setup()
+    s.call('camera:enabled', true)
+    s.contents.emit('did-create-window', s.child, { frameName: 'posegood-camera' })
+    s.call('camera:show')
+    expect(s.onRaised).toHaveBeenCalledOnce()
+    s.child.emit('show')
+    s.child.emit('focus')
+    expect(s.onRaised).toHaveBeenCalledTimes(3)
   })
   it('rejects commands from other renderers and untrusted pages', () => {
     const s = setup()

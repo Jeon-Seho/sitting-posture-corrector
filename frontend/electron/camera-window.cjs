@@ -1,5 +1,6 @@
 // Only the main renderer may create the camera preview. No URL or privileged options from it.
-function installCameraWindow({ mainWindow, screen, ipcMain, trusted }) {
+// onRaised: the preview came forward; the alert popup puts itself back above it.
+function installCameraWindow({ mainWindow, screen, ipcMain, trusted, onRaised = () => {} }) {
   let enabled = false
   let cameraWindow = null
   let expandedSize = null
@@ -19,6 +20,7 @@ function installCameraWindow({ mainWindow, screen, ipcMain, trusted }) {
   ipcMain.handle('camera:show', (event) => {
     if (!owner(event) || !enabled || !cameraWindow || cameraWindow.isDestroyed()) return false
     cameraWindow.showInactive()
+    onRaised()
     return true
   })
   ipcMain.handle('camera:return', (event) => {
@@ -66,6 +68,8 @@ function installCameraWindow({ mainWindow, screen, ipcMain, trusted }) {
     child.removeMenu()
     child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     child.webContents.on('will-navigate', (event) => event.preventDefault())
+    child.on('show', onRaised)
+    child.on('focus', onRaised)
     child.on('closed', () => { if (cameraWindow === child) { cameraWindow = null; expandedSize = null } })
   })
   // showInactive keeps the user's other application focused when this is automatic.

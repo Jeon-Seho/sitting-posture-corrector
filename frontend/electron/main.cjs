@@ -205,6 +205,12 @@ async function ensurePopup() {
   return popupWindow
 }
 
+// Windows에선 항상-위 창끼리 층이 같아 나중에 앞으로 온 창이 위에 놓인다. 작은 창(PiP)이 뒤에 뜨거나
+// 눌려 앞으로 오면 알림을 덮으므로, 알림이 떠 있으면 그때마다 다시 맨 위로 올린다(포커스는 가져가지 않음).
+function raisePopup() {
+  if (popupWindow && !popupWindow.isDestroyed() && popupWindow.isVisible()) popupWindow.moveTop()
+}
+
 function hidePopup() {
   if (popupTimer) clearTimeout(popupTimer)
   popupTimer = null
@@ -239,7 +245,7 @@ ipcMain.handle('desktop:alert', async (event, alert) => {
   let hideAfter = POPUP_MS
   if (gauge) hideAfter = Number.isFinite(durationMs) && durationMs > 0 ? Math.min(durationMs, POPUP_MS) : null
   popup.webContents.send('popup:show', { title, body, gauge, theme: popupTheme })
-  if (!process.argv.includes('--posegood-smoke-hidden')) popup.showInactive()
+  if (!process.argv.includes('--posegood-smoke-hidden')) { popup.showInactive(); raisePopup() }
   if (popupTimer) clearTimeout(popupTimer)
   popupTimer = hideAfter ? setTimeout(hidePopup, hideAfter) : null
   return 'popup'
@@ -254,6 +260,7 @@ ipcMain.handle('desktop:alert-progress', (event, gauge) => {
   // 화면이 게이지를 보내기 시작했으니 시간으로 숨기지 않는다. 닫기는 회복 확정·X·앱으로 돌아오기.
   if (popupTimer) clearTimeout(popupTimer)
   popupTimer = null
+  raisePopup()
   popupWindow.webContents.send('popup:progress', { tone, progress: Math.min(Math.max(progress, 0), 1), title })
   return true
 })
@@ -335,7 +342,7 @@ async function createWindow() {
       }
     })
   }
-  installCameraWindow({ mainWindow: window, screen, ipcMain, trusted })
+  installCameraWindow({ mainWindow: window, screen, ipcMain, trusted, onRaised: raisePopup })
   window.webContents.on('will-navigate', (event, url) => {
     // 연결 실패 화면의 「다시 시도」, 그리고 인터넷이 다시 연결됐을 때 한 번.
     if (app.isPackaged && url === RETRY_URL) {
