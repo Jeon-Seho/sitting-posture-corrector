@@ -18,6 +18,10 @@
     요약      total 85000 · valid 81000 · normal 11000 · deviation 70000 · rest 2500 · missing 1500 · 붕괴 1 · 알림 2
     DB        (--report가 있으면 처리 서비스 GET /report/sessions/{id}로) 종료 85000, good_sec 11.0, 붕괴 1(5000 → 8000 → 회복 78000),
               알림 8000·68000(표시), 제외 구간 PAUSE 79000~81500 · MISSING 83500~85000
+    (D-129) 판정 전 점수 평활(계획 0109)이 켜져 있으면(--smoothing-ms, 없으면 통합 테스트가 내보낸 SMOOTH_MS) 평활은
+    이탈 시작·복귀를 늦출 수만 있으므로 시각은 범위로 본다 — 시작 ≥5000·확정 = 시작 + 3000·재알림 = 확정 + 60000·
+    회복 ≥78000, 요약은 바른 + 이탈 = 유효(81000)·바른 ≥11000, DB good_sec ≥11.0·알림 = 확정·확정 + 60000.
+    사건 종류·순서·횟수, 제외 구간, 전체·유효·휴식·누락은 평활과 무관해 그대로 같아야 한다.
 인증은 토큰 로그인(ADR 0031, D-69): REST는 Authorization: Bearer, WebSocket은 hello.access_token(연결 때 한 번).
 끝에서 계정을 탈퇴 접수한다(R3 기록 삭제는 서비스에서 쓰지 않아 부르지 않는다, D-88 — 세션 행은 J3가 30일 뒤 지운다)
 (io_api_smoke.py와 같은 합성 시험 계정 test-it-*@example.invalid).
@@ -44,6 +48,7 @@ from io_api_smoke import (LANDMARKS, PASSWORD, POLICY, USER_AGENT, Client, creat
 
 PASSED = 0
 FAILED = 0
+SMOOTHING_MS = 0  # (D-129) 판정 전 점수 평활 시정수 — 0이면 시각을 고정값으로 비교
 ORIGIN = None  # --origin: 다른 출처 화면(Vercel)처럼 보낼 Origin. 없으면 --base와 같은 출처
 SEGMENT_MS = 500
 END_MS = 85000
@@ -328,22 +333,62 @@ def run_socket(base, owner, sid, pipeline):
     observations = sum(1 for k in kinds if k == "observation")
     print("  받은 메시지: " + ", ".join(f"{k} {kinds.count(k)}" for k in sorted(set(kinds))), flush=True)
     check("closed(ended)", closed is not None and closed.get("reason") == "ended", f"받음={closed}")
-    check("decision: 확정 8.0s → 재알림 68.0s → 회복 78.0s → 세션 종료 85.0s",
-          main == [("collapse_confirmed", 8000, 5000), ("reminder", 68000, 5000),
-                   ("recovery_confirmed", 78000, 5000), ("session_ended", 85000, 85000)], f"받음={main}")
+    check("decision: 확정 8.0s → 재알림 68.0s → 회복 78.0s → 세션 종료 85.0s" + smoothing_note(),
+          decisions_match(main, SMOOTHING_MS), f"받음={main}")
     if pipeline == "kafka" or excluded:
         check("decision 제외 구간: PAUSE 79.0~81.5s · MISSING 83.5~85.0s (Kafka 경로, D-39)",
               excluded == [(79000, 81500, "rest"), (83500, 85000, "missing")], f"받음={excluded}")
     check("alert 2개 (확정·재알림)", [k for k, _ in alerts] == ["collapse_confirmed", "reminder"], f"받음={alerts}")
     check("observation 받음", observations > 0, "0개")
     final = decided[-1]["summary"] if decided else {}
-    want = {"total_ms": 85000, "valid_ms": 81000, "normal_ms": 11000, "deviation_ms": 70000, "rest_ms": 2500,
-            "missing_ms": 1500, "collapse_count": 1, "alert_count": 2}
-    check("마지막 요약(전체·유효·바른·이탈·휴식·누락·붕괴·알림)", all(final.get(k) == v for k, v in want.items()),
-          f"받음={ {k: final.get(k) for k in want} }")
+    check("마지막 요약(전체·유효·바른·이탈·휴식·누락·붕괴·알림)" + smoothing_note(), summary_match(final, SMOOTHING_MS),
+          f"받음={ {k: final.get(k) for k in SUMMARY_WANT} }")
     stalled = kinds.count("stalled")
     if stalled:
         print(f"  참고: stalled {stalled}개", flush=True)
+
+
+SUMMARY_WANT = {"total_ms": 85000, "valid_ms": 81000, "normal_ms": 11000, "deviation_ms": 70000, "rest_ms": 2500,
+                "missing_ms": 1500, "collapse_count": 1, "alert_count": 2}
+
+
+def smoothing_note():
+    return f" — 평활 {SMOOTHING_MS}ms라 시각은 범위로" if SMOOTHING_MS else ""
+
+
+def decisions_match(main, smoothing_ms):
+    """decision (종류, 시각, 시작) 4개. 평활이 켜지면 시작·확정·회복은 늦어질 수만 있다(D-129)."""
+    if not smoothing_ms:
+        return main == [("collapse_confirmed", 8000, 5000), ("reminder", 68000, 5000),
+                        ("recovery_confirmed", 78000, 5000), ("session_ended", 85000, 85000)]
+    if [k for k, _, _ in main] != ["collapse_confirmed", "reminder", "recovery_confirmed", "session_ended"]:
+        return False
+    (_, confirmed, onset), (_, reminder, r_onset), (_, recovered, v_onset), ended = main
+    return (onset >= 5000 and confirmed - onset == 3000 and reminder == confirmed + 60000
+            and r_onset == onset and v_onset == onset and recovered >= 78000
+            and ended == ("session_ended", 85000, 85000))
+
+
+def summary_match(final, smoothing_ms):
+    """마지막 요약. 평활은 바른·이탈 시간만 나눠 바꾼다(합 = 유효 81000, 바른 ≥11000)."""
+    if not smoothing_ms:
+        return all(final.get(k) == v for k, v in SUMMARY_WANT.items())
+    fixed = ("total_ms", "valid_ms", "rest_ms", "missing_ms", "collapse_count", "alert_count")
+    normal, deviation = final.get("normal_ms"), final.get("deviation_ms")
+    return (all(final.get(k) == SUMMARY_WANT[k] for k in fixed)
+            and isinstance(normal, int) and isinstance(deviation, int)
+            and normal + deviation == SUMMARY_WANT["valid_ms"] and normal >= SUMMARY_WANT["normal_ms"])
+
+
+def stored_events_match(events, alerts, smoothing_ms):
+    """DB 사건 (시작, 확정, 회복) 1개와 알림 시각 2개."""
+    if not smoothing_ms:
+        return events == [(5000, 8000, 78000)] and alerts == [8000, 68000]
+    if len(events) != 1 or events[0][2] is None:
+        return False
+    started, confirmed, recovered = events[0]
+    return (started >= 5000 and confirmed - started == 3000 and recovered >= 78000
+            and alerts == [confirmed, confirmed + 60000])
 
 
 def check_records(owner, path, report, sid, pipeline="local"):
@@ -367,10 +412,12 @@ def check_records(owner, path, report, sid, pipeline="local"):
     alerts = [a["attempted_ms"] for a in stored.get("alerts") or []]
     shown = [a.get("displayed") for a in stored.get("alerts") or []]
     spans = [(x["started_ms"], x["ended_ms"], x["exclusion_reason"]) for x in stored.get("excluded") or []]
-    check("DB: 종료 85.0s · good_sec 11.0", stored.get("ended_ms") == 85000 and float(stored.get("good_sec") or -1) == 11.0,
+    good = float(stored.get("good_sec") or -1)
+    check("DB: 종료 85.0s · good_sec 11.0" + smoothing_note(),
+          stored.get("ended_ms") == 85000 and (good == 11.0 if SMOOTHING_MS == 0 else good >= 11.0),
           f"ended_ms={stored.get('ended_ms')} good_sec={stored.get('good_sec')}")
-    check("DB: 붕괴 1(5.0 → 8.0 → 회복 78.0) · 알림 8.0·68.0(표시)",
-          events == [(5000, 8000, 78000)] and alerts == [8000, 68000] and shown == [True, True],
+    check("DB: 붕괴 1(5.0 → 8.0 → 회복 78.0) · 알림 8.0·68.0(표시)" + smoothing_note(),
+          stored_events_match(events, alerts, SMOOTHING_MS) and shown == [True, True],
           f"events={events} alerts={alerts} displayed={shown}")
     check("DB: 제외 구간 PAUSE 79.0~81.5s · MISSING 83.5~85.0s",
           spans == [(79000, 81500, "PAUSE"), (83500, 85000, "MISSING")], f"받음={spans}")
@@ -386,12 +433,18 @@ def main():
                         help="io-api의 POSEGOOD_REALTIME_PIPELINE (kafka면 제외 구간 사건도 기대)")
     parser.add_argument("--origin", default=None,
                         help="WebSocket Origin 헤더 (기본: --base와 같은 출처). 터널 공개 주소 시험은 https://app.posegood.site")
+    parser.add_argument("--smoothing-ms", type=int, default=int(os.environ.get("SMOOTH_MS") or 0),
+                        help="(D-129) 판정 전 점수 평활 시정수(ms, 처리 서비스 GET /judge/status smoothingMs). 0보다 크면 "
+                             "판정 시각을 범위로 비교. 기본: 환경 변수 SMOOTH_MS(통합 테스트 8단계가 내보냄), 없으면 0")
     parser.add_argument("--account-file", default=None,
                         help="(D-108) 고정 시험 계정 JSON {email, password} — 가입 이메일 인증이 켜진 서버용")
     args = parser.parse_args()
     account = load_account(args.account_file)
-    global ORIGIN
+    global ORIGIN, SMOOTHING_MS
     ORIGIN = args.origin
+    SMOOTHING_MS = max(args.smoothing_ms, 0)
+    if SMOOTHING_MS:
+        print(f"  판정 전 점수 평활 {SMOOTHING_MS}ms — 판정 시각은 범위로 비교", flush=True)
     try:
         scenario(args.base, args.report, args.pipeline, account)
     except (RuntimeError, URLError, OSError) as error:
