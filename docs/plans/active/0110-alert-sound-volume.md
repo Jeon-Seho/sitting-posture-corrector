@@ -1,6 +1,6 @@
 # 0110 알림 소리 크기를 계정에 저장
 
-- 상태: planned (12/10 발표 뒤 시작)
+- 상태: in-progress (12/08 BE 코드부터 시작)
 - 담당: DB·BE(김유진) 칼럼·API, FE(klaod-tech) 화면 연결
 - 시작일: 2026-12-08
 - 브랜치: `feature/repo-alert-sound-volume`
@@ -44,14 +44,14 @@
    - [ ] ERD drawio V3_2. **[직접]** PNG 다시 뽑기
    - [ ] `database/tests/integrity_check.py`: 기본값 60, 101·-1 거절
 3. [ ] BE (io-api)
-   - [ ] `RecordValidator.preferences`: 선택 칸 `alert_sound_volume`, 있으면 정수이고 0~100(결정 2) + `RecordValidatorTest`
-   - [ ] `AccountRepository`·`Account`: 칼럼 읽기, `updateSettings`는 값이 없으면 바꾸지 않음(`COALESCE(?, alert_sound_volume)`)
-   - [ ] `WorkspaceService`: W1 응답에 넣기, W2에서 있으면 읽기
-   - [ ] `SchemaVerifier` 확인 목록에 `user_account.alert_sound_volume`(→ 023이 API보다 먼저)
+   - [x] `RecordValidator.preferences`: 선택 칸 `alert_sound_volume`, 있으면 정수이고 0~100(결정 2) + `RecordValidatorTest`
+   - [x] `AccountRepository`·`Account`: 칼럼 읽기, `updateSettings`는 값이 없으면 바꾸지 않음(`COALESCE(?, alert_sound_volume)`)
+   - [x] `WorkspaceService`: W1 응답에 넣기, W2에서 있으면 읽기
+   - [x] `SchemaVerifier` 확인 목록에 `user_account.alert_sound_volume`(→ 023이 API보다 먼저)
    - [ ] `MySqlIntegrationTest`: 새 계정 60 → 30 저장 뒤 30 / 칸을 빼고 저장하면 30 그대로 / 101이면 400 `INVALID_CONTRACT`·DB 값 그대로
-4. [ ] 문서·계약
-   - [ ] `docs/design/api-spec.md` W1 예시, W2 요청 표(`int`·선택·0~100·빠지면 그대로)·예시, 변경 이력
-   - [ ] `contracts/accounts.md`, `backend/README.md`, 선택: `tools/platform/io_api_smoke.py`에 W1 칸 확인
+4. [x] 문서·계약
+   - [x] `docs/design/api-spec.md` W1 예시, W2 요청 표(`int`·선택·0~100·빠지면 그대로)·예시, 변경 이력
+   - [x] `contracts/accounts.md`, `backend/README.md`, 선택: `tools/platform/io_api_smoke.py`에 W1 칸 확인
 5. [ ] 검증·PR
    - [ ] BE 단위 시험·Checkstyle, MySQL 통합 시험, DB 재현 검증(V3.1 + 023 = V3.2), `integrity_check.py` → 아래 검증 결과에 적기
    - [ ] DB·BE·문서를 한 PR로(결정 4). **[직접]** 커밋·push(메시지 초안은 Claude)
@@ -75,6 +75,15 @@
 
 ## 검증 결과와 남은 한계
 
-아직 실행한 검증 없음(계획 단계).
+- 12/08 BE(3단계): `.\backend\gradlew.bat -p backend :api:test :api:checkstyleMain :api:checkstyleTest` 통과.
+  api 시험 225개 중 실패 0, 건너뜀 34(MySQL 통합 — `-Pmysql-integration`으로 따로). 새 `RecordValidatorTest.alertSoundVolumeIsAnOptionalWholeNumber`
+  (0·60·100·칸 없음 통과, -1·101·`60.0`·`60.5`·`"60"`·`null`·2^32+60·`alerts_on` 없음·모르는 칸 거절)가 돌았다.
+  Checkstyle은 Windows 줄바꿈(CRLF) 경고 말고는 새 경고 없음(남은 경고는 손대지 않은 기존 줄).
+- `MySqlIntegrationTest.alertSoundVolumeIsSavedOnTheAccount`는 써 두었지만 아직 못 돌렸다. 새 `SchemaVerifier`가 칼럼을 요구해
+  `schema_V3_1.sql`로 만든 시험 DB에서는 API가 뜨지 않으므로, 2단계(`schema_V3_2.sql`·시험 DB 경로) 뒤에 돌린다.
+- `SchemaVerifier` 안내 문구는 이미 023·`schema_V3_2.sql`을 가리킨다(같은 PR에서 파일이 생김).
+- 12/08 문서(4단계): `api-spec.md` W1·W2 예시·W2 요청 표·변경 이력, `contracts/accounts.md`, `backend/README.md`.
+  `io_api_smoke.py` W1 점검이 `alert_sound_volume`(0~100 정수)도 본다 — **이 API 배포 전 서버에 돌리면 W1이 실패로 나온다**(배포 확인용).
+  `.venv` `unittest tests.test_smoke_fixed_account` 10개 통과, 새 확인 함수는 0·60·100 통과, 칸 없음·`true`·`60.0`·101 거절을 직접 확인.
 
 - 남은 한계: 두 기기에서 거의 동시에 저장하면 나중 저장이 이긴다(W2가 전체를 덮어쓰는 지금 `alerts_on`·판정 기준과 같다).

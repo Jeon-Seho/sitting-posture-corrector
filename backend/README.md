@@ -46,6 +46,8 @@ DB 스키마에는 관측·스냅샷 테이블이 없다(CR-04). 그래서 진�
 - 모든 `DATETIME(3)`은 KST다. JDBC 연결도 `connectionTimeZone=Asia/Seoul`이다. API 응답 시각은 UTC ISO-8601이다.
 - 알림 시도는 `(monitor_session_id,event_seq,attempted_at)`으로 저장한다. 전달 여부·억제 사유 컬럼은 없다.
 - 현재 앱 `alerts_on`은 `user_account.sound_alert_enabled`(기본 true, DB V2.6)에 대응한다. 기준 등록·재조회는 평균 좌표를 정본으로 사용한다.
+- 알림 소리 크기 `alert_sound_volume`(W1·W2 `preferences`, W2에서 선택)은 `user_account.alert_sound_volume`(0~100, 기본 60, DB V3.2)에 대응한다.
+  세션에 복사하지 않는다. API는 시작할 때 이 칼럼을 확인하므로 migration 023을 먼저 적용한다(계획 0110).
 - 앱 기록은 따로 저장하지 않는다(V2.1에서 `client_record` 삭제). `GET /records`는 닫힌 세션을 위 테이블에서 다시 만든다.
   사건 방향은 저장 칸이 없어 `unspecified`다([계약](../contracts/accounts.md)).
 - 로그인([ADR 0031](../docs/decisions/0031-jwt-access-refresh-login.md), `account/AuthTokens`): access 토큰(JWT HS256, 30분, `Authorization: Bearer`, 저장 안 함)과

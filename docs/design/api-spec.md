@@ -14,7 +14,7 @@ Spring Boot API가 제공하는 REST 12개(2026-12-01 A6, 2026-12-02 B1·B2 삭�
 | 추론 | FastAPI `POST /infer` |
 | DB | MySQL 8.4 · 스키마 V2.6 |
 | 코드 기준 | `develop` `6cae21f` (PR #100 병합, 2026-11-08. API 코드는 `fe5058b`와 같음) |
-| 개정 | 2026-12-02 (처음 2026-10-13) — [변경 이력](#변경-이력) |
+| 개정 | 2026-12-08 (처음 2026-10-13) — [변경 이력](#변경-이력) |
 
 > [!NOTE]
 > 이 문서는 **지금 코드**를 그대로 적은 것이고, 코드와 다른 계약이 생기면 이 문서와 코드를 함께 고친다.
@@ -394,6 +394,7 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
 
 - 프로필·판정 기준·알림 설정·선택 동의 상태를 받는다.
 - 측정 기록은 싣지 않는다. 기록은 [R1](#r1)로 받는다(2026-12-02, 앱은 전부터 이 칸을 읽지 않았다 — FE 제안서 요구 11).
+- `preferences.alert_sound_volume`은 자세 경고 소리 크기(0~100 정수, 0은 음소거, 새 계정 60)다. 켜기·끄기(`alerts_on`)와 따로다(DB V3.2, [계획 0110](../plans/active/0110-alert-sound-volume.md)).
 
 **요청 본문**: 없음
 
@@ -414,7 +415,8 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
     "threshold": 0.7
   },
   "preferences": {
-    "alerts_on": true
+    "alerts_on": true,
+    "alert_sound_volume": 60
   },
   "consents": {
     "optional_profile": false
@@ -436,6 +438,7 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
 로그인 필요 · 계정 헤더
 
 - profile, rules, preferences 세 개를 모두 보낸다. 동의와 기록은 이 요청으로 바뀌지 않는다.
+- `preferences.alert_sound_volume`만 선택이다. 빠지면 저장된 크기를 그대로 둔다. 크기만 바꿀 때도 W1 응답에서 `schema_version`·`consents`를 빼고 크기만 바꿔 보낸다.
 - 바꾼 판정 기준은 다음 세션부터 적용된다.
 
 **요청 필드**
@@ -448,6 +451,7 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
 | `rules.realertSeconds` | `int` | 필수 | 재알림 간격. 1~180초 |
 | `rules.threshold` | `number` | 필수 | 붕괴 확률 임계값. 0 초과 1 이하, 소수 셋째 자리까지 |
 | `preferences.alerts_on` | `boolean` | 필수 | 자세 알림 켜기(sound_alert_enabled) |
+| `preferences.alert_sound_volume` | `int` | 선택 | 알림 소리 크기(alert_sound_volume). 0~100 JSON 정수(`60.0`·`"60"`·`null`은 400). 빠지면 그대로 |
 
 **요청 본문 (실제)** — 가입 때 선택 정보에 동의한 계정
 
@@ -465,7 +469,8 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
     "threshold": 0.7
   },
   "preferences": {
-    "alerts_on": true
+    "alerts_on": true,
+    "alert_sound_volume": 60
   }
 }
 ```
@@ -487,7 +492,8 @@ HTTP 상태만으로 구분이 안 되는 경우가 많아서 앱은 `code` 값�
     "threshold": 0.7
   },
   "preferences": {
-    "alerts_on": true
+    "alerts_on": true,
+    "alert_sound_volume": 60
   },
   "consents": {
     "optional_profile": true
@@ -1278,6 +1284,7 @@ FE가 어깨 가시성을 확인하며 얼굴 점의 낮은 visibility는 허용
 
 | 날짜 | 코드 기준 | 내용 |
 |---|---|---|
+| 2026-12-08 | `feature/repo-alert-sound-volume` (계획 0110) | **W1·W2 `preferences.alert_sound_volume` 추가**(알림 소리 크기 0~100 정수, 새 계정 60, FE 요구 16). W1은 항상 주고, W2는 선택 칸이라 빠지면 그대로(지금 앱 요청은 그대로 200). 정수가 아니거나 범위 밖이면 400 `INVALID_CONTRACT`. DB V3.2(migration 023)가 먼저 적용돼야 이 API가 시작한다. 세션·실시간 메시지는 그대로 |
 | 2026-12-08 | `feature/repo-judge-score-smoothing` (계획 0109) | 평활 기본값을 0에서 **0.5초 임시값으로 켬**(`judge.smoothing-seconds=0.5`·`posegood.realtime.score-smoothing=500ms`). 점수·good/bad가 덜 흔들리는 대신 이탈 확정·복귀가 조금 늦어진다(가정 점수 0.2 ↔ 0.9에서 약 +0.63초·+0.17초). 형식 변경 없음 |
 | 2026-12-08 | `feature/repo-judge-score-smoothing` (계획 0109) | 실시간 `observation` 4.0의 `collapse_probability`·`posture`를 판정에 쓴 **평활 점수** 기준으로(필드·형식 그대로, 호환성 유지). 설정 `posegood.realtime.score-smoothing`(local)·처리 서비스 `judge.smoothing-seconds`(kafka), 기본 0이라 값은 지금과 같다. τ는 ADR 0056에서 정한다 |
 | 2026-12-02 | `refactor/repo-remove-workspace-records-and-baseline-api` (계획 0062 4단계) | **B1 기준 자세 등록 `POST /baselines`·B2 현재 기준 자세 조회 `GET /baselines/current` 삭제 — 앱은 12/01부터 부르지 않음**(FE 12/02 요청). 기준 좌표는 S1에 싣는다(계획 0107). REST 14 → 12개. `404 BASELINE_NOT_FOUND` 없어짐. 앱 변경 없음. `BaselineController`·`BaselineRepository`와 계정 헤더 확인(`IdentityGuard`)의 `/baselines`를 뺌. `baseline_posture` 테이블은 남김(삭제 여부는 DB 결정, 계획 0107) |

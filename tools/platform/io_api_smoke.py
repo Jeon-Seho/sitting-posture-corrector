@@ -158,6 +158,14 @@ def use_test_policy(client):
     })
 
 
+def workspace_volume_problem(preferences):
+    """W1 preferences.alert_sound_volume이 0~100 정수면 None, 아니면 문제 설명."""
+    volume = preferences.get("alert_sound_volume")
+    if isinstance(volume, bool) or not isinstance(volume, int) or not 0 <= volume <= 100:
+        return f"alert_sound_volume이 0~100 정수가 아님: {volume!r}"
+    return None
+
+
 def create_session(client, path, body, wait_s=40):
     """S1. 고정 시험 계정은 바로 앞 점검이 연결 없이 만든 세션이 30초(posegood.realtime.measurement-claim-grace)
     동안 「측정 중」이라 409 MEASUREMENT_IN_PROGRESS가 날 수 있다 → 그동안만 기다렸다 다시(D-108)."""
@@ -229,8 +237,9 @@ def scenario(base, account=None):
     expect("A8 쿠키 없이는 401", Client(base).call("/auth/refresh", "POST"), 401)
 
     # --- 설정 (W1·W2). 측정 기록은 W1에 없고 R1이 준다. 기준 자세 등록 B1·조회 B2는 2026-12-02 지웠다(계획 0062) ---
-    expect("W1 GET /workspace (기록 칸 없음)", owner.call("/workspace"), 200,
-           lambda b: None if "records" not in b else "W1에 records가 있음")
+    # 알림 소리 크기(DB V3.2, 계획 0110)는 0~100 정수다. 이 칸이 없으면 서버가 계획 0110 전 판이다.
+    expect("W1 GET /workspace (기록 칸 없음, 알림 소리 크기 있음)", owner.call("/workspace"), 200,
+           lambda b: "W1에 records가 있음" if "records" in b else workspace_volume_problem(b["preferences"]))
     if account:
         expect("W2 설정을 시험 정책으로 (고정 시험 계정)", use_test_policy(owner), 200)
 

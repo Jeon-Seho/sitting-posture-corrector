@@ -98,7 +98,7 @@ class PasswordResetServiceTest {
 	}
 
 	private static Account account(long id, boolean active) {
-		return new Account(id, "user@example.test", "$2a$hash", PROFILE, active, 1, true);
+		return new Account(id, "user@example.test", "$2a$hash", PROFILE, active, 1, true, 60);
 	}
 
 	/** 메일에는 코드만 간다(11/30): 링크·토큰 원문은 어디에도 넘기지 않고, DB에는 해시만, 수명 5분. */
@@ -128,7 +128,7 @@ class PasswordResetServiceTest {
 		when(accounts.findEmail("closed@example.test")).thenReturn(account(5, false));
 		when(accounts.findEmail("recent@example.test")).thenReturn(account(6, true));
 		when(accounts.findEmail("social@example.test"))
-			.thenReturn(new Account(7, "social@example.test", null, PROFILE, true, 1, true));
+			.thenReturn(new Account(7, "social@example.test", null, PROFILE, true, 1, true, 60));
 		when(resets.lastIssued(6L)).thenReturn(NOW.minusSeconds(10));
 		service.request("nobody@example.test", "203.0.113.2");
 		service.request("closed@example.test", "203.0.113.3");
@@ -212,7 +212,7 @@ class PasswordResetServiceTest {
 	void unknownClosedOrPasswordlessAccountIsInvalidWithoutCounting() {
 		when(accounts.findEmail("closed@example.test")).thenReturn(account(5, false));
 		when(accounts.findEmail("social@example.test"))
-			.thenReturn(new Account(7, "social@example.test", null, PROFILE, true, 1, true));
+			.thenReturn(new Account(7, "social@example.test", null, PROFILE, true, 1, true, 60));
 		for (var email : new String[] {"nobody@example.test", "closed@example.test", "social@example.test"}) {
 			assertInvalid(() -> service.validate(byCode(email, CODE)));
 			assertInvalid(() -> service.confirm(done(email, CODE)));

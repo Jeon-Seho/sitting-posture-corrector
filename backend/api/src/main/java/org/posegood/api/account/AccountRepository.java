@@ -26,7 +26,8 @@ import org.springframework.stereotype.Repository;
 public class AccountRepository {
 	/** 계정과 비밀번호(없으면 NULL)를 함께 읽는다. */
 	private static final String SELECT = "SELECT a.user_account_id, a.login_email, c.password_hash, a.display_name,"
-		+ " a.age, a.occupation, a.account_status, a.threshold_policy_id, a.sound_alert_enabled"
+		+ " a.age, a.occupation, a.account_status, a.threshold_policy_id, a.sound_alert_enabled,"
+		+ " a.alert_sound_volume"
 		+ " FROM user_account a LEFT JOIN local_credential c ON c.user_account_id=a.user_account_id";
 
 	private final JdbcTemplate jdbc;
@@ -97,19 +98,23 @@ public class AccountRepository {
 	}
 
 	/**
-	 * 설정 저장: 프로필, 판정 정책, 자세 알림.
+	 * 설정 저장: 프로필, 판정 정책, 자세 알림, 알림 소리 크기.
 	 *
 	 * {@code alerts}는 DB V2.3에서 세션 알림의 원본인 sound_alert_enabled에 대응한다.
+	 * {@code volume}이 {@code null}이면(W2에서 칸을 뺌) 저장된 alert_sound_volume을 그대로 둔다(V3.2, 계획 0110).
 	 */
-	public void updateSettings(long id, AccountContracts.Profile profile, long policy, boolean alerts) {
+	public void updateSettings(
+		long id, AccountContracts.Profile profile, long policy, boolean alerts, Integer volume) {
 		jdbc.update(
 			"UPDATE user_account SET display_name=?,age=?,occupation=?,threshold_policy_id=?,"
-				+ "sound_alert_enabled=? WHERE user_account_id=? AND account_status='ACTIVE'",
+				+ "sound_alert_enabled=?,alert_sound_volume=COALESCE(?,alert_sound_volume)"
+				+ " WHERE user_account_id=? AND account_status='ACTIVE'",
 			profile.name(),
 			profile.age(),
 			profile.occupation(),
 			policy,
 			alerts,
+			volume,
 			id);
 	}
 
@@ -166,7 +171,8 @@ public class AccountRepository {
 				row.getString("display_name"), row.getObject("age", Integer.class), row.getString("occupation")),
 			"ACTIVE".equals(row.getString("account_status")),
 			row.getLong("threshold_policy_id"),
-			row.getBoolean("sound_alert_enabled"));
+			row.getBoolean("sound_alert_enabled"),
+			row.getInt("alert_sound_volume"));
 	}
 
 	private static <T> T first(List<T> values) {

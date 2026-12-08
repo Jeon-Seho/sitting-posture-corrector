@@ -104,18 +104,20 @@ public class AccountService {
 	}
 
 	/**
-	 * 설정 저장: 프로필, 판정 기준, 자세 알림.
+	 * 설정 저장: 프로필, 판정 기준, 자세 알림, 알림 소리 크기.
 	 *
 	 * 사용자 잠금 안의 한 트랜잭션에서 정상 계정 확인 → 프로필·선택 동의 검사 → 같은 값의 정책 행 찾기/추가 → 계정 행
-	 * 변경 순서로 한다(계획 0108 전 {@code WorkspaceService}와 같은 순서).
+	 * 변경 순서로 한다(계획 0108 전 {@code WorkspaceService}와 같은 순서). {@code volume}이 {@code null}이면 소리 크기는
+	 * 그대로 둔다(계획 0110).
 	 */
-	public void updateSettings(long owner, AccountContracts.Profile profile, PolicyValues rules, boolean alerts) {
+	public void updateSettings(
+		long owner, AccountContracts.Profile profile, PolicyValues rules, boolean alerts, Integer volume) {
 		locks.run(
 			owner,
 			() -> tx.executeWithoutResult(status -> {
 				requireActive(owner);
 				ConsentRepository.validateProfile(profile, consents.optional(owner));
-				accounts.updateSettings(owner, profile, policies.resolve(rules), alerts);
+				accounts.updateSettings(owner, profile, policies.resolve(rules), alerts, volume);
 			}));
 	}
 

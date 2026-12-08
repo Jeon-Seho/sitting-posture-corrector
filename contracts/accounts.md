@@ -100,7 +100,7 @@ V2.2 기존 계정의 과거 동의 시각은 만들어 넣지 않는다. 개정
   "schema_version": "2.0",
   "profile": {"name": "합성 예제", "age": null, "occupation": null},
   "rules": {"holdSeconds": 3, "recoverSeconds": 3, "realertSeconds": 60, "threshold": 0.7},
-  "preferences": {"alerts_on": true},
+  "preferences": {"alerts_on": true, "alert_sound_volume": 60},
   "consents": {"optional_profile": false}
 }
 ```
@@ -110,6 +110,9 @@ V2.2 기존 계정의 과거 동의 시각은 만들어 넣지 않는다. 개정
 정책 행은 불변이며 네 값으로 찾거나 추가한다. 기본값은 기존 3초/3초/60초/0.7을 설정으로 지정한다.
 `holdSeconds`·`recoverSeconds`는 0.5초 단위, `realertSeconds`는 정수, `threshold`는 소수 셋째 자리까지다.
 `alerts_on`은 DB가 세션 알림 원본으로 정한 `user_account.sound_alert_enabled`에 대응한다(기본 true — 2026-10-27 FE 화면 기본값에 맞춤, DB V2.6).
+`alert_sound_volume`은 알림 소리 크기로 `user_account.alert_sound_volume`에 대응한다(0~100 정수, 0은 음소거, 기본 60 — DB V3.2, 계획 0110).
+`PUT /workspace`에서 이 칸만 선택이며 빠지면 저장된 값을 그대로 둔다. 정수가 아니거나 범위 밖이면 400 `INVALID_CONTRACT`다.
+켜기·끄기와 따로이고 세션에 복사하지 않는다(화면 설정).
 기기의 소리 재생 허용과 데모 표시는 DB에 저장하지 않는다.
 
 ## 기준 자세

@@ -26,11 +26,32 @@ final class RecordValidator {
 		number(value, "threshold", 0, 1, true);
 	}
 
-	/** 설정(자세 알림) 검사. */
+	/**
+	 * 설정(자세 알림) 검사.
+	 *
+	 * {@code alert_sound_volume}(알림 소리 크기)만 선택 칸이다. 있으면 0~100 JSON 정수여야 한다
+	 * ({@code 60.0}·{@code "60"}·{@code null}은 400, 계획 0110 결정 2).
+	 */
 	static void preferences(JsonNode value) {
 		// The 「자세 알림」 switch (`alert_enabled`); the demo toggle stays on the device.
-		shape(value, Set.of("alerts_on"), Set.of());
+		shape(value, Set.of("alerts_on"), Set.of("alert_sound_volume"));
 		bool(value, "alerts_on");
+		if (value.has("alert_sound_volume")) {
+			integer(value, "alert_sound_volume", 0, 100);
+		}
+	}
+
+	/** JSON 정수이고 {@code min}~{@code max}(양 끝 포함)인지 본다. 소수점 표기({@code 60.0})도 거절한다. */
+	static int integer(JsonNode value, String key, int min, int max) {
+		var field = value.get(key);
+		if (field == null || !field.isIntegralNumber() || !field.canConvertToInt()) {
+			invalid();
+		}
+		int number = field.asInt();
+		if (number < min || number > max) {
+			invalid();
+		}
+		return number;
 	}
 
 	static void shape(JsonNode value, Set<String> required, Set<String> optional) {
