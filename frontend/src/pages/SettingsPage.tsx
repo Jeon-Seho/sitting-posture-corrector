@@ -9,7 +9,7 @@ import { useDesktopLaunch } from '../features/desktop/useDesktopLaunch'
 import { CameraPicker, camerasHidden } from '../features/camera/CameraPicker'
 import type { CameraController } from '../hooks/useCamera'
 import { activateModal, trapTab } from '../features/dialog/modalFocus'
-import { clampVolume, enableSound, lastAudibleVolume, playCorrection, setSoundVolume, soundVolume } from '../lib/sound'
+import { clampVolume, enableSound, lastAudibleVolume, onSoundVolumeChange, playCorrection, setSoundVolume, soundVolume } from '../lib/sound'
 
 const sections = [
   { id: 'appearance', label: '화면', title: '화면 설정', icon: GearSix },
@@ -158,14 +158,17 @@ function SpeakerMark({ muted }: { muted: boolean }) {
  * volume above 0. Like the rule sliders, it saves once when the drag or typing ends, then plays
  * the alert at the new volume so the user hears what they picked.
  */
-function SoundVolume() {
+function SoundVolume({ onSave }: Readonly<{ onSave?: (volume: number) => void }>) {
   const [volume, setVolume] = useState(soundVolume)
   const [draft, setDraft] = useState<string | null>(null)
   const [dragging, setDragging] = useState<number | null>(null)
+  // The account's value can arrive from W1 while this screen is open.
+  useEffect(() => onSoundVolumeChange(setVolume), [])
   const shown = dragging ?? volume
   const save = (next: number) => {
     const saved = setSoundVolume(next)
     setVolume(saved)
+    onSave?.(saved)
     if (saved === 0) return
     void enableSound().then(playCorrection).catch((caughtError) => {
       console.error('[pages/SettingsPage.tsx:SoundVolume] Operation failed', caughtError)
@@ -282,6 +285,7 @@ export function SettingsPage({
   onRules,
   alertsOn,
   onAlerts,
+  onSoundVolume,
   serviceMode = false,
   account,
   profile,
@@ -300,6 +304,8 @@ export function SettingsPage({
   onRules: (r: Rules) => void
   alertsOn: boolean
   onAlerts: (v: boolean) => void
+  /** A signed-in account also saves the alert volume on the server (W2). */
+  onSoundVolume?: (volume: number) => void
   account: { name: string; onLogout: () => void }
   profile: ReactNode
   error?: string
@@ -387,7 +393,7 @@ export function SettingsPage({
                     />
                   </Row>
                 )}
-                <SoundVolume />
+                <SoundVolume onSave={onSoundVolume} />
               </Card>
               {rulesUnavailable ? <Card title="자세 알림 기준">
                 <p className="profile-text" role="status">서버의 알림 기준을 불러오지 못했어요.</p>

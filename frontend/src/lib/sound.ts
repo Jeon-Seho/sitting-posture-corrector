@@ -6,8 +6,9 @@
  */
 const ALERT_URL = '/sounds/posture-alert.mp3'
 /**
- * Alert volume 0–100 from 설정 → 알림 (12/08). Kept on this device until the server stores it
- * (FE 제안서 요구 16). 60 is the default: the clip is loud as mastered.
+ * Alert volume 0–100 from 설정 → 알림 (12/08). This device keeps a copy; a signed-in account
+ * takes the server's value from W1 and saves changes with W2 (FE 제안서 요구 16, 계획 0110).
+ * 60 is the default (also the server's): the clip is loud as mastered.
  */
 export const DEFAULT_SOUND_VOLUME = 60
 const VOLUME_KEY = 'posegood.alertVolume'
@@ -34,6 +35,8 @@ export function lastAudibleVolume(): number {
   }
 }
 
+const listeners = new Set<(volume: number) => void>()
+
 export function setSoundVolume(value: number) {
   const volume = clampVolume(value)
   try {
@@ -42,7 +45,14 @@ export function setSoundVolume(value: number) {
   } catch (caughtError) {
     console.error('[lib/sound.ts:setSoundVolume] Operation failed', caughtError)
   }
+  listeners.forEach(listener => listener(volume))
   return volume
+}
+
+/** Tells an open settings screen when the volume changes elsewhere (the server's W1 value). */
+export function onSoundVolumeChange(listener: (volume: number) => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
 }
 
 let context: AudioContext | null = null

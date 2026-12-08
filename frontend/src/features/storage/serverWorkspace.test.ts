@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setServerAuth } from '../platform/serverAuth'
-import { fetchWorkspace, saveWorkspaceRules } from './serverWorkspace'
+import { fetchWorkspace, saveAlertVolume, saveWorkspaceRules, serverSoundVolume, type ServerWorkspace } from './serverWorkspace'
 
 const WORKSPACE = {
   schema_version: '2.0',
@@ -35,6 +35,33 @@ describe('server workspace (W1·W2)', () => {
       rules,
       preferences: WORKSPACE.preferences,
     })
+  })
+
+  it('saves the alert volume as a whole W2 body with only the volume changed (요구 16)', async () => {
+    const stored = { ...WORKSPACE, preferences: { alerts_on: true, alert_sound_volume: 60 } }
+    const fetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
+      json(init?.method === 'PUT' ? { ...stored, preferences: { alerts_on: true, alert_sound_volume: 35 } } : stored))
+    const saved = await saveAlertVolume(35, { fetch })
+    expect(saved && serverSoundVolume(saved)).toBe(35)
+    const put = fetch.mock.calls.find(([, init]) => init?.method === 'PUT')!
+    expect(String(put[1]!.body)).toContain('"alert_sound_volume":35')
+    expect(JSON.parse(String(put[1]!.body))).toEqual({
+      profile: WORKSPACE.profile,
+      rules: WORKSPACE.rules,
+      preferences: { alerts_on: true, alert_sound_volume: 35 },
+    })
+  })
+
+  it('sends nothing to a server that does not keep the volume yet', async () => {
+    const fetch = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => json(WORKSPACE))
+    expect(await saveAlertVolume(35, { fetch })).toBeNull()
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  })
+
+  it('reads the volume only when it is a whole number 0–100', () => {
+    const read = (alert_sound_volume: unknown) =>
+      serverSoundVolume({ ...WORKSPACE, preferences: { alerts_on: true, alert_sound_volume } } as unknown as ServerWorkspace)
+    expect([read(0), read(100), read(60), read(undefined), read(60.5), read(101), read('60')]).toEqual([0, 100, 60, null, null, null, null])
   })
 
   it('refuses an answer without valid rules', async () => {

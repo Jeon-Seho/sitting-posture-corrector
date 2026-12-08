@@ -10,8 +10,18 @@ import { validRules } from './validation'
 export type ServerWorkspace = {
   profile: { name: string; age: number | null; occupation: string | null }
   rules: Rules
-  preferences: { alerts_on: boolean }
+  /**
+   * `alert_sound_volume` is the alert volume 0–100 (FE 제안서 요구 16, DB V3.2 · 계획 0110).
+   * Servers before V3.2 leave it out; then this device's value stays as it is.
+   */
+  preferences: { alerts_on: boolean; alert_sound_volume?: number }
   consents: { optional_profile: boolean }
+}
+
+/** The account's alert volume when the server keeps one (a whole number 0–100), else null. */
+export function serverSoundVolume(w: ServerWorkspace): number | null {
+  const volume = w.preferences.alert_sound_volume
+  return Number.isInteger(volume) && volume! >= 0 && volume! <= 100 ? volume! : null
 }
 
 const MESSAGES: Record<ApiErrorKind, string> = {
@@ -40,5 +50,16 @@ export async function fetchWorkspace(options: ApiOptions = {}) {
 export async function saveWorkspaceRules(rules: Rules, options: ApiOptions = {}) {
   const latest = await fetchWorkspace(options)
   const body = { profile: latest.profile, rules, preferences: latest.preferences }
+  return parsed(await apiRequest('/workspace', { method: 'PUT', body }, MESSAGES, options))
+}
+
+/**
+ * Saves the alert volume with W2 (whole body, only the volume changed). A server without the
+ * field would refuse it (400), so nothing is sent then and the result is null.
+ */
+export async function saveAlertVolume(volume: number, options: ApiOptions = {}) {
+  const latest = await fetchWorkspace(options)
+  if (serverSoundVolume(latest) === null) return null
+  const body = { profile: latest.profile, rules: latest.rules, preferences: { ...latest.preferences, alert_sound_volume: volume } }
   return parsed(await apiRequest('/workspace', { method: 'PUT', body }, MESSAGES, options))
 }
