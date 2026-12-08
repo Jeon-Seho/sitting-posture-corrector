@@ -22,10 +22,10 @@ public record InferenceRequest(
 		Long time = null;
 		List<List<Double>> points = null;
 		if (phase == Phase.running) {
-			var frame = interval.lastFrame();
+			var frame = interval.frame();
 			if (frame != null && frame.tMs() >= interval.startMs() && frame.tMs() < interval.endMs()) {
 				time = frame.tMs();
-				if (frame.tracked()) {
+				if (frame.p() != null) {
 					points = frame.p();
 				}
 			}

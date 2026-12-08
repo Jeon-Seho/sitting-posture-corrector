@@ -113,7 +113,7 @@ class SessionServiceTest {
 	/** 0.5초 좌표 구간. 판정 가능하면 기준과 같은 자세 1장, 아니면 사람 없는 프레임 1장, 쉬기·자리 비움은 빈 구간. */
 	private static FrameInterval interval(long sequence, FrameInterval.Phase phase, boolean valid) {
 		long start = sequence * 500;
-		List<FrameInterval.Frame> frames = List.of();
+		FrameInterval.Frame frame = null;
 		if (phase == FrameInterval.Phase.running) {
 			List<List<Double>> joints = null;
 			if (valid) {
@@ -122,9 +122,9 @@ class SessionServiceTest {
 					joints.add(List.of(joint[0], joint[1], 0.95));
 				}
 			}
-			frames = List.of(new FrameInterval.Frame(start, joints, null));
+			frame = new FrameInterval.Frame(start, joints);
 		}
-		return new FrameInterval("3.0", "keypoints-9-v1", sequence, start, start + 500, phase, frames);
+		return new FrameInterval(sequence, start, start + 500, phase, frame);
 	}
 
 	/** 실시간 v2 구간 하나를 넣고 세션 조회 응답을 돌려준다. */
@@ -134,13 +134,8 @@ class SessionServiceTest {
 	}
 
 	@Test
-	void flatAndLegacyInputsProduceTheSameObservationsEventsAndFinalSummary() {
-		var legacy = compatibilitySequence(false);
-		var legacyUpdates = List.copyOf(published);
-		published.clear();
-		var flat = compatibilitySequence(true);
-		assertEquals(legacy, flat);
-		assertEquals(legacyUpdates, published);
+	void flatInputsProduceExpectedEventsAndFinalSummary() {
+		var flat = flatSequence();
 		assertEquals(10500, flat.summary().totalMs());
 		assertEquals(8000, flat.summary().validMs());
 		assertEquals(4000, flat.summary().normalMs());
@@ -155,8 +150,8 @@ class SessionServiceTest {
 			flat.events().stream().map(SessionView.DecisionEvent::kind).toList());
 	}
 
-	/** DB·외부 추론은 대역으로 두고 좌표 계산부터 판정·알림·종료 집계까지 같은 합성 시퀀스를 통과시킨다. */
-	private SessionView compatibilitySequence(boolean flat) {
+	/** DB·외부 추론은 대역으로 두고 좌표 계산부터 판정·알림·종료 집계까지 평탄화 합성 시퀀스를 통과시킨다. */
+	private SessionView flatSequence() {
 		var service = service(Duration.ZERO);
 		when(inference.infer(any(InferenceRequest.class))).thenAnswer(call -> {
 			InferenceRequest request = call.getArgument(0);
@@ -176,30 +171,26 @@ class SessionServiceTest {
 				for (int joint = 0; joint < 9; joint++) {
 					points.add(List.of(UPRIGHT[joint][0], UPRIGHT[joint][1] + (joint < 7 ? 0.1 : 0), 0.95));
 				}
-				input = new FrameInterval("3.0", "keypoints-9-v1", sequence, input.startMs(), input.endMs(), phase,
-					List.of(new FrameInterval.Frame(input.startMs(), points, null)));
+				input = new FrameInterval(sequence, input.startMs(), input.endMs(), phase,
+					new FrameInterval.Frame(input.startMs(), points));
 			}
 			if (sequence == 11) {
-				input = new FrameInterval("3.0", "keypoints-9-v1", sequence, input.startMs(), input.endMs(), phase,
-					List.of());
+				input = new FrameInterval(sequence, input.startMs(), input.endMs(), phase, null);
 			}
-			if (flat) {
-				var message = mapper.createObjectNode().put("type", "features").put("sequence", sequence)
-					.put("start_ms", input.startMs()).put("end_ms", input.endMs()).put("phase", phase.name());
-				if (phase == FrameInterval.Phase.running) {
-					var frame = input.lastFrame();
-					if (frame != null) {
-						message.put("t_ms", frame.tMs());
-					}
-					if (frame == null || frame.p() == null) {
-						message.put("phase", "unmeasurable").putNull("p");
-					} else {
-						message.set("p", mapper.valueToTree(frame.p()));
-					}
+			var message = mapper.createObjectNode().put("type", "features").put("sequence", sequence)
+				.put("start_ms", input.startMs()).put("end_ms", input.endMs()).put("phase", phase.name());
+			if (phase == FrameInterval.Phase.running) {
+				var frame = input.frame();
+				if (frame != null) {
+					message.put("t_ms", frame.tMs());
 				}
-				input = FrameInterval.readFlat(message);
+				if (frame == null || frame.p() == null) {
+					message.put("phase", "unmeasurable").putNull("p");
+				} else {
+					message.set("p", mapper.valueToTree(frame.p()));
+				}
 			}
-			feed(service, ID, input);
+			feed(service, ID, FrameInterval.readFlat(message));
 		}
 		service.finish(OWNER, ID, 10500L);
 		return service.get(OWNER, ID);

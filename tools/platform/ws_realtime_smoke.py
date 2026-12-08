@@ -184,9 +184,11 @@ def plan():
     items, t, seq = [], 0, 0
     for length, phase, drop in parts:
         for _ in range(length // SEGMENT_MS):
-            frames = [] if drop is None else [frame(t, drop)]
-            items.append({"schema_version": "3.0", "feature_version": "keypoints-9-v1", "sequence": seq,
-                          "start_ms": t, "end_ms": t + SEGMENT_MS, "phase": phase, "frames": frames})
+            message = {"type": "features", "sequence": seq, "start_ms": t,
+                       "end_ms": t + SEGMENT_MS, "phase": phase}
+            if drop is not None:
+                message.update(frame(t, drop))
+            items.append(message)
             seq += 1
             t += SEGMENT_MS
     return items, END_MS
@@ -202,7 +204,7 @@ def get_json(url):
         return getattr(error, "code", 0), None
 
 
-def scenario(base, report, pipeline, legacy=False, account=None):
+def scenario(base, report, pipeline, account=None):
     owner = Client(base)
     if account:  # (D-108) 가입 이메일 인증이 켜진 서버 — 고정 시험 계정으로 로그인, 끝에 탈퇴하지 않음
         status, user = owner.call("/auth/login", "POST", {"email": account["email"], "password": account["password"]})
@@ -231,7 +233,7 @@ def scenario(base, report, pipeline, legacy=False, account=None):
     print(f"  세션: {sid}", flush=True)
 
     try:
-        run_socket(base, owner, sid, pipeline, legacy)
+        run_socket(base, owner, sid, pipeline)
         check_records(owner, path, report, sid, pipeline)
         check_unauthenticated(base)
     finally:
@@ -259,7 +261,7 @@ def check_unauthenticated(base):
     ws = open_socket(base)
     closed = None
     try:
-        ws.send({"type": "hello", "schema_version": "2.0", "purpose": "measure", "session_id": str(uuid.uuid4()),
+        ws.send({"type": "hello", "purpose": "measure", "session_id": str(uuid.uuid4()),
                  "access_token": "not-a-valid-token"})
         deadline = time.monotonic() + 6
         while time.monotonic() < deadline:
@@ -275,7 +277,7 @@ def check_unauthenticated(base):
           closed is not None and closed.get("reason") == "unauthorized", f"받음={closed}")
 
 
-def run_socket(base, owner, sid, pipeline, legacy=False):
+def run_socket(base, owner, sid, pipeline):
     ws = open_socket(base)
     received = []
 
@@ -292,8 +294,6 @@ def run_socket(base, owner, sid, pipeline, legacy=False):
 
     try:
         hello = {"type": "hello", "purpose": "measure", "session_id": sid, "access_token": owner.access_token}
-        if legacy:
-            hello["schema_version"] = "2.0"
         ws.send(hello)
         ready = until(lambda m: m.get("type") in ("ready", "closed"), 6)
         if not check("hello → ready", ready is not None and ready.get("type") == "ready", f"받음={ready}"):
@@ -301,15 +301,9 @@ def run_socket(base, owner, sid, pipeline, legacy=False):
         items, end_ms = plan()
         t0 = time.monotonic()
         observed = 0
-        for item in items:
-            if legacy:
-                message = {"type": "features", "items": [item]}
-            else:
-                message = {"type": "features", **{k: item[k] for k in ("sequence", "start_ms", "end_ms", "phase")}}
-                if item["frames"]:
-                    message.update(item["frames"][0])
+        for message in items:
             ws.send(message)
-            seq = item["sequence"]
+            seq = message["sequence"]
             got = until(lambda m: (m.get("type") == "observation" and m.get("observation", {}).get("sequence") == seq)
                         or m.get("type") == "closed", 10)
             if got is None or got.get("type") != "observation":
@@ -392,7 +386,6 @@ def main():
                         help="io-api의 POSEGOOD_REALTIME_PIPELINE (kafka면 제외 구간 사건도 기대)")
     parser.add_argument("--origin", default=None,
                         help="WebSocket Origin 헤더 (기본: --base와 같은 출처). 터널 공개 주소 시험은 https://app.posegood.site")
-    parser.add_argument("--legacy", action="store_true", help="구형 hello와 배열 입력으로 호환성 확인")
     parser.add_argument("--account-file", default=None,
                         help="(D-108) 고정 시험 계정 JSON {email, password} — 가입 이메일 인증이 켜진 서버용")
     args = parser.parse_args()
@@ -400,7 +393,7 @@ def main():
     global ORIGIN
     ORIGIN = args.origin
     try:
-        scenario(args.base, args.report, args.pipeline, args.legacy, account)
+        scenario(args.base, args.report, args.pipeline, account)
     except (RuntimeError, URLError, OSError) as error:
         bad("입출구 서버 접속", repr(error))
     print(f"ws realtime ({args.pipeline}): PASS {PASSED} / FAIL {FAILED}", flush=True)

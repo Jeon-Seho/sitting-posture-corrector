@@ -1071,7 +1071,7 @@ R1 응답(`records[]`)에 쓰는 앱 형식이다(W1 응답의 `records`는 2026
 
 연결 하나가 **측정 한 번**(`purpose: "measure"`)이다. 기준 좌표는 S1 본문에 싣는다(WebSocket 등록은 2026-10-27, B1은 2026-12-02 삭제). 앱은 관절 9개 좌표를 프레임마다 구간 하나로 보내고(2026-10-27부터, 그 전에는 0.5초 구간), API는 한 프레임과 기준 자세를 HTTP 또는 Kafka로 추론에 보낸다. 추론 서비스가 기준 대비 특징을 계산하고 관측을 판정 흐름에 전달한다. 결과는 같은 연결로 push한다.
 
-계약: [`realtime-ws.schema.json`](../../contracts/realtime/realtime-ws.schema.json), 구간 형식 [`posture-frames`](../../contracts/realtime/frames/posture-frames.schema.json), 예시 [`examples-ws/`](../../contracts/realtime/examples-ws/).
+계약: [`realtime-ws.schema.json`](../../contracts/realtime/realtime-ws.schema.json), 구간 형식 [`posture-frame`](../../contracts/realtime/frames/posture-frame.schema.json), 예시 [`examples-ws/`](../../contracts/realtime/examples-ws/).
 
 | 항목 | 규칙 |
 |---|---|
@@ -1097,99 +1097,30 @@ R1 응답(`records[]`)에 쓰는 앱 형식이다(W1 응답의 `records`는 2026
 
 ### 11.2 앱 → 서버
 
-현재 계약은 `contracts/realtime/realtime-ws.schema.json`이다. 기존 v2 입력도 전환 기간에 받는다.
-신형 hello는 `{type: "hello", purpose: "measure", session_id, access_token}`이며 버전 필드가 없다.
-features는 items가 있으면 아래 구형 배열, 없으면 평탄화 형식으로 파싱한다. 두 모양을 섞거나 알 수 없는 필드가 있으면 거절한다.
-
-**신형 features**
-
-| 필드 | 규칙 |
-|---|---|
-| type | features |
-| sequence | 0 이상의 순번, 기존 순서 규칙 적용 |
-| start_ms·end_ms | 연결 기준 `[start_ms,end_ms)`, 길이 1~1500ms, 기존 시각 상한 적용 |
-| phase | running·unmeasurable·rest·away |
-| t_ms | running에 필수, 촬영된 unmeasurable에 포함, 관측 없는 구간·rest·away에는 생략 |
-| p | running은 기존 순서의 관절 9개, unmeasurable은 null, rest·away에는 생략 |
-
-촬영 시각은 `start_ms <= t_ms < end_ms`여야 한다. 신형에는 items·frames·valid·schema_version·feature_version을 넣지 않는다.
-FE가 어깨 가시성을 확인하며 얼굴 점의 낮은 visibility는 허용한다. 9점 중 좌표 자체가 빠지면 측정 불가다.
-같은 시각의 관측은 마지막 한 장을 쓰고, 이미 닫힌 구간의 늦은 관측은 FE가 버린다.
-서버는 품질 하한·위치·고개 돌림을 다시 판정하지 않고 입력 형식·범위·계산 가능 여부를 확인한다.
-관측 없는 짧은 공백도 unmeasurable이다. 기존 away는 입력이 1초 넘게 끊겨 일시정지한 뒤 사용자가 재개하는 상태다.
-구형 입력은 t_ms의 기존 허용 범위를 유지한다. 출력 observation과 REST 응답의 버전 필드는 이번에 삭제하지 않는다.
-
-**호환 기간의 구형 입력**
-
 | type | 필드 | 설명 |
 |---|---|---|
-| `hello` | schema_version **고정** "2.0", purpose **고정** "measure", session_id, **access_token** | S1이 성공한 세션. access_token은 지금 가진 access 토큰(만료가 가까우면 A8로 먼저 갱신). `purpose: "calibration"`은 삭제돼 `closed(bad_message)`. |
-| `features` | items[**정확히 1개**] | 좌표 구간 하나(아래 표). 2개 이상이면 `closed(bad_message)`. |
-| `end` | end_ms | 사용자가 측정을 끝냄. |
+| `hello` | `purpose: "measure"`, `session_id`, `access_token` | S1이 성공한 세션. 로그인 access 토큰을 연결 때 한 번 확인한다. |
+| `features` | `sequence`, `start_ms`, `end_ms`, `phase`, 상황에 따른 `t_ms`와 `p` | 구간당 최대 한 장을 평탄화해 보낸다. |
+| `end` | `end_ms` | 사용자가 측정을 끝낸다. |
 
-**구간(`items[0]`) 필드**
-
-| 필드 | 규칙 |
+| 구간 필드 | 규칙 |
 |---|---|
-| `schema_version` | **고정** "3.0" |
-| `feature_version` | **고정** "keypoints-9-v1" |
-| `sequence` | 0 이상, 구간마다 1씩 증가. 같은 값·작은 값이면 `closed(bad_message)`(다시 보내기 없음). |
-| `start_ms` · `end_ms` | `[start_ms, end_ms)`, 길이 1~1500ms, 앞 구간과 겹치면 안 됨. S1 응답 시각이 0. |
-| `phase` | `running` · `rest`(일시정지) · `away`(카메라 끊김). 그 밖의 값(예전 등록 `calibration`)은 `closed(bad_message)`. `rest`·`away`는 `frames: []`. |
-| `frames[]` | 최대 30개. `t_ms`, `p`, 선택 `valid` |
-| `frames[].t_ms` | 프레임을 찍은 시각(정수 ms, 0 이상). 구간 시간과 같은 축이다(S1 응답 시각이 0). 서버는 형식만 검사하고 판정·시간 계산에는 쓰지 않는다 — 시간은 구간 `start_ms`·`end_ms`로 센다. 구간 안에 있는지도 검사하지 않는다. 자정 넘김 뒤에도 앱이 보낸 값 그대로 둔다. |
-| `frames[].p` | 관절 9개 `[x, y, visibility]`(코·왼눈·오른눈·왼귀·오른귀·입 왼쪽·입 오른쪽·왼어깨·오른어깨 = MediaPipe 0·2·5·7·8·9·10·11·12). x·y는 -1~2(화면 비율, 소수 5자리), visibility 0~1. 사람이 없으면 `null`. |
-| `frames[].valid` | `false`만 허용. 앱이 위치를 판별하지 못한 프레임에만 붙이고, 서버는 그 프레임을 판정에서 뺀다. 없으면 생략한다. |
+| `sequence` | 0 이상의 정수. 구간마다 증가하며 중복·역순은 `closed(bad_message)`. |
+| `start_ms`·`end_ms` | 연결 기준 `[start_ms,end_ms)`. 길이는 1–1500ms, 시각은 최대 86,400,000ms이며 이전 구간과 겹치면 안 된다. |
+| `phase` | `running`·`unmeasurable`·`rest`(사용자 휴식)·`away`(카메라 끊김). |
+| `t_ms` | 촬영한 시각(정수 ms). `running`에 필수, `unmeasurable`은 촬영 관측이 있을 때만 포함. 포함하면 `start_ms <= t_ms < end_ms`. |
+| `p` | `running`은 9점 `[x, y, visibility]`. 순서는 MediaPipe 0·2·5·7·8·9·10·11·12(코·왼눈·오른눈·왼귀·오른귀·입 왼쪽·입 오른쪽·왼어깨·오른어깨). x·y는 −1–2, visibility는 0–1. `unmeasurable`은 null. `rest`·`away`에는 `p`와 `t_ms`를 모두 생략한다. |
 
-**앱 → 서버 (실제)** — 측정 시작(`access_token`은 줄임)
+앱은 양 어깨가 보이는지와 9점 좌표가 있는지 확인한다. 같은 시각의 관측은 마지막 한 장을 쓰고 이미 닫힌 구간의 관측은 버린다. 서버는 형식·범위·계산 가능 여부를 확인한다. 구형 버전 필드가 붙은 `hello`, `items`·`frames` 배열이 있는 `features`, 알 수 없는 입력 필드는 `closed(bad_message)`로 거절한다.
 
-```json
-{"type": "hello", "schema_version": "2.0", "purpose": "measure", "session_id": "41878c98-8d18-4c9c-a0c6-651d43064c8f", "access_token": "<access_token>"}
-```
-
-**실제** — 순번 5(2.5~3초). 이 시험은 0.5초 구간에 프레임 4장(125ms 간격)으로 보냈다. 지금 앱은 구간 하나에 프레임 1장을 보낸다. 머리 쪽 관절 x를 기준보다 0.09 옮긴 좌표
-
-```json
-{
-  "type": "features",
-  "items": [
-    {
-      "schema_version": "3.0",
-      "feature_version": "keypoints-9-v1",
-      "sequence": 5,
-      "start_ms": 2500,
-      "end_ms": 3000,
-      "phase": "running",
-      "frames": [
-        {"t_ms": 2500, "p": [[0.59, 0.4, 0.95], [0.61, 0.37, 0.95], [0.57, 0.37, 0.95], [0.65, 0.38, 0.95], [0.53, 0.38, 0.95], [0.605, 0.45, 0.95], [0.575, 0.45, 0.95], [0.65, 0.62, 0.95], [0.35, 0.62, 0.95]]},
-        {"t_ms": 2625, "p": [[0.59, 0.4, 0.95], [0.61, 0.37, 0.95], [0.57, 0.37, 0.95], [0.65, 0.38, 0.95], [0.53, 0.38, 0.95], [0.605, 0.45, 0.95], [0.575, 0.45, 0.95], [0.65, 0.62, 0.95], [0.35, 0.62, 0.95]]},
-        {"t_ms": 2750, "p": [[0.59, 0.4, 0.95], [0.61, 0.37, 0.95], [0.57, 0.37, 0.95], [0.65, 0.38, 0.95], [0.53, 0.38, 0.95], [0.605, 0.45, 0.95], [0.575, 0.45, 0.95], [0.65, 0.62, 0.95], [0.35, 0.62, 0.95]]},
-        {"t_ms": 2875, "p": [[0.59, 0.4, 0.95], [0.61, 0.37, 0.95], [0.57, 0.37, 0.95], [0.65, 0.38, 0.95], [0.53, 0.38, 0.95], [0.605, 0.45, 0.95], [0.575, 0.45, 0.95], [0.65, 0.62, 0.95], [0.35, 0.62, 0.95]]}
-      ]
-    }
-  ]
-}
-```
-
-**실제** — 쉬기(순번 12)와 사람 없음(순번 14) 구간의 `items[0]`
-
-```json
-{"schema_version": "3.0", "feature_version": "keypoints-9-v1", "sequence": 12, "start_ms": 6000, "end_ms": 6500, "phase": "rest", "frames": []}
-{"schema_version": "3.0", "feature_version": "keypoints-9-v1", "sequence": 14, "start_ms": 7000, "end_ms": 7500, "phase": "running", "frames": [{"t_ms": 7000, "p": null}, {"t_ms": 7125, "p": null}, {"t_ms": 7250, "p": null}, {"t_ms": 7375, "p": null}]}
-```
-
-**실제** — 측정 종료
-
-```json
-{"type": "end", "end_ms": 9000}
-```
+[메시지별 합성 예시](../../contracts/realtime/examples-ws/)에서 시작·측정·측정 불가·관측 공백·휴식·자리 비움·종료의 본문을 확인할 수 있다.
 
 ### 11.3 측정 — 서버가 하는 일
 
 | 단계 | 내용 |
 |---|---|
 | `hello` 확인 | 로그인 사용자가 세션 주인인지, 세션이 아직 진행 중인지, 세션의 기준 자세로 특징을 계산할 수 있는지 확인한다. 같은 세션에 이미 연결이 있으면 `closed(bad_message)`. |
-| 특징 계산 | 한 프레임의 특징에서 기준을 뺀다. 구형 배열에 여러 장이 있으면 마지막 한 장을 사용한다. 마지막이 측정 불가면 앞의 좌표를 재사용하지 않는다. 특징 평균과 목업 품질·위치·고개 돌림 제외를 제거했다. |
+| 특징 계산 | 구간의 한 프레임과 기준 자세로 특징을 계산한다. 측정 불가 구간에는 좌표를 재사용하지 않는다. |
 | 판정 불가 | FE 측정 불가·빈 관측은 추론에 `phase: unmeasurable`·`p: null`로 전달한다. 관측은 `running`·`valid: false`로 변환한다. 특징을 계산할 수 없는 프레임도 미채점 처리한다. |
 | 추론·판정 | 추론(`POST /infer`) → 판정 엔진 → DB 기록. 세션 잠금 안에서 순서대로 처리하고, 구간 사이 빈 시간은 MISSING으로 제외한다. local의 사건 발행과 저장 순서는 기존 경로를 따른다. Kafka는 저장 완료를 받은 뒤 종료를 전달한다. |
 | 응답 | 구간마다 `observation` → 새 사건마다 `decision`(알림 대상이면 `alert`) → `progress`. |
@@ -1282,10 +1213,11 @@ FE가 어깨 가시성을 확인하며 얼굴 점의 낮은 visibility는 허용
 | 2026-12-08 | `feature/repo-judge-score-smoothing` (계획 0109) | 실시간 `observation` 4.0의 `collapse_probability`·`posture`를 판정에 쓴 **평활 점수** 기준으로(필드·형식 그대로, 호환성 유지). 설정 `posegood.realtime.score-smoothing`(local)·처리 서비스 `judge.smoothing-seconds`(kafka), 기본 0이라 값은 지금과 같다. τ는 ADR 0056에서 정한다 |
 | 2026-12-02 | `refactor/repo-remove-workspace-records-and-baseline-api` (계획 0062 4단계) | **B1 기준 자세 등록 `POST /baselines`·B2 현재 기준 자세 조회 `GET /baselines/current` 삭제 — 앱은 12/01부터 부르지 않음**(FE 12/02 요청). 기준 좌표는 S1에 싣는다(계획 0107). REST 14 → 12개. `404 BASELINE_NOT_FOUND` 없어짐. 앱 변경 없음. `BaselineController`·`BaselineRepository`와 계정 헤더 확인(`IdentityGuard`)의 `/baselines`를 뺌. `baseline_posture` 테이블은 남김(삭제 여부는 DB 결정, 계획 0107) |
 | 2026-12-02 | `refactor/repo-remove-workspace-records-and-baseline-api` (계획 0062 4단계) | **W1 응답에서 측정 기록 `records` 뺌 — 앱은 읽지 않음**(FE 12/02 요청, 제안서 요구 11). W1 이름 「설정 조회」, W2 응답도 같은 형식이라 `records` 없음. 기록은 R1만 준다(DB 그대로). 앱 변경 없음 |
+| 2026-12-08 | 계획 0099 | **호환성 변경**. `/realtime`에 버전 없는 `hello`와 평탄화 `features`를 보낸다. 구형 클라이언트의 버전 필드와 `items` 배열은 `closed(bad_message)`로 거절된다. 배포 시 기존 측정이 끝나고 신형 FE가 서비스되는지 확인한다. |
 | 2026-12-01 | `refactor/repo-remove-password-change-api` (계획 0062 3단계) | **A6 비밀번호 변경 `PUT /auth/password` 삭제 — 앱은 11/30부터 부르지 않음**(`86ab47bd`, 설정의 비밀번호 변경을 메일 코드 재설정으로 바꿈). REST 15 → 14개. 앱 변경 없음. `AccountContracts.PasswordChange`·`AccountService.changePassword`와 계정 헤더 확인(`IdentityGuard`) 대상에서 이 경로를 뺌. 실시간 연결을 닫는 로그인 철회 MySQL 시험은 탈퇴(A7)로 옮김 |
 | 2026-12-01 | `feature/repo-baseline-memory-only` (계획 0107) | **S1 본문 `{policy, baseline_id}` → `{policy, baseline}`(기준 좌표 9곳) — 호환성 깨짐, 앱과 같은 때 배포.** 서버는 좌표를 측정 동안 메모리에만 두고 세션 행의 기준 칸은 NULL(DB V3.0, migration 021). 재전송은 같은 좌표면 같은 세션, 다르면 409. 기록 `server.baselineId`와 Kafka·추론의 `baseline_id`는 세션 UUID에서 계산(형식 그대로). B1·B2는 남아 있지만 앱은 부르지 않음 |
 | 2026-11-22 | 계획 0099·ADR 0053 (사용자 승인·develop 통합 완료) | 버전 없는 hello·평탄화 features와 구형 hello·items 입력을 함께 지원한다. WS ack·특징 평균·서버 목업 품질·위치·고개 돌림 필터와 규칙 추론의 0.65 하한을 제거한다. 측정 불가는 내부 poor·features null로 정규화하며 응답 버전 필드는 유지한다. 좌표 적재는 posture.keypoints 단일 토픽·평탄화 본문·기존 keypoints.jsonl을 사용한다. 실제 배포·신형 FE 공동 확인은 별도다. |
-| 2026-11-18 | `refactor/repo-remove-api-version-paths` | 계약 파일 이름에서 버전 삭제(형식은 그대로): 계정 `contracts/accounts.v2.md` → `accounts.md`, 동의 `consent-documents.v2.md` → `consent-documents.md`, WebSocket `realtime-ws.v2.schema.json` → `realtime-ws.schema.json`(예시 `examples-v2/` → `examples-ws/`), 좌표 구간 `posture-frames.v1` → `posture-frames`, 조회·사건·관측·특징 입력(`session-view`·`posture-event`·`posture-observation`·`inference-request`). 안 쓰는 `accounts.v1.md`·`feature-response.v1`은 지움. 입출구 서버 `RealtimeHandlerV2` → `RealtimeHandler`. |
+| 2026-11-18 | `refactor/repo-remove-api-version-paths` | 계약 파일 이름에서 버전 삭제(형식은 그대로): 계정 `contracts/accounts.v2.md` → `accounts.md`, 동의 `consent-documents.v2.md` → `consent-documents.md`, WebSocket `realtime-ws.v2.schema.json` → `realtime-ws.schema.json`(예시 `examples-v2/` → `examples-ws/`), 좌표 구간 `posture-frames.v1` → `posture-frame`, 조회·사건·관측·특징 입력(`session-view`·`posture-event`·`posture-observation`·`inference-request`). 안 쓰는 `accounts.v1.md`·`feature-response.v1`은 지움. 입출구 서버 `RealtimeHandlerV2` → `RealtimeHandler`. |
 | 2026-11-18 | `refactor/repo-remove-api-version-paths` | develop(`ed72615`, #127·#128·#131·#134 포함)을 다시 합치며 그 사이 생긴 주소에서도 버전을 뺌: 가입 이메일 인증 `/auth/email-verification/requests`·`/confirm`, 비밀번호 재설정 링크 확인 `/auth/password-reset/validate`, 소셜 계정 연결 승인 `/auth/social/pending-link`·`/verify`·`/confirm`(컨트롤러·로그인 없이 부르는 주소 목록), A7 탈퇴 `/auth/account`의 새 MySQL 시험. 응답 형식은 그대로. develop의 `SessionServiceTest`는 #134 병합에서 닫는 괄호가 빠져 컴파일되지 않아 한 줄을 넣었다. 검증(11/18): Java api 156(건너뜀 18)·processing 67 통과, MySQL 통합 18 중 17 통과 — `baselinesOwnershipLossAndInferenceFailure`의 두 번째 세션 409는 develop 원본에서도 같다(#127 측정 한 기기 제한과 기존 시험이 어긋남, 이 브랜치 범위 밖). FE 1038/1039·tsc·빌드·스크립트 통과(실패 1은 이 PC Node ICU가 `오전` 대신 `AM`을 내는 `recordTimezone`), Python 241 중 J3·통신 시험 도구 오류는 UTF-8 출력·단독 실행에서 통과, 남은 1개는 전부터 실패하던 브라우저 카메라 시험. |
 | 2026-11-17 | `fix/backend-withdrawal-no-password` | A7 탈퇴: 비밀번호 확인을 뺌(BE-25, FE 제안서 요구 1). 본문 없이 204. 옛 앱의 `{password}` 본문은 무시하고 받으므로(틀린 값도 204) 서버를 먼저 배포해도 운영 앱이 깨지지 않는다. 400 `INVALID_PASSWORD`는 A7에서 없어짐. Discord 가입 계정(비밀번호 없음)도 탈퇴 가능 |
 | 2026-11-16 | `refactor/repo-remove-api-version-paths` | develop(`0ed4a6c`)을 합치며 FE의 주소 상수를 버전 없이 맞춤(`serverConfig.ts` `API_ROOT = '/api'`, `API_VERSION` 삭제, 개발용 가짜 서버의 옛 `/api/v2` 받기 삭제). 디스코드 Redirect 예시(`infra/compose/env.example`)와 통합 점검의 Redirect 검사(`tools/platform/integration_test.sh`)를 `…/api/auth/social/discord/callback`으로. 주소는 REST·WS 27개로 겹치는 것과 버전이 붙은 것이 없다. 검증: BE 기본 시험 180개(건너뜀 13) 실패 0·빌드 성공, MySQL 통합 13개 통과, FE 1025개 중 1024개 통과(`recordTimezone` 1개는 PC 언어 설정의 오전/AM 차이로 develop에서도 같음)·`tsc`·빌드 통과, Python은 numpy·joblib·tzdata가 없어 27개가 불러오기 오류(이 PC 환경 문제, 그 밖의 실패 없음). 배포 때 Discord Portal Redirects·서버 `POSEGOOD_DISCORD_REDIRECT_URI`·Cloudflare `auth-rate-limit` 경로를 새 주소로 바꾸고, 옛 데스크톱 설치판 처리는 [FE 제안서](fe/fe-server-proposal.md) 요구 10에서 정한다 |

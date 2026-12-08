@@ -119,12 +119,6 @@ class RealtimeContractTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             schema.validate(dict(alert, kind="decision"))
 
-    def test_feature_batches_are_bounded(self):
-        frame = load(WS_EXAMPLES / "legacy/ws-features.json")
-        for items in ([], frame["items"] * 31):
-            with self.subTest(size=len(items)), self.assertRaises(ValidationError):
-                validator("realtime-ws.schema.json").validate(dict(frame, items=items))
-
     def test_nested_event_must_belong_to_the_message_session(self):
         for name in ("episodes-decision.json",):
             payload = copy.deepcopy(self.example(name))

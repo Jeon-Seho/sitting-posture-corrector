@@ -130,11 +130,11 @@ function baseGap() {
 
 function score(interval) {
   if (interval.phase !== 'running') return null
-  const usable = interval.frames.filter((f) => f.p && f.valid !== false && f.p[0][2] >= 0.65 && f.p[7][2] >= 0.65 && f.p[8][2] >= 0.65)
-  const gaps = usable.map((f) => headGap(f.p[0], f.p[7], f.p[8])).filter((g) => g !== null)
+  const p = interval.p
+  if (!p || p[0][2] < 0.65 || p[7][2] < 0.65 || p[8][2] < 0.65) return null
+  const gap = headGap(p[0], p[7], p[8])
   const base = baseGap()
-  if (!gaps.length || !base) return null
-  const gap = gaps.reduce((a, b) => a + b, 0) / gaps.length
+  if (gap === null || !base) return null
   // 기준보다 코가 어깨 쪽으로 15% 내려오면 확률 1.
   return Math.max(0, Math.min(1, ((base - gap) / base) / 0.15))
 }
@@ -217,6 +217,7 @@ server.on('upgrade', (req, socket) => {
     let m
     try { m = JSON.parse(text) } catch { return close('bad_message') }
     if (m.type === 'hello') {
+      if (m.purpose !== 'measure' || 'schema_version' in m) return close('bad_message')
       // 연결 때 한 번만 확인한다(BE ADR 0031). 측정 중 만료돼도 끝까지 간다.
       if (!tokenValid(m.access_token)) return close('unauthorized')
       session = sessions.get(m.session_id)
@@ -225,21 +226,17 @@ server.on('upgrade', (req, socket) => {
     }
     if (!session) return close('bad_message')
     if (m.type === 'features') {
-      // 구형(`items[]`·`frames[]`)과 신형(평탄화, 팀장 계약안 11/18)을 모양으로 구분해 둘 다 받는다.
-      // 판정은 구형 모양으로 맞춰 한다. 신형 `unmeasurable`은 running 구간의 판정 불가로 센다.
-      const intervals = m.items ?? [{
-        ...m, phase: m.phase === 'unmeasurable' ? 'running' : m.phase,
-        frames: m.t_ms === undefined ? [] : [{ t_ms: m.t_ms, p: m.p ?? null }],
-      }]
-      for (const interval of intervals) {
-        // 서버와 같은 순서: observation → (decision → alert) → progress. ack는 보내지 않는다(요구 4).
-        const out = []
-        judge(session, interval, out)
-        out.forEach(write)
-        if (session.t.total_ms - session.lastProgress >= 1000 || out.some((o) => o.type === 'decision')) {
-          session.lastProgress = session.t.total_ms
-          write({ type: 'progress', last_sequence: session.lastSequence, summary: summary(session), paused_reason: interval.phase === 'running' ? null : interval.phase })
-        }
+      if (['items', 'frames', 'valid', 'schema_version', 'feature_version'].some((field) => field in m)) {
+        return close('bad_message')
+      }
+      const interval = { ...m, phase: m.phase === 'unmeasurable' ? 'running' : m.phase }
+      // 서버와 같은 순서: observation → (decision → alert) → progress.
+      const out = []
+      judge(session, interval, out)
+      out.forEach(write)
+      if (session.t.total_ms - session.lastProgress >= 1000 || out.some((o) => o.type === 'decision')) {
+        session.lastProgress = session.t.total_ms
+        write({ type: 'progress', last_sequence: session.lastSequence, summary: summary(session), paused_reason: interval.phase === 'running' ? null : interval.phase })
       }
       return
     }

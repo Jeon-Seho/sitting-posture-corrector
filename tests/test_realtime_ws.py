@@ -58,12 +58,15 @@ class RealtimeWsV2Tests(unittest.TestCase):
         # v1 resume fields are gone (no reconnection, ADR 0024).
         self.rejects({**measure, "last_event_id": 0})
 
-    def test_legacy_features_carry_frames_and_only_false_validity(self):
-        features = load(EXAMPLES / "legacy/ws-features.json")
-        marked = copy.deepcopy(features)
-        marked["items"][0]["frames"][0]["valid"] = True
-        self.rejects(marked)
-        self.rejects({"type": "features", "items": []})
+    def test_removed_messages_are_rejected(self):
+        self.rejects({**self.example("hello-measure"), "schema_version": "2.0"})
+        frame = self.example("features")
+        del frame["type"]
+        frame["frames"] = [{"t_ms": frame.pop("t_ms"), "p": frame.pop("p")}]
+        self.rejects({"type": "features", "items": [
+            {**frame, "schema_version": "3.0", "feature_version": "keypoints-9-v1"}
+        ]})
+        self.rejects({"type": "ack", "last_sequence": 42})
 
     def test_observation_reason_follows_validity(self):
         valid = self.example("observation")

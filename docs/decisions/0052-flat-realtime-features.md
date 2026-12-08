@@ -38,9 +38,11 @@
 
 ## 결과
 
+2026-12-08: 앱 송신은 #172·#176에서 반영했고, 서버·개발용 가짜 서버의 호환 지원을 [계획 0099](../plans/completed/0099-realtime-message-simplification.md)에서 종료했다.
+
 - 코드: `frontend/src/features/session/realtime/frames.ts`(`FrameBatcher`), `frontend/src/features/session/live/LiveSession.ts`(`hello`, `send`), 개발용 가짜 서버 `frontend/scripts/fake-server.mjs`(구형·신형 모두 받음, `ack` 없음).
 - 시험: `frames.test.ts`(평탄화 필드, 빈 구간, 같은 시각, 늦은 프레임, `rest`·`away`), `LiveSession.test.ts`, `useSyntheticCamera.test.tsx`.
-- **운영 서버는 #143부터 구형·신형을 함께 받는다.** 그래서 앱만 배포해도 되고, 되돌리기는 Vercel 이전 배포로 한다. 서버의 구형 입력 받기는 이 앱이 운영에 나가고 옛 연결이 사라진 뒤 팀장과 정해 지운다([FE 제안서](../design/fe/fe-server-proposal.md) 요구 13).
+- **운영 서버는 #143에서 구형·신형을 함께 받도록 했다.** 이 호환 기간을 활용해 신형 FE를 먼저 적용한다([FE 제안서](../design/fe/fe-server-proposal.md) 요구 13).
 - 고개 돌린 프레임이 채점되므로, 서버의 지금 규칙 점수로는 고개를 돌린 동안 흐트러짐으로 나올 수 있다. ML 판별이 붙기 전까지의 한계다.
 - 계약 파일(`contracts/realtime/*`, 새 `frames/posture-frame.schema.json`)과 BE 명세는 팀장 PR #143(ADR 0053)에서 바꿨다. FE 명세는 이 판에 맞췄다.
 - 응답(`observation`·B1·B2·S4·R1·W1)의 `schema_version`과 서버 안쪽 버전은 FE 제안서 요구 13에서 따로 정한다.

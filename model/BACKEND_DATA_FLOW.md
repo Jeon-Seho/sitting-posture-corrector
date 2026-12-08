@@ -2,7 +2,7 @@
 
 이 문서는 프런트의 키포인트가 추론·판정을 거쳐 화면으로 돌아오는 흐름을 정리한다. 아래 숫자와 UUID는 **합성 예시**다.
 
-RF 통합 브랜치에서 `local`의 `POST /infer`와 Kafka `posture.features`는 현재 프레임 한 장과 기준 자세 좌표를 공통으로 받는다. 기본 모델은 `local`의 규칙 점수와 Kafka의 [100배 증강 프레임 RF](pretrained/frame-rf-100x/README.md)다. [통합 계획 0103](../docs/plans/active/0103-kafka-frame-rf-integration.md) · [RF 설계 기록 0104](../docs/plans/active/0104-frame-rf-service-inference.md)
+현재 서비스에서 `local`의 `POST /infer`와 Kafka `posture.features`는 현재 프레임 한 장과 기준 자세 좌표를 공통으로 받는다. 기본 모델은 `local`의 규칙 점수와 Kafka의 [100배 증강 프레임 RF](pretrained/frame-rf-100x/README.md)다. [통합 계획 0103](../docs/plans/completed/0103-kafka-frame-rf-integration.md) · [RF 설계 기록 0104](../docs/plans/completed/0104-frame-rf-service-inference.md)
 
 ## 1. RF 통합 브랜치의 local 서비스 경로
 
@@ -57,7 +57,7 @@ RF 통합 브랜치에서 `local`의 `POST /infer`와 Kafka `posture.features`�
 - 각 점은 `[x, y, visibility]`다. 좌표는 화면 크기 대비 값이며 y는 아래로 증가한다. 좌표 자체는 미러링하지 않는다.
 - 점 순서는 MediaPipe 인덱스 **0, 2, 5, 7, 8, 9, 10, 11, 12**: 코, 양 눈, 양 귀, 양 입꼬리, 양 어깨다. 입꼬리는 입 개폐량이 아니라 얼굴 높이 특징에 쓰인다.
 - 영상 자체는 보내지 않는다. 추적할 수 없는 프레임은 `p: null`로 보낸다.
-- 기준 자세(9점 평균)는 측정 시작 S1 `PUT /sessions/{id}` 본문 `baseline`에 싣는다(2026-12-01 계획 0107, 별도 등록 `POST /baselines`는 2026-12-02 삭제). 상세 형식과 허용 범위는 [프레임 계약](../contracts/realtime/frames/posture-frames.schema.json), [WebSocket 계약](../contracts/realtime/realtime-ws.schema.json)을 따른다.
+- 기준 자세(9점 평균)는 측정 시작 S1 `PUT /sessions/{id}` 본문 `baseline`에 싣는다(2026-12-01 계획 0107, 별도 등록 `POST /baselines`는 2026-12-02 삭제). 상세 형식과 허용 범위는 [프레임 계약](../contracts/realtime/frames/posture-frame.schema.json), [WebSocket 계약](../contracts/realtime/realtime-ws.schema.json)을 따른다.
 
 ### 1-2. API 서버 → 추론 서버: 프레임과 기준 9점
 

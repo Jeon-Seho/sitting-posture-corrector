@@ -4,7 +4,7 @@
 - 담당: frontend(klaod-tech)
 - 시작일: 2026-12-01
 - 브랜치: `feat/fe-baseline-per-measurement`
-- 관련: [ADR 0055](../../decisions/0055-baseline-per-measurement.md), [ADR 0021](../../decisions/0021-app-sends-information-server-judges.md)(앱은 좌표를 보내고 서버가 판정), [계획 0103](0103-kafka-frame-rf-integration.md)(Kafka 프레임 RF), [FE 제안서 할 일 11](../../design/fe/fe-server-proposal.md)(테스트용 판정 기록)
+- 관련: [ADR 0055](../../decisions/0055-baseline-per-measurement.md), [ADR 0021](../../decisions/0021-app-sends-information-server-judges.md)(앱은 좌표를 보내고 서버가 판정), [계획 0103](../completed/0103-kafka-frame-rf-integration.md)(Kafka 프레임 RF), [FE 제안서 할 일 11](../../design/fe/fe-server-proposal.md)(테스트용 판정 기록)
 
 ## 문제와 완료 기준
 
