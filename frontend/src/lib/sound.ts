@@ -5,8 +5,32 @@
  * Until the clip is loaded (or if it cannot be), the old beep still plays, so no alert is silent.
  */
 const ALERT_URL = '/sounds/posture-alert.mp3'
-/** The clip is loud as mastered; this keeps it gentle next to the screen alert. */
-const ALERT_VOLUME = 0.6
+/**
+ * Alert volume 0–100 from 설정 → 알림 (12/08). Kept on this device until the server stores it
+ * (FE 제안서 요구 16). 60 is the default: the clip is loud as mastered.
+ */
+export const DEFAULT_SOUND_VOLUME = 60
+const VOLUME_KEY = 'posegood.alertVolume'
+export const clampVolume = (value: number) => Math.round(Math.min(100, Math.max(0, Number.isFinite(value) ? value : DEFAULT_SOUND_VOLUME)))
+
+export function soundVolume(): number {
+  try {
+    const saved = globalThis.localStorage?.getItem(VOLUME_KEY)
+    return saved === null || saved === undefined ? DEFAULT_SOUND_VOLUME : clampVolume(Number(saved))
+  } catch {
+    return DEFAULT_SOUND_VOLUME
+  }
+}
+
+export function setSoundVolume(value: number) {
+  const volume = clampVolume(value)
+  try {
+    globalThis.localStorage?.setItem(VOLUME_KEY, String(volume))
+  } catch (caughtError) {
+    console.error('[lib/sound.ts:setSoundVolume] Operation failed', caughtError)
+  }
+  return volume
+}
 
 let context: AudioContext | null = null
 let clip: AudioBuffer | null = null
@@ -39,19 +63,21 @@ export async function enableSound() {
 
 export function playCorrection() {
   if (!context || context.state !== 'running') return false
+  if (soundVolume() === 0) return true
   const gain = context.createGain()
   gain.connect(context.destination)
   if (clip) {
     const source = context.createBufferSource()
     source.buffer = clip
-    gain.gain.value = ALERT_VOLUME
+    gain.gain.value = soundVolume() / 100
     source.connect(gain)
     source.start()
     return true
   }
   const tone = context.createOscillator()
   tone.frequency.value = 660
-  gain.gain.setValueAtTime(0.08, context.currentTime)
+  // The beep was 0.08 at the old fixed level; it follows the same volume (60 → 0.08).
+  gain.gain.setValueAtTime(Math.max(0.0001, 0.08 * soundVolume() / DEFAULT_SOUND_VOLUME), context.currentTime)
   gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.22)
   tone.connect(gain)
   tone.start()

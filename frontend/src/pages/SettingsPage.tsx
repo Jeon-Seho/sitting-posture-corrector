@@ -9,6 +9,7 @@ import { useDesktopLaunch } from '../features/desktop/useDesktopLaunch'
 import { CameraPicker, camerasHidden } from '../features/camera/CameraPicker'
 import type { CameraController } from '../hooks/useCamera'
 import { activateModal, trapTab } from '../features/dialog/modalFocus'
+import { clampVolume, enableSound, playCorrection, setSoundVolume, soundVolume } from '../lib/sound'
 
 const sections = [
   { id: 'appearance', label: '화면', title: '화면 설정', icon: GearSix },
@@ -136,6 +137,73 @@ function Slider({
         </span>
       </div>
     </div>
+  )
+}
+
+/**
+ * 알림 소리 크기 (12/08): a 0–100 slider with a number box beside it that shows the value and
+ * takes typing. Like the rule sliders, it saves once when the drag or typing ends, then plays the
+ * alert at the new volume so the user hears what they picked.
+ */
+function SoundVolume() {
+  const [volume, setVolume] = useState(soundVolume)
+  const [draft, setDraft] = useState<string | null>(null)
+  const [dragging, setDragging] = useState<number | null>(null)
+  const shown = dragging ?? volume
+  const save = (next: number) => {
+    const saved = setSoundVolume(next)
+    setVolume(saved)
+    void enableSound().then(playCorrection).catch((caughtError) => {
+      console.error('[pages/SettingsPage.tsx:SoundVolume] Operation failed', caughtError)
+    })
+  }
+  const commitSlider = () => {
+    if (dragging === null) return
+    setDragging(null)
+    if (dragging !== volume) save(dragging)
+  }
+  const commitBox = () => {
+    if (draft === null) return
+    setDraft(null)
+    if (draft.trim() === '') return
+    const next = clampVolume(Number(draft))
+    if (next !== volume) save(next)
+  }
+  return (
+    <Row name="알림 소리 크기" desc="자세 알림 소리의 크기예요. 바꾸면 그 크기로 한 번 들려드려요.">
+      <div className="setting-control sound-volume">
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          value={shown}
+          onChange={(e) => setDragging(Number(e.target.value))}
+          onPointerUp={commitSlider}
+          onKeyUp={commitSlider}
+          onBlur={commitSlider}
+          aria-label="알림 소리 크기"
+        />
+        <label className="sound-volume-box">
+          <input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={100}
+            step={1}
+            value={draft ?? String(shown)}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commitBox}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+              if (e.key === 'Escape') { setDraft(null); e.currentTarget.blur() }
+            }}
+            aria-label="알림 소리 크기 숫자"
+          />
+          <span aria-hidden="true">%</span>
+        </label>
+      </div>
+    </Row>
   )
 }
 
@@ -293,6 +361,7 @@ export function SettingsPage({
                     />
                   </Row>
                 )}
+                <SoundVolume />
               </Card>
               {rulesUnavailable ? <Card title="자세 알림 기준">
                 <p className="profile-text" role="status">서버의 알림 기준을 불러오지 못했어요.</p>
