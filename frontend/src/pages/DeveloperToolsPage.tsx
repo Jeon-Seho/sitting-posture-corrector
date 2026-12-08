@@ -15,6 +15,7 @@ import type { CameraController } from '../hooks/useCamera'
 import { ErrorPage, ERROR_PAGES } from './ErrorPage'
 import { desktopBridge } from '../features/desktop/bridge'
 import { resetAppDownloadBar } from '../features/desktop/AppDownloadBar'
+import { enableSound, playCorrection } from '../lib/sound'
 import { AccountFlowPreview, AccountMailStatus } from '../features/auth/AccountFlowPreview'
 import { useAppearance } from '../features/appearance/theme'
 
@@ -86,6 +87,9 @@ export function DeveloperToolsPage({ camera, hasHistory, onHasHistory, onCollect
       </Group>
       <Group id="alerts">
         <AlertPreview />
+        <DeveloperRow name="알림 소리" real description="자세가 흐트러졌을 때 나는 소리를 실제와 같은 방법으로 들려줘요.">
+          <button className="btn btn-sm dev-go" aria-label="알림 소리 들어 보기" onClick={() => { void enableSound().then(playCorrection) }}>들어 보기</button>
+        </DeveloperRow>
         <DeveloperRow name="측정 중 응답 없음" description="측정 중 인터넷이 끊기거나 서버 응답이 5초 넘게 없을 때 측정 화면을 덮는 안내예요. 30초가 지나면 측정을 마쳐요.">
           <select className="dev-row-select" aria-label="응답 없음 종류" value={silentKind} onChange={event => setSilentKind(event.target.value as typeof silentKind)}><option value="measure_offline">인터넷 끊김</option><option value="measure_server">서버 응답 없음</option></select>
           <button className="btn btn-sm dev-go" aria-label="측정 중 응답 없음 재현" onClick={() => setSilentPreview(true)}>재현</button>
