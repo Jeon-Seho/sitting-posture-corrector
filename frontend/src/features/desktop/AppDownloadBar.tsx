@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AppleLogo, DownloadSimple, WindowsLogo } from '@phosphor-icons/react'
-import { X } from '../../components/icons'
+import { AppleLogo, DownloadSimple, WindowsLogo, X } from '@phosphor-icons/react'
 import { desktopBridge } from './bridge'
 
 /**
@@ -74,28 +73,31 @@ export function AppDownloadBar() {
   }
   return (
     <aside className="app-bar" aria-label="PoseGood 앱 다운로드">
-      {open ? (
-        <div className="app-bar-choices">
-          <span className="app-bar-lead">PoseGood 앱 받기</span>
-          <a className="app-bar-link" href={APP_DOWNLOADS.windows} download>
-            <WindowsLogo size={16} weight="fill" aria-hidden="true" />
-            Windows
-          </a>
-          <span className="app-bar-sep" aria-hidden="true">|</span>
-          <a className="app-bar-link" href={APP_DOWNLOADS.mac} download>
-            <AppleLogo size={16} weight="fill" aria-hidden="true" />
-            Mac
-          </a>
-        </div>
-      ) : (
-        <button type="button" className="app-bar-open" onClick={() => setOpen(true)}>
-          <DownloadSimple size={16} weight="bold" aria-hidden="true" />
-          이곳을 클릭해서 앱을 다운받으세요
+      <div className="app-bar-card">
+        <span className="app-bar-badge" aria-hidden="true">
+          <DownloadSimple size={15} weight="bold" />
+        </span>
+        {open ? (
+          <div className="app-bar-choices">
+            <span className="app-bar-lead">PoseGood 앱 받기</span>
+            <a className="app-bar-link" href={APP_DOWNLOADS.windows} download>
+              <WindowsLogo size={15} weight="fill" aria-hidden="true" />
+              Windows
+            </a>
+            <a className="app-bar-link" href={APP_DOWNLOADS.mac} download>
+              <AppleLogo size={15} weight="fill" aria-hidden="true" />
+              Mac
+            </a>
+          </div>
+        ) : (
+          <button type="button" className="app-bar-open" onClick={() => setOpen(true)}>
+            이곳을 클릭해서 앱을 다운받으세요
+          </button>
+        )}
+        <button type="button" className="app-bar-close" aria-label="앱 다운로드 안내 닫기" onClick={close}>
+          <X size={15} weight="bold" aria-hidden="true" />
         </button>
-      )}
-      <button type="button" className="btn btn-quiet btn-icon btn-sm app-bar-close" aria-label="앱 다운로드 안내 닫기" onClick={close}>
-        <X size={16} weight="bold" />
-      </button>
+      </div>
     </aside>
   )
 }

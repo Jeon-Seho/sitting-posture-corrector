@@ -2,9 +2,10 @@
  * Web only: the app download bar (features/desktop/AppDownloadBar.tsx).
  * It takes the top strip the desktop app keeps for its window buttons (--titlebar-h, 0 in a
  * browser), so every screen moves down by the bar instead of being covered by it.
+ * Colours come from the chosen theme (--primary*, set by features/appearance/theme.ts).
  */
 :root[data-app-bar] {
-  --titlebar-h: 40px;
+  --titlebar-h: 58px;
 }
 
 .app-bar {
@@ -12,23 +13,44 @@
   inset: 0 0 auto 0;
   z-index: 90;
   height: var(--titlebar-h);
+  padding: 10px 16px 0;
+  background: var(--bg);
+}
+
+.app-bar-card {
+  position: relative;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 10px;
   padding: 0 48px;
+  border-radius: var(--radius-md);
   background: var(--primary-tint);
-  color: var(--primary-ink);
-  border-bottom: 1px solid var(--primary-soft);
+  color: var(--ink);
   font-size: 14px;
   font-weight: 600;
+  animation: app-bar-in var(--dur-slow, 320ms) var(--ease-soft, ease-out) both;
+}
+
+@keyframes app-bar-in {
+  from { opacity: 0; transform: translateY(-6px); }
+}
+
+.app-bar-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
 .app-bar-open {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
   height: 100%;
-  padding: 0 12px;
+  padding: 0 4px;
   border: 0;
   background: none;
   color: inherit;
@@ -36,45 +58,91 @@
   cursor: pointer;
 }
 
+.app-bar-open::after {
+  /* The whole card is the button's target, not only the text. */
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
 .app-bar-open:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  color: var(--primary-ink);
+}
+
+.app-bar-open:focus-visible {
+  outline: none;
+}
+
+.app-bar-open:focus-visible::after {
+  outline: 2px solid var(--primary-ink);
+  outline-offset: 2px;
 }
 
 .app-bar-choices {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .app-bar-lead {
-  margin-right: 6px;
+  margin-right: 4px;
 }
 
 .app-bar-link {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
-  border-radius: 8px;
-  color: inherit;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 13px;
   text-decoration: none;
+  transition: background var(--dur-fast, 150ms) ease, transform var(--dur-fast, 150ms) ease;
 }
 
 .app-bar-link:hover {
-  background: var(--primary-soft);
+  background: var(--primary-press);
 }
 
-.app-bar-sep {
-  opacity: 0.5;
+.app-bar-link:active {
+  transform: scale(0.97);
 }
 
 .app-bar-close {
   position: absolute;
-  right: 8px;
+  z-index: 1;
+  right: 10px;
   top: 50%;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
   transform: translateY(-50%);
-  color: inherit;
+  transition: background var(--dur-fast, 150ms) ease;
+}
+
+.app-bar-close:hover {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--ink);
+}
+
+/* Black: the accent is almost the background, so the badge and buttons use the text colour. */
+:root[data-palette='black'] .app-bar-badge,
+:root[data-palette='black'] .app-bar-link {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+:root[data-palette='black'] .app-bar-link:hover {
+  background: var(--ink-2);
 }
 
 /* Push the screens down by the bar. */
@@ -103,4 +171,9 @@
     top: var(--titlebar-h);
     height: calc(100dvh - var(--titlebar-h));
   }
+}
+
+@media (max-width: 560px) {
+  .app-bar-card { padding: 0 40px 0 12px; justify-content: flex-start; font-size: 13px; }
+  .app-bar-lead { display: none; }
 }

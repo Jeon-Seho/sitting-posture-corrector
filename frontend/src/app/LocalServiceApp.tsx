@@ -791,7 +791,7 @@ export function LocalServiceApp({
         }
       >
         <label className="field">
-          이메일 또는 개발자 ID
+          이메일
           <ValidatedInput name="email" validationLabel="이메일"
             className="input"
             type="text"
