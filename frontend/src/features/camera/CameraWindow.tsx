@@ -27,17 +27,23 @@ function StreamPreview({ camera }: { camera: CameraController }) {
   return <video ref={preview} autoPlay muted playsInline aria-label="작은 창 웹캠 미리보기" />
 }
 
-/** The dot and words beside it: the posture of the running measurement (2026-10-20). */
-const STATUS_TEXT: Record<MeasurementStatus | 'camera' | 'demo', string> = {
+/** What the status dot means, for screen readers and the tooltip (2026-10-20). */
+const STATUS_WORDS: Record<MeasurementStatus | 'camera' | 'demo', string> = {
   camera: '카메라 사용 중',
   demo: 'PiP 예시 · 카메라 미사용',
   good: '바른 자세예요',
   caution: '자세가 흐트러지고 있어요',
   alert: '자세가 흐트러졌어요',
-  recovering: '좋아요, 그대로 있어 주세요',
+  recovering: '바른 자세로 복구하고 있어요',
   unknown: '자세를 확인할 수 없어요',
   paused: '쉬는 중',
 }
+
+/**
+ * Words shown beside the dot. Good and the confirmed alert show the dot only (12/08): the alert
+ * popup above the small window already says it, so the same words twice were just noise.
+ */
+const STATUS_TEXT: Record<MeasurementStatus | 'camera' | 'demo', string> = { ...STATUS_WORDS, good: '', alert: '' }
 
 type Controls = {
   status: MeasurementStatus | 'camera' | 'demo'
@@ -49,7 +55,7 @@ type Controls = {
   onClose: () => void
   measuring: boolean
   /** The draggable label; the native window is moved through its OS drag region. */
-  label: (text: string) => ReactNode
+  label: (text: string, words: string) => ReactNode
 }
 
 /**
@@ -59,7 +65,7 @@ type Controls = {
 function PipBar({ status, minimized, onMinimize, onExpand, onClose, measuring, label }: Controls) {
   return (
     <div className="camera-window-bar">
-      {label(STATUS_TEXT[status])}
+      {label(STATUS_TEXT[status], STATUS_WORDS[status])}
       <span className="camera-window-tools">
         <button aria-label={minimized ? '영상 보이기' : '최소화'} title={minimized ? '영상 보이기' : '최소화'} onClick={onMinimize}>
           {minimized ? <Square size={14} weight="bold" aria-hidden="true" /> : <Minus size={16} weight="bold" aria-hidden="true" />}
@@ -85,7 +91,7 @@ function WindowPreview({ camera, controls, demo = false }: { camera: CameraContr
       {!controls.minimized && (demo ? <div className="camera-window-demo" aria-label="카메라 없는 PiP 예시 화면">
         <ThemeIllustration kind="baseline" /><p>예시 화면 · 카메라를 사용하지 않아요</p>
       </div> : <StreamPreview camera={camera} />)}
-      <PipBar {...controls} label={(text) => <span className="camera-window-label" role="status">{text}</span>} />
+      <PipBar {...controls} label={(text, words) => <span className="camera-window-label" role="status" aria-label={words} title={words}>{text}</span>} />
     </section>
   )
 }
@@ -141,8 +147,8 @@ function FloatingPreview({ camera, controls }: { camera: CameraController; contr
         maxWidth: `calc(100vw - ${position.x + 8}px)`, maxHeight: `calc(100vh - ${position.y + 8}px)`,
       } : undefined}>
       {!controls.minimized && <StreamPreview camera={camera} />}
-      <PipBar {...controls} label={(text) => (
-        <button className="camera-window-drag" aria-label={`${text} · 방향키로 창 옮기기`} onKeyDown={keyboardMove}>
+      <PipBar {...controls} label={(text, words) => (
+        <button className="camera-window-drag" aria-label={`${words} · 방향키로 창 옮기기`} title={words} onKeyDown={keyboardMove}>
           <span role="status">{text}</span>
         </button>
       )} />
