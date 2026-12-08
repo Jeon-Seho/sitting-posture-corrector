@@ -36,7 +36,7 @@ import org.springframework.stereotype.Component;
  *   <li>삭제: 세션 종료·만료 때.</li>
  * </ul>
  *
- * <p>(계획 0109) 판정 전 점수 평활의 시정수({@code judge.smoothing-seconds}, 기본 0 = 끔)를 새 판정기마다 넘긴다.
+ * <p>(계획 0109) 판정 전 점수 평활의 시정수({@code judge.smoothing-seconds}, 기본 0.5초 임시값, 0 = 끔)를 새 판정기마다 넘긴다.
  * 복원한 판정기는 스냅샷에 적힌 값을 쓰고, 그 칸이 없는 예전 상태만 이 설정값을 쓴다.
  */
 @Component
@@ -91,7 +91,7 @@ public class JudgeRegistry {
 		double reminderSeconds,
 		@Value("${judge.threshold:0.7}")
 		double threshold,
-		@Value("${judge.smoothing-seconds:0}")
+		@Value("${judge.smoothing-seconds:0.5}")
 		double smoothingSeconds) {
 		this(sink, store, new JudgePolicy(Math.round(holdSeconds * 1000), Math.round(recoverySeconds * 1000),
 			Math.round(reminderSeconds * 1000), threshold), policies, System::currentTimeMillis,
