@@ -157,7 +157,7 @@ S3(세션 종료 `POST /sessions/{id}/end`)·R3(기록 삭제 `DELETE /records/{
 
 - **A2 가입:** 회원가입은 2단계다(① 약관 동의 ② 계정 정보, 여기서 A2). 자세 등록 단계는 12/01에 없앴다(ADR 0055). 필수 동의 5종(`AGE_14_OVER`·`TERMS`·`ACCOUNT_INFO`·`POSE_COORDINATES`·`MEASUREMENT_RECORD`, `document_version` `service-v2`)은 항상 보낸다. 선택 정보(`OPTIONAL_PROFILE`)에 동의했으면 목록에 더하고 `age`·`occupation`을 채우고, 비동의면 둘 다 `null`. 목록은 `features/auth/consents.ts`의 `consentPayload()`. 200이면 로그인된 상태라 홈(측정하기)으로 간다.
 - **A3·A4 로그인:** A3 200의 `access_token`을 메모리에 두고 홈으로 간다. R1을 받는다(기준 자세는 받지 않는다). 앱 시작 때는 A8 200 → A4로 로그인 화면을 건너뛴다. 측정 중 비밀번호 변경·탈퇴를 하면 서버가 WS를 `closed(unauthorized)`로 닫는다. `hello`에는 `access_token`이 필수다.
-- **W1·W2:** 프로필 화면은 저장 직전에 W1을 다시 받아 다른 화면에서 바뀌지 않았는지 확인하고, `profile`만 바꿔 W2로 보낸다. 설정 화면은 판정 기준을 바꿀 때마다 W1으로 최신 `profile`·`preferences`를 받아 그대로 두고 `rules`만 바꿔 W2로 보낸다(`features/storage/serverWorkspace.ts`). 연달아 바꾸면 마지막 요청의 결과만 쓴다. 저장에 실패하면 W1을 다시 받아 화면 값을 서버 값으로 되돌린다. 자세 알림(`alerts_on`)은 설정 화면에서 바꾸지 않는다. W2는 `{profile, rules, preferences}` 세 개를 모두 보내고 다음 측정부터 적용된다. W1 응답의 `records`는 읽지 않는다(기록은 R1). 서버가 이 칸을 빼기로 했다(FE 제안서 요구 11).
+- **W1·W2:** 프로필 화면은 저장 직전에 W1을 다시 받아 다른 화면에서 바뀌지 않았는지 확인하고, `profile`만 바꿔 W2로 보낸다. 설정 화면은 판정 기준을 바꿀 때마다 W1으로 최신 `profile`·`preferences`를 받아 그대로 두고 `rules`만 바꿔 W2로 보낸다(`features/storage/serverWorkspace.ts`). 연달아 바꾸면 마지막 요청의 결과만 쓴다. 저장에 실패하면 W1을 다시 받아 화면 값을 서버 값으로 되돌린다. 자세 알림(`alerts_on`)은 설정 화면에서 바꾸지 않는다. W2는 `{profile, rules, preferences}` 세 개를 모두 보내고 다음 측정부터 적용된다. W1 응답에는 `records`가 없다(12/02 서버에서 뺌, 기록은 R1).
 - **자세 등록:** 5.4. B1·B2는 12/01부터 부르지 않고, 서버에서도 12/02에 지웠다(ADR 0055, develop PR #174).
 - **S1:** `{policy, baseline}`(2026-12-01 [계획 0107](../../plans/active/0107-baseline-memory-only.md) — 그 전에는 `{policy, baseline_id}`). `policy`는 W1에서 받은 판정 기준을 ms로(1장), `baseline`은 이번 측정 직전에 앱이 낸 관절 9개 평균(`{nose:{x,y}, …}`, B1 `landmarks`와 같은 모양, 5.4). 서버는 이 좌표를 그 측정 동안만 메모리에 둔다(ADR 0055). 응답을 받은 순간이 `t_ms` 0이다. 알림 여부는 서버가 계정 값을 세션에 고정해 `alert` 전송으로 정한다. 응답을 못 받으면 같은 UUID·같은 본문으로 다시 보낸다.
 - **S4:** 측정 중 WS가 끊기면 서버가 마지막으로 받은 구간 끝에서 세션을 끝내고(BE `RealtimeHandler.afterConnectionClosed`), `ready` 5초를 넘기면 서버가 끝낸다. 세션은 WS로만 끝난다(REST 종료 S3는 지웠다, D-88). 남는 틈: S1은 됐는데 WS가 열리지 않았거나 `hello` 전에 끊기면 서버가 그 세션을 모른 채 열어 둔다(메모리에서만 6시간 뒤 빼고 DB 행은 `ended_at` NULL, `LiveSessions.evict`). 닫는 규칙은 아키텍처 v5.6에 BE 일(끝나지 않은 세션 행)로 남아 있지만, FE는 드문 경우라 요청하지 않기로 했다(11/16, 앱은 시작 실패를 오류 화면으로 처리). S4는 `end` 뒤 5초 안에 `closed`가 없을 때, 또는 `end` 뒤 WS가 먼저 닫혔을 때 바로 한 번.
@@ -640,7 +640,7 @@ refresh 쿠키로 새 access 토큰과 새 refresh 토큰을 받아 로그인을
 #### 시스템 처리
 
 1. 계정의 프로필, 판정 정책, 알림 설정, 동의 상태를 읽는다.
-2. 지금 서버는 기록 목록(`records`, [R1](#api-r1)과 같은 형식)도 함께 만들어 담는다. 앱은 읽지 않고, 서버에서 빼기로 했다(FE 제안서 요구 11).
+2. 기록 목록(`records`)은 12/02부터 담지 않는다(FE 제안서 옛 요구 11). 기록은 [R1](#api-r1)로 받는다.
 
 #### Response
 
