@@ -94,7 +94,7 @@
       ],
       "language": "1042",
       "include": "electron/installer.nsh",
-      "artifactName": "PoseGood-Setup-${version}.${ext}"
+      "artifactName": "PoseGood-Setup.${ext}"
     },
     "portable": {
       "artifactName": "PoseGood.exe"

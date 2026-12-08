@@ -5,6 +5,7 @@ import App from './app/ServiceApp'
 import { AppErrorBoundary } from './pages/ErrorPage'
 import { markDesktopShell } from './features/desktop/bridge'
 import { TitleBar } from './features/desktop/TitleBar'
+import { AppDownloadBar } from './features/desktop/AppDownloadBar'
 import { TipLayer } from './components/TipLayer'
 import './styles.css'
 import { initializeAppearance } from './features/appearance/theme'
@@ -22,6 +23,7 @@ async function start() {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <TitleBar />
+      <AppDownloadBar />
       <AppErrorBoundary><App /></AppErrorBoundary>
       <TipLayer />
     </StrictMode>,

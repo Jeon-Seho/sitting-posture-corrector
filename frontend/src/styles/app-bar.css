@@ -1,0 +1,283 @@
+/*
+ * Web only: the app download bar (features/desktop/AppDownloadBar.tsx).
+ * It takes the top strip the desktop app keeps for its window buttons (--titlebar-h, 0 in a
+ * browser), so every screen moves down by the bar instead of being covered by it.
+ * Colours come from the chosen theme (--primary*, set by features/appearance/theme.ts).
+ */
+:root[data-app-bar] {
+  --titlebar-h: 58px;
+}
+
+.app-bar {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 90;
+  height: var(--titlebar-h);
+  padding: 10px 16px 0;
+  background: var(--bg);
+}
+
+.app-bar-card {
+  position: relative;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 48px;
+  border-radius: var(--radius-md);
+  background: var(--primary-tint);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  animation: app-bar-in var(--dur-slow, 320ms) var(--ease-soft, ease-out) both;
+}
+
+@keyframes app-bar-in {
+  from { opacity: 0; transform: translateY(-6px); }
+}
+
+.app-bar-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.app-bar-open {
+  height: 100%;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.app-bar-open::after {
+  /* The whole card is the button's target, not only the text. */
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.app-bar-open:hover {
+  color: var(--primary-ink);
+}
+
+.app-bar-open:focus-visible {
+  outline: none;
+}
+
+.app-bar-open:focus-visible::after {
+  outline: 2px solid var(--primary-ink);
+  outline-offset: 2px;
+}
+
+/* Download popup: centred over a dimmed page, about 60% of the window. */
+.app-download-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.42);
+  animation: app-download-fade 140ms ease-out both;
+}
+
+@keyframes app-download-fade {
+  from { opacity: 0; }
+}
+
+.app-download {
+  position: relative;
+  width: min(60vw, 980px);
+  min-width: min(560px, 100%);
+  height: min(60vh, 640px);
+  min-height: min(420px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 32px 36px 36px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+  animation: app-download-in 180ms var(--ease-soft, ease-out) both;
+}
+
+@keyframes app-download-in {
+  from { opacity: 0; transform: scale(0.97); }
+}
+
+.app-download-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.app-download-close:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.app-download-title {
+  margin: 0 0 14px;
+  font-size: 22px;
+}
+
+.app-download-choices {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  min-height: 0;
+}
+
+.app-download-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--primary-tint);
+}
+
+.app-download-art {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 120px;
+  color: var(--primary);
+}
+
+.app-download-art .app-mark {
+  /* One size for both marks, from the popup's height. */
+  width: clamp(88px, 15vh, 148px);
+  height: clamp(88px, 15vh, 148px);
+  filter: drop-shadow(0 6px 14px color-mix(in srgb, var(--primary) 28%, transparent));
+}
+
+.app-mark-bg {
+  fill: var(--primary);
+}
+
+.app-mark-fg {
+  fill: #ffffff;
+  /* A thin round-joined stroke softens the corners. */
+  stroke: #ffffff;
+  stroke-width: 0.45px;
+  stroke-linejoin: round;
+}
+
+:root[data-palette='black'] .app-mark-bg {
+  fill: var(--ink);
+}
+
+:root[data-palette='black'] .app-mark-fg {
+  fill: var(--bg);
+  stroke: var(--bg);
+}
+
+.app-download-name {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.app-download-button {
+  width: 100%;
+  justify-content: center;
+  gap: 8px;
+  text-decoration: none;
+}
+
+@media (max-width: 640px) {
+  .app-download { width: 100%; min-width: 0; height: auto; padding: 24px 20px; }
+  .app-download-choices { grid-template-columns: 1fr; }
+}
+
+.app-bar-close {
+  position: absolute;
+  z-index: 1;
+  right: 10px;
+  top: 50%;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: background var(--dur-fast, 150ms) ease;
+}
+
+.app-bar-close:hover {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--ink);
+}
+
+/* Black: the accent is almost the background, so the badge and buttons use the text colour. */
+:root[data-palette='black'] .app-bar-badge {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+:root[data-palette='black'] .app-download-art {
+  color: var(--ink);
+}
+
+
+/* Push the screens down by the bar. */
+:root[data-app-bar] .shell,
+:root[data-app-bar] .cover-page,
+:root[data-app-bar] .account-loading {
+  padding-top: var(--titlebar-h);
+}
+
+:root[data-app-bar] .main {
+  margin-top: 0;
+}
+
+:root[data-app-bar] .error-page {
+  margin-top: var(--titlebar-h);
+}
+
+@media (min-width: 861px) {
+  :root[data-app-bar] .sidebar {
+    height: calc(100dvh - var(--titlebar-h));
+  }
+}
+
+@media (min-width: 961px) {
+  :root[data-app-bar] .cover-hero {
+    top: var(--titlebar-h);
+    height: calc(100dvh - var(--titlebar-h));
+  }
+}
+
+@media (max-width: 560px) {
+  .app-bar-card { padding: 0 40px 0 12px; justify-content: flex-start; font-size: 13px; }
+}

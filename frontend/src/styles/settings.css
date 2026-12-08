@@ -456,3 +456,128 @@ textarea.input {
   color: var(--good-ink);
   font-weight: 700;
 }
+
+/* 알림 소리 크기 설정 (12/08): speaker 5% · slider 88% · number box 7%, on one line. */
+.sound-volume {
+  display: grid;
+  /* The ends keep room for the 40px button and 「100 %」; the slider takes the rest. */
+  grid-template-columns: max(40px, 5%) minmax(0, 1fr) max(62px, 7%);
+  align-items: center;
+  gap: 12px;
+}
+
+.sound-volume input[type='range'] {
+  width: 100%;
+  margin: 0;
+}
+
+.sound-volume-mute {
+  justify-self: start;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--primary-tint);
+  color: var(--primary-ink);
+  cursor: pointer;
+  transition: background var(--dur-fast, 150ms) ease, color var(--dur-fast, 150ms) ease;
+}
+
+.sound-volume-mute:hover {
+  background: color-mix(in srgb, var(--primary) 22%, var(--surface));
+}
+
+.sound-volume-mute[aria-pressed='true'] {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.speaker-mark {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  overflow: visible;
+}
+
+.speaker-body {
+  fill: currentColor;
+}
+
+.speaker-wave {
+  transition: opacity 180ms ease, transform 220ms var(--ease-soft, ease-out);
+  transform-box: fill-box;
+  transform-origin: left center;
+}
+
+.speaker-wave-2 {
+  transition-delay: 40ms;
+}
+
+.speaker-slash {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 260ms var(--ease-soft, ease-out);
+}
+
+.speaker-mark.is-muted .speaker-wave {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.speaker-mark.is-muted .speaker-slash {
+  stroke-dashoffset: 0;
+}
+
+.sound-volume-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 40px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--font-num);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.sound-volume-box:focus-within {
+  border-color: var(--primary-ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+
+.sound-volume-box input {
+  /* Room for 「100」 so the last 0 is never cut. */
+  width: 4ch;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.sound-volume-box input::-webkit-outer-spin-button,
+.sound-volume-box input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speaker-wave, .speaker-slash { transition: none; }
+}
