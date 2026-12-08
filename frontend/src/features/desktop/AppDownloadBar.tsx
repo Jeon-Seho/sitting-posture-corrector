@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AppleLogo, DownloadSimple, WindowsLogo, X } from '@phosphor-icons/react'
+import { DownloadSimple, X } from '@phosphor-icons/react'
 import { desktopBridge } from './bridge'
 
 /**
@@ -13,6 +13,32 @@ export const APP_DOWNLOADS = {
   windows: `${RELEASES}PoseGood-Setup.exe`,
   mac: `${RELEASES}PoseGood.dmg`,
 } as const
+
+/** Windows 11 mark: four equal squares. Both marks share one 24×24 box so they render the same size. */
+function WindowsMark() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <rect x="0" y="0" width="11.4" height="11.4" />
+      <rect x="12.6" y="0" width="11.4" height="11.4" />
+      <rect x="0" y="12.6" width="11.4" height="11.4" />
+      <rect x="12.6" y="12.6" width="11.4" height="11.4" />
+    </svg>
+  )
+}
+
+/** Apple mark outline from Simple Icons (CC0 data; the mark itself is Apple's trademark). */
+function AppleMark() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
+    </svg>
+  )
+}
+
+const PLATFORMS = [
+  { id: 'windows', name: 'Windows', Logo: WindowsMark },
+  { id: 'mac', name: 'Mac', Logo: AppleMark },
+] as const
 
 const HIDDEN_KEY = 'posegood.appDownloadBar.hidden'
 /** Developer tools fire this after clearing the hidden mark, to show the bar again. */
@@ -62,6 +88,16 @@ export function AppDownloadBar() {
     }
   }, [visible])
 
+  // The download popup closes on Esc, its X or a press on the dimmed backdrop.
+  useEffect(() => {
+    if (!open) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [open])
+
   if (!visible) return null
   const close = () => {
     try {
@@ -77,27 +113,36 @@ export function AppDownloadBar() {
         <span className="app-bar-badge" aria-hidden="true">
           <DownloadSimple size={15} weight="bold" />
         </span>
-        {open ? (
-          <div className="app-bar-choices">
-            <span className="app-bar-lead">PoseGood 앱 받기</span>
-            <a className="app-bar-link" href={APP_DOWNLOADS.windows} download>
-              <WindowsLogo size={15} weight="fill" aria-hidden="true" />
-              Windows
-            </a>
-            <a className="app-bar-link" href={APP_DOWNLOADS.mac} download>
-              <AppleLogo size={15} weight="fill" aria-hidden="true" />
-              Mac
-            </a>
-          </div>
-        ) : (
-          <button type="button" className="app-bar-open" onClick={() => setOpen(true)}>
-            이곳을 클릭해서 앱을 다운받으세요
-          </button>
-        )}
+        <button type="button" className="app-bar-open" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+          이곳을 클릭해서 앱을 다운받으세요
+        </button>
         <button type="button" className="app-bar-close" aria-label="앱 다운로드 안내 닫기" onClick={close}>
           <X size={15} weight="bold" aria-hidden="true" />
         </button>
       </div>
+      {open && (
+        <div className="app-download-backdrop" onClick={event => { if (event.target === event.currentTarget) setOpen(false) }}>
+          <div className="app-download" role="dialog" aria-modal="true" aria-labelledby="app-download-title">
+            <button type="button" className="app-download-close" aria-label="다운로드 창 닫기" onClick={() => setOpen(false)} autoFocus>
+              <X size={18} weight="bold" aria-hidden="true" />
+            </button>
+            <h2 className="app-download-title" id="app-download-title">PoseGood 앱 받기</h2>
+            <p className="app-download-lead">쓰는 컴퓨터에 맞는 설치 파일을 받으세요.</p>
+            <div className="app-download-choices">
+              {PLATFORMS.map(({ id, name, Logo }) => (
+                <section className="app-download-choice" key={id}>
+                  <div className="app-download-art" aria-hidden="true"><Logo /></div>
+                  <div className="app-download-name">{name}</div>
+                  <a className="btn btn-primary app-download-button" href={APP_DOWNLOADS[id]} download onClick={() => setOpen(false)}>
+                    <DownloadSimple size={18} weight="bold" aria-hidden="true" />
+                    {name}용 다운로드
+                  </a>
+                </section>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </aside>
   )
 }

@@ -79,36 +79,125 @@
   outline-offset: 2px;
 }
 
-.app-bar-choices {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+/* Download popup: centred over a dimmed page, about 60% of the window. */
+.app-download-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.42);
+  animation: app-download-fade 140ms ease-out both;
 }
 
-.app-bar-lead {
-  margin-right: 4px;
+@keyframes app-download-fade {
+  from { opacity: 0; }
 }
 
-.app-bar-link {
-  display: inline-flex;
-  align-items: center;
+.app-download {
+  position: relative;
+  width: min(60vw, 980px);
+  min-width: min(560px, 100%);
+  height: min(60vh, 640px);
+  min-height: min(420px, 100%);
+  display: flex;
+  flex-direction: column;
   gap: 6px;
-  height: 30px;
-  padding: 0 14px;
+  padding: 32px 36px 36px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+  animation: app-download-in 180ms var(--ease-soft, ease-out) both;
+}
+
+@keyframes app-download-in {
+  from { opacity: 0; transform: scale(0.97); }
+}
+
+.app-download-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
   border-radius: 999px;
-  background: var(--primary);
-  color: var(--on-primary);
-  font-size: 13px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.app-download-close:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.app-download-title {
+  margin: 0;
+  font-size: 22px;
+}
+
+.app-download-lead {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.app-download-choices {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  min-height: 0;
+}
+
+.app-download-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--primary-tint);
+}
+
+.app-download-art {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 120px;
+  color: var(--primary);
+}
+
+.app-download-art svg {
+  /* One size for both marks, from the popup's height. */
+  width: clamp(64px, 11vh, 112px);
+  height: clamp(64px, 11vh, 112px);
+}
+
+.app-download-name {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.app-download-button {
+  width: 100%;
+  justify-content: center;
+  gap: 8px;
   text-decoration: none;
-  transition: background var(--dur-fast, 150ms) ease, transform var(--dur-fast, 150ms) ease;
 }
 
-.app-bar-link:hover {
-  background: var(--primary-press);
-}
-
-.app-bar-link:active {
-  transform: scale(0.97);
+@media (max-width: 640px) {
+  .app-download { width: 100%; min-width: 0; height: auto; padding: 24px 20px; }
+  .app-download-choices { grid-template-columns: 1fr; }
 }
 
 .app-bar-close {
@@ -135,15 +224,15 @@
 }
 
 /* Black: the accent is almost the background, so the badge and buttons use the text colour. */
-:root[data-palette='black'] .app-bar-badge,
-:root[data-palette='black'] .app-bar-link {
+:root[data-palette='black'] .app-bar-badge {
   background: var(--ink);
   color: var(--bg);
 }
 
-:root[data-palette='black'] .app-bar-link:hover {
-  background: var(--ink-2);
+:root[data-palette='black'] .app-download-art {
+  color: var(--ink);
 }
+
 
 /* Push the screens down by the bar. */
 :root[data-app-bar] .shell,
@@ -175,5 +264,4 @@
 
 @media (max-width: 560px) {
   .app-bar-card { padding: 0 40px 0 12px; justify-content: flex-start; font-size: 13px; }
-  .app-bar-lead { display: none; }
 }
