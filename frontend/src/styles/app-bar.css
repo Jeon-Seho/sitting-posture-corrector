@@ -188,15 +188,10 @@
   fill: var(--primary);
 }
 
-.app-mark-shadow {
-  fill: #000000;
-  opacity: 0.16;
-}
-
 .app-mark-fg {
-  fill: var(--on-primary);
+  fill: #ffffff;
   /* A thin round-joined stroke softens the corners. */
-  stroke: var(--on-primary);
+  stroke: #ffffff;
   stroke-width: 0.45px;
   stroke-linejoin: round;
 }
