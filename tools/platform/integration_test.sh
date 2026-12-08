@@ -129,10 +129,12 @@ if command -v git >/dev/null && git rev-parse --is-inside-work-tree >/dev/null 2
   else pass "저장소에 비밀값 파일 없음 (.env·사본)"; fi
 fi
 
-# .env 형식 점검: 숫자여야 하는 값(…_SECONDS/_SIZE/_CONCURRENCY/_PORT)에 다른 글자가 붙어 있지 않은지,
+# .env 형식 점검: 숫자여야 하는 값(…_SECONDS/_SIZE/_CONCURRENCY/_PORT, 정수. JUDGE_SMOOTHING_SECONDS만 소수 허용)에 다른 글자가 붙어 있지 않은지,
 # 파일 끝 줄바꿈이 있는지(없으면 echo >> 로 덧붙인 줄이 앞 줄에 붙음 — 2026-10-07 실제 장애 원인)
 if [ -f "$ENV_FILE" ]; then
-  BAD="$(grep -E '^[A-Z0-9_]+(_SECONDS|_SIZE|_CONCURRENCY|_PORT)=' "$ENV_FILE" | grep -vE '^[A-Z0-9_]+=[0-9]+[[:space:]]*$' | cut -d= -f1 | tr '\n' ' ')"
+  # (D-133) JUDGE_SMOOTHING_SECONDS(판정 전 점수 평활, 계획 0109)는 소수 초(기본 0.5)라 정수 검사에서 빼고 소수까지 허용
+  BAD="$(grep -E '^[A-Z0-9_]+(_SECONDS|_SIZE|_CONCURRENCY|_PORT)=' "$ENV_FILE" | grep -v '^JUDGE_SMOOTHING_SECONDS=' | grep -vE '^[A-Z0-9_]+=[0-9]+[[:space:]]*$' | cut -d= -f1 | tr '\n' ' ')"
+  BAD="$BAD$(grep -E '^JUDGE_SMOOTHING_SECONDS=' "$ENV_FILE" | grep -vE '^[A-Z0-9_]+=[0-9]+(\.[0-9]+)?[[:space:]]*$' | cut -d= -f1 | tr '\n' ' ')"
   if [ -n "$BAD" ]; then fail ".env 숫자 값 형식" "숫자가 아닌 값: $BAD"; else pass ".env 숫자 값 형식"; fi
   # (D-109) 같은 키가 두 번 있으면 마지막 줄이 쓰인다 — 앞 줄을 고쳐도 반영되지 않고, 정리하다 다른 값을 남기기 쉽다(11/24 서버 4개)
   DUP="$(grep -oE '^[A-Z_][A-Z0-9_]*=' "$ENV_FILE" | tr -d = | sort | uniq -d | tr '\n' ' ')"
