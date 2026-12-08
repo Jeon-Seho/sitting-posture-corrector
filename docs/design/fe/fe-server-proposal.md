@@ -165,7 +165,7 @@ FE(klaod-tech)가 직접 하는 일이다. 번호는 다른 문서가 가리키�
 
 ## 2. 지금 구조
 
-기준: develop `3ef07981`(2026-12-03, 아키텍처 v5.6). 운영 서버는 12/01부터 kafka 경로(`POSEGOOD_REALTIME_PIPELINE=kafka`, [계획 0104](../../plans/active/0104-frame-rf-service-inference.md))이고, 추론은 프레임 RF다([ADR 0054](../../decisions/0054-frame-rf-service-inference.md)). 경위·지난 진행 기록은 git 기록에 있다.
+기준: develop `3ef07981`(2026-12-03, 아키텍처 v5.6). 운영 서버는 12/01부터 kafka 경로(`POSEGOOD_REALTIME_PIPELINE=kafka`, [계획 0104](../../plans/completed/0104-frame-rf-service-inference.md))이고, 추론은 프레임 RF다([ADR 0054](../../decisions/0054-frame-rf-service-inference.md)). 경위·지난 진행 기록은 git 기록에 있다.
 
 ```
 브라우저 / 데스크톱 앱(Electron, 웹 주소를 엶)

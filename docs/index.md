@@ -24,8 +24,8 @@
 
 - [기준 자세를 측정할 때마다 등록하고, 가입은 두 단계로](plans/active/0106-baseline-per-measurement.md)(계획 0106, 12/01, FE): 측정마다 그 자리에서 기준을 등록하고 바로 측정, 끝나면 앱이 그 기준을 버린다. 가입 3단계 자세 등록 삭제. 앱은 B1을 부르지 않고 S1 `baseline`에 9점을 싣는다([ADR 0055](decisions/0055-baseline-per-measurement.md)). 서버 쪽은 계획 0107(#165)이고 운영에는 함께 배포한다.
 - [실시간 메시지 평탄화](plans/completed/0099-realtime-message-simplification.md)(계획 0099, 완료): FE가 버전 없는 hello와 평탄화 features를 송신하며 서버의 구형 입력 지원을 종료했다.
-- [프레임 RF 서비스 추론](plans/active/0104-frame-rf-service-inference.md)(계획 0104): RF 브랜치의 추론 설계와 검증 기록.
-- [Kafka 실시간 측정에 프레임 RF 연결](plans/active/0103-kafka-frame-rf-integration.md)(계획 0103): 공유 단일 프레임 계약, `local` 유지와 추론 앱·이미지 통합.
+- [프레임 RF 서비스 추론](plans/completed/0104-frame-rf-service-inference.md)(계획 0104, 완료): RF 브랜치의 추론 설계와 검증 기록.
+- [Kafka 실시간 측정에 프레임 RF 연결](plans/completed/0103-kafka-frame-rf-integration.md)(계획 0103, 완료): 공유 단일 프레임 계약, `local` 유지와 추론 앱·이미지 통합.
 
 웹캠 단일 앱, MySQL 이메일·비밀번호 계정, DB V2.6 저장과 API 안의 판정 엔진([ADR 0020](decisions/0020-single-api-decision-engine.md)), Compose·배포 자동화 설정의 코드가 있다.
 앱은 관절 좌표를 보내고 판정은 서버가 한다(아키텍처 v5.2, [ADR 0021](decisions/0021-app-sends-information-server-judges.md)). 앱(FE V3, 10/21)은 `/realtime`으로 측정한다([연동 명세](design/fe/api-ws-spec.md), ADR 0021 4절). 서버의 `/v1/realtime`은 develop에 합쳐진 뒤 BE가 정리한다.

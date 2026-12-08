@@ -2,7 +2,7 @@
 
 이 문서는 프런트의 키포인트가 추론·판정을 거쳐 화면으로 돌아오는 흐름을 정리한다. 아래 숫자와 UUID는 **합성 예시**다.
 
-RF 통합 브랜치에서 `local`의 `POST /infer`와 Kafka `posture.features`는 현재 프레임 한 장과 기준 자세 좌표를 공통으로 받는다. 기본 모델은 `local`의 규칙 점수와 Kafka의 [100배 증강 프레임 RF](pretrained/frame-rf-100x/README.md)다. [통합 계획 0103](../docs/plans/active/0103-kafka-frame-rf-integration.md) · [RF 설계 기록 0104](../docs/plans/active/0104-frame-rf-service-inference.md)
+현재 서비스에서 `local`의 `POST /infer`와 Kafka `posture.features`는 현재 프레임 한 장과 기준 자세 좌표를 공통으로 받는다. 기본 모델은 `local`의 규칙 점수와 Kafka의 [100배 증강 프레임 RF](pretrained/frame-rf-100x/README.md)다. [통합 계획 0103](../docs/plans/completed/0103-kafka-frame-rf-integration.md) · [RF 설계 기록 0104](../docs/plans/completed/0104-frame-rf-service-inference.md)
 
 ## 1. RF 통합 브랜치의 local 서비스 경로
 

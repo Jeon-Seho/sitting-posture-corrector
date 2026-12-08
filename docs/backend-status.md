@@ -85,9 +85,9 @@
 | 1단계 `ws` Kafka 연결 (`posegood.realtime.pipeline`) | PM | 구현됨. local 기본값, kafka 선택 시 발행·결과 구독 사용. 운영 활성화는 별도 확인 | `RealtimePipelineConfiguration`, `KafkaPipeline`, `KafkaResults` |
 | 2단계 API 결과 쓰기 중단·REST 정리 | DB/BE | Kafka 경로는 처리 서비스가 저장하고 API는 stored 확인 후 종료 전달·S4 조회. local 저장 경로는 유지하며 전환 완료와 구분 | `KafkaResults`, `SessionService.get`, `ClosedSessions` |
 | 4단계 API 안 판정 삭제, ADR 0020 대체 | 전원 | 후속 — local 경로·엔진 유지 | 0031 4단계 |
-| 좌표 적재 | DB/BE·DevOps | `posture.features` 원문 → J1 → `features.jsonl`. 추론에 사용한 현재 프레임과 기준 자세를 함께 보관 | [계획 0103](plans/active/0103-kafka-frame-rf-integration.md), [Kafka 명세](design/kafka-spec.md) |
+| 좌표 적재 | DB/BE·DevOps | `posture.features` 원문 → J1 → `features.jsonl`. 추론에 사용한 현재 프레임과 기준 자세를 함께 보관 | [계획 0103](plans/completed/0103-kafka-frame-rf-integration.md), [Kafka 명세](design/kafka-spec.md) |
 | 추론 DLQ | BE·DevOps | 실패 사유·원본 토픽·파티션·오프셋만 발행 | [Kafka 명세](design/kafka-spec.md#5-dlq-posturedlq) |
-| 기록 모델명 | BE | Kafka의 `POSEGOOD_KAFKA_RECORD_MODEL_VERSION`을 기록 조회에 사용. local은 HTTP 추론 설정을 참조 | [계획 0103](plans/active/0103-kafka-frame-rf-integration.md) |
+| 기록 모델명 | BE | Kafka의 `POSEGOOD_KAFKA_RECORD_MODEL_VERSION`을 기록 조회에 사용. local은 HTTP 추론 설정을 참조 | [계획 0103](plans/completed/0103-kafka-frame-rf-integration.md) |
 
 ### 2.6 FE 요청·배포 (V3 브랜치 기준)
 

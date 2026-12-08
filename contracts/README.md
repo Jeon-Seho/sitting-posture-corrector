@@ -68,7 +68,7 @@ Kafka 토픽의 운영 명세(파티션·키·컨슈머 그룹·DLQ·보존·시
 점 순서는 코·왼눈·오른눈·왼귀·오른귀·입 왼쪽·입 오른쪽·왼어깨·오른어깨다. 추론 본문에 \`schema_version\`은 없고, Kafka 공통 봉투의 스키마는 유지한다.
 
 - HTTP 개발용 기본값은 목업 규칙 점수다. RF 모드를 명시해 HTTP에서 모델을 시험할 수도 있다. Kafka 워커 기본값은 프레임 RF다.
-- RF는 유효한 단일 프레임의 6개 특징과 보정기를 사용한다. RF 점수 0.5는 기존 정책 임계값 0.7에 대응한다. RF 전처리 필터 제거 정책과 적용 상태는 [연동 계획 0103](../docs/plans/active/0103-kafka-frame-rf-integration.md)을 따른다.
+- RF는 유효한 단일 프레임의 6개 특징과 보정기를 사용한다. RF 점수 0.5는 기존 정책 임계값 0.7에 대응한다. RF 전처리 필터 제거 정책과 적용 상태는 [연동 계획 0103](../docs/plans/completed/0103-kafka-frame-rf-integration.md)을 따른다.
 - 결과는 [관측 계약](posture-observation.schema.json)을 따른다. \`unmeasurable\` 입력은 \`running\`·\`valid: false\`로 반환한다. HTTP는 추론 진단용 \`invalid_reason\`을 추가하고 Kafka 관측은 기존 형식을 유지한다.
 - [정상 요청](examples/inference/synthetic-inference-request.json), [측정 불가 요청](examples/inference/synthetic-inference-request-unmeasurable.json), [응답](examples/inference/synthetic-inference-response.json)은 합성 예시다. 옛 [변화량](feature-deltas.schema.json)은 과거 규칙 회귀 비교용이다.
 
