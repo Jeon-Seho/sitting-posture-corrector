@@ -19,7 +19,7 @@ export const APP_DOWNLOADS = {
  * halfway between centring the whole shape (leaf included) and centring the body alone.
  */
 const MARK_TRANSFORM = {
-  windows: 'translate(27 27) scale(1.9167)',
+  windows: 'translate(22.4 22.4) scale(2.3)',
   mac: 'translate(18.42 14.86) scale(2.61)',
 } as const
 
