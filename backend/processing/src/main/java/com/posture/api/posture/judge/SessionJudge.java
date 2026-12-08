@@ -42,6 +42,10 @@ import java.util.Set;
  * 같은 사유는 한 구간, 사유가 바뀌거나 측정 구간이 오면 끝, 세션 종료 때 열린 구간을 닫는다. 두 사건의 {@code onset_ms}는
  * 구간 시작, {@code timestamp_ms}는 시작(started)·끝(ended), {@code reason}은 사유, {@code deviation_type}은 none.
  * 사건 번호({@code event_id})는 다른 사건과 같은 순서를 쓴다.
+ *
+ * <p>(계획 0109) 판정 전 점수 평활: 측정 구간의 점수를 {@link ScoreSmoother}로 평활한 뒤 정책 threshold와 비교하고,
+ * 관측({@code observation})의 posture·점수도 그 값으로 낸다. 사건을 끊는 곳(제외 구간·누락·순번 끊김·종료)에서 비운다.
+ * 시정수가 0이면 원점수 그대로다. 스냅샷에는 {@code smoothing_ms}·{@code smoothed_score}를 선택 칸으로 넣는다(형식 번호 그대로).
  */
 public final class SessionJudge {
 
@@ -64,6 +68,10 @@ public final class SessionJudge {
 
 	private final String sessionId;
 	private final JudgePolicy policy;
+	private final ScoreSmoother smoother;
+	/** 방금 반영한 구간이 점수를 쓴 측정 구간이면 true. 그때 판정에 쓴 평활 점수가 {@link #currentScore}. */
+	private boolean scored;
+	private double currentScore;
 
 	// 시간 누적 (세션 기준 ms)
 	private long endMs;
@@ -104,8 +112,14 @@ public final class SessionJudge {
 	private long excludedEndMs;
 
 	public SessionJudge(String sessionId, JudgePolicy policy) {
+		this(sessionId, policy, 0);
+	}
+
+	/** {@code smoothingMs}: 판정 전 점수 평활의 시정수 τ(ms, 계획 0109). 0이면 평활하지 않는다. */
+	public SessionJudge(String sessionId, JudgePolicy policy, long smoothingMs) {
 		this.sessionId = sessionId;
 		this.policy = policy;
+		this.smoother = new ScoreSmoother(smoothingMs);
 	}
 
 	private static final List<String> EVENT_KEYS = List.of("schema_version", "session_id", "event_id", "kind",
@@ -178,6 +192,9 @@ public final class SessionJudge {
 		} else {
 			snapshot.put("excluded", null);
 		}
+		// (계획 0109) 선택 칸: 예전 판정기는 모르는 칸을 무시하므로 형식 번호를 올리지 않는다.
+		snapshot.put("smoothing_ms", smoother.timeConstantMs());
+		snapshot.put("smoothed_score", smoother.value());
 		return snapshot;
 	}
 
@@ -186,8 +203,15 @@ public final class SessionJudge {
 	 *
 	 * @throws IllegalArgumentException 버전이 다르거나 필수 값이 없을 때
 	 */
-	@SuppressWarnings("unchecked")
 	public static SessionJudge restore(Map<String, Object> snapshot) {
+		return restore(snapshot, 0);
+	}
+
+	/**
+	 * {@link #restore(Map)}와 같고, 평활 칸이 없는 예전 스냅샷(계획 0109 전)은 {@code defaultSmoothingMs}로 평활 상태가 빈 채 이어간다.
+	 */
+	@SuppressWarnings("unchecked")
+	public static SessionJudge restore(Map<String, Object> snapshot, long defaultSmoothingMs) {
 		if (snapshot == null || num(snapshot.get("v"), -1) != SNAPSHOT_VERSION) {
 			throw new IllegalArgumentException("스냅샷 버전이 다름: " + (snapshot == null ? null : snapshot.get("v")));
 		}
@@ -198,7 +222,10 @@ public final class SessionJudge {
 		JudgePolicy policy = new JudgePolicy(req(policyValues, "hold_ms"), req(policyValues, "recovery_ms"),
 			req(policyValues, "reminder_ms"),
 			policyValues.get("threshold") instanceof Number n ? n.doubleValue() : 0.7);
-		SessionJudge judge = new SessionJudge(sid, policy);
+		long smoothingMs = snapshot.get("smoothing_ms") instanceof Number n && n.longValue() >= 0
+			? n.longValue() : defaultSmoothingMs;
+		SessionJudge judge = new SessionJudge(sid, policy, smoothingMs);
+		judge.smoother.restore(snapshot.get("smoothed_score") instanceof Number n ? n.doubleValue() : null);
 		judge.endMs = req(snapshot, "end_ms");
 		judge.validMs = req(snapshot, "valid_ms");
 		judge.normalMs = req(snapshot, "normal_ms");
@@ -296,6 +323,7 @@ public final class SessionJudge {
 		currentDeviationType = DEVIATION_TYPES.contains(observation.deviationType())
 			? observation.deviationType() : "unspecified";
 		long durationMs = observation.durationMs();
+		scored = false;
 		if (!"running".equals(observation.phase()) || !observation.valid()) {
 			String reason = "running".equals(observation.phase()) ? "unmeasurable" : observation.phase();
 			interrupt(reason, observation.startMs(), emitted);
@@ -308,7 +336,10 @@ public final class SessionJudge {
 			}
 		} else {
 			closeExcluded(emitted);
-			boolean candidate = observation.collapseProbability() >= policy.threshold();
+			// 계획 0109: 임계값과 비교하기 전에 평활한다(τ 0이면 원점수 그대로).
+			currentScore = smoother.apply(observation.collapseProbability(), durationMs);
+			scored = true;
+			boolean candidate = currentScore >= policy.threshold();
 			endMs = observation.endMs();
 			if (candidate && holdMs == 0) {
 				onsetMs = observation.startMs();
@@ -415,6 +446,7 @@ public final class SessionJudge {
 		policyValues.put("reminder_ms", policy.reminderMs());
 		policyValues.put("threshold", policy.threshold());
 		view.put("policy", policyValues);
+		view.put("smoothing_ms", smoother.timeConstantMs());
 		view.put("ended", ended);
 		view.put("active", active != null);
 		view.put("last_sequence", lastSequence);
@@ -460,6 +492,7 @@ public final class SessionJudge {
 		active = null;
 		holdMs = 0;
 		recoveryMs = 0;
+		smoother.reset();
 	}
 
 	/**
@@ -517,10 +550,12 @@ public final class SessionJudge {
 	/**
 	 * (D-57) 방금 반영한 구간의 관측. 유효하면 good·bad·점수와 이어진 시간(반영한 뒤의 값 — 확정 규칙이 세는 것과 같음),
 	 * 아니면 null·0. 회복 쪽은 열린 사건이 있을 때만 센다(사건이 없으면, 이 구간에서 회복이 확정돼 닫혔어도 0).
+	 * 점수는 판정에 쓴 평활 점수다(계획 0109, τ 0이면 원점수).
 	 */
 	private Map<String, Object> observationBody(JudgeObservation observation) {
 		boolean judged = observation.valid();
-		boolean bad = observation.collapseProbability() >= policy.threshold();
+		double score = scored ? currentScore : observation.collapseProbability();
+		boolean bad = score >= policy.threshold();
 		Map<String, Object> body = new LinkedHashMap<>();
 		body.put("sequence", observation.sequence());
 		body.put("start_ms", observation.startMs());
@@ -528,7 +563,7 @@ public final class SessionJudge {
 		body.put("phase", observation.phase());
 		body.put("valid", judged);
 		body.put("posture", judged ? (bad ? "bad" : "good") : null);
-		body.put("collapse_probability", judged ? observation.collapseProbability() : null);
+		body.put("collapse_probability", judged ? score : null);
 		body.put("hold_ms", judged ? holdMs : 0L);
 		body.put("recovery_ms", judged && active != null ? recoveryMs : 0L);
 		return body;

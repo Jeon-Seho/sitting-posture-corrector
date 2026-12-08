@@ -68,6 +68,7 @@
 |---|---|---|---|
 | 세션 REST (`PUT`·`GET`) | DB/BE | 구현됨. `/metadata`(S5)·`DELETE`(S6)는 2026-10-28, 종료 `/end`(S3)는 2026-11-12 삭제(앱은 WS `end`로 끝냄) | `session/SessionController.java`, [계획 0062](plans/active/0062-remove-unused-apis.md) |
 | 판정 엔진 (붕괴·회복·재알림) | DB/BE | 구현됨 (Kafka 전환 뒤 삭제 예정) | `engine/`, `SessionEngineTest.java`, ADR 0020 |
+| 판정 전 점수 평활(시간 기반 지수 평활, local `posegood.realtime.score-smoothing`·kafka 처리 서비스 `judge.smoothing-seconds`) | DB/BE | 구현됨·**기본 꺼짐**(τ 0) — τ는 재생 평가 뒤 ADR 0056 | `engine/ScoreSmoother.java`, 처리 서비스 `judge/ScoreSmoother.java`, `judge-cases.json`, [계획 0109](plans/active/0109-judge-score-smoothing.md) |
 | `/v1/realtime` WebSocket | DB/BE | 삭제함 (develop PR #65) — 코드·계약 `realtime-ws.v1`·예시·시험. nginx 경로·infra 안내도 2026-11-09 삭제(D-72, 3장) | `api-spec.md` 10장, `7034f0e` |
 | `/realtime` 서버 시각 전달: `ready.started_at`, `closed.ended_at`(끝나기 전에 닫히면 null) | DB/BE | local·Kafka 경로 구현됨. Kafka는 stored 확인 뒤 종료 전달 | [ADR 0028](decisions/0028-server-time-for-baseline-registration.md) 3번, `realtime/RealtimeHandler.java`, `RealtimeHandlerTest` |
 | `/realtime` WebSocket 입력 | DB/BE | 버전 없는 hello·평탄화 features와 구형 hello·items 입력 호환 구현. ack 미전송. 추론 입력은 unmeasurable·p: null, 판정에는 running·valid: false | `realtime/RealtimeHandler.java`, `RealtimeHandlerTest.java`, [ADR 0024](decisions/0024-session-ends-on-lost-connection.md) |
@@ -211,6 +212,7 @@
 | 2026-12-01 | 계획 0062 3단계: 앱이 11/30부터 부르지 않는 A6 비밀번호 변경 `PUT /auth/password` 삭제(앱은 메일 코드 재설정 `/auth/password-reset/*`로 바꿈). `AuthController.password`·`AccountService.changePassword`·`AccountContracts.PasswordChange`·`IdentityGuard`의 경로 삭제. MySQL 시험: 로그인 철회·실시간 연결 닫기 확인을 탈퇴로, 재설정 코드 무효 확인을 탈퇴로 옮기고 경로 삭제 확인에 추가 | `refactor/repo-remove-password-change-api` |
 | 2026-12-02 | 계획 0107 마무리(계획 0062 4단계 뒤): DB V3.1 — migration 022로 `monitor_session.baseline_posture_id`와 `baseline_posture` 삭제, `schema_V3_1.sql`. API `SchemaVerifier`는 기준 자세 테이블을 보지 않아 V3.0·V3.1 모두에서 시작, 처리 서비스는 목표 판 V3.1(V3.0이면 022 경고), J3는 기준 자세 단계 삭제(남은 행은 FK-04 CASCADE). 시험 DB·Compose는 V3.1. 운영은 이 백엔드·J3 배포 → 022 |
 | 2026-12-03 | 계획 0108 io-api 패키지 경계 정리(DevOps 「모놀리스 구축 정리」 공지 요청, **동작 변경 없음**): ① `policy` — `PolicyValues`(옛 `ThresholdPolicyRepository.Values`)·공개 `ThresholdPolicyService` 추가, 저장소는 package-private. ② `account` — `Account` record 분리, `AccountService.optionalProfileConsent`·`updateSettings`(잠금·트랜잭션·검사·저장 순서 그대로), `WorkspaceService`는 계정·동의 저장소를 쓰지 않음. ③ `session` — 끝난 세션 SQL을 `workspace/ClosedSessions`에서 공개 조회 `session/ClosedSessionRows`로 옮김. 세션 SQL의 `threshold_policy` JOIN을 빼고 정책은 서비스로 읽음(세션 하나 찾을 때 쿼리 +1, 기록 목록은 정책 ID마다 한 번). 남은 예외: 시작 스키마 검사 `system/SchemaVerifier`는 모든 테이블을 읽음, 저장소 7개(`account` 6개·`SessionRepository`)는 public이지만 다른 패키지에서 쓰는 곳은 없음(grep 확인, 그중 4개는 MySQL 통합 시험이 직접 씀). 검증: 기본 검사 통과(api·processing 336개, 실패 0), MySQL 포함 통합 33개 통과 | `refactor/backend-api-package-boundaries`(PR #180, 12/07 병합) |
+| 2026-12-08 | 계획 0109 2단계: 두 판정기에 판정 전 점수 평활(기본 꺼짐), 관측 4.0 점수가 평활 값, Redis 스냅샷 선택 칸 2개(형식 번호 그대로), 공용 판정 사례 4개 추가. `check-backend` 통과(API 223·처리 80) |
 
 ### 2026-11-22 최종 검토 승인과 목적별 커밋
 

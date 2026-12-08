@@ -42,6 +42,8 @@ J1은 추론에 쓰인 `posture.features` 원문을 `features.jsonl`에 보관�
   `unmeasurable`→UNMEASURABLE, `missing`→MISSING). 앱은 받기만 하고 표시하지 않는다.
 - 팀 API 판정(`backend/api` `engine/`)과 이 계약의 판정이 같은 결과를 내는지는 [동등성 시험 데이터](parity/)로 확인한다(T-15):
   `judge-cases.json`(관측열 → 사건·요약·제외 구간), `inference-cases.json`(특징 입력 → 관측).
+  사례의 `smoothing_ms`는 판정 전 점수 평활의 시정수다(없으면 0, [계획 0109](../../docs/plans/active/0109-judge-score-smoothing.md)).
+  판정기가 내는 `observation`의 점수는 평활 점수이고, `posture.inference`의 점수는 추론 원점수다.
 - 판정은 사건이 없어도 **약 1초마다 `progress`**(`last_sequence`까지 반영한 요약)를 낸다. 사건은 변화만 알리므로,
   이것이 없으면 사건 사이에 화면의 측정 시간·유지율이 멈춘다. `last_sequence`는 줄어들지 않는다.
 - **사건은 그 사건이 반영된 `progress`보다 먼저 낸다.** 앱은 요약의 횟수(이탈·알림)와 사건 목록이 맞는지 검사한다.
