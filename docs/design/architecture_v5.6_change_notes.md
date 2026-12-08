@@ -1,6 +1,6 @@
 # 아키텍처 v5.6 변경 안내
 
-> 최종 갱신: 2026-12-03 · DevOps/BE (v5.6 — 운영 판정 경로 kafka(D-99), 모델 서버 .117 RF 추론(D-31·#153), DB V3.0 기준 자세 메모리 보관(#165), 메일 코드·가입 인증, J1 실제 세션 적재(D-77), CD 구성(D-09, #168) · 12/03 보완: DB V3.1(022 — 기준 자세 테이블·세션 기준 칸 삭제, #177)·B1·B2 삭제(#174)·구조 이름 · 12/08 보완: DB V3.2(023 — 계정 알림 소리 크기, #190))
+> 최종 갱신: 2026-12-08 · DevOps/BE (v5.6 — 운영 판정 경로 kafka(D-99), 모델 서버 .117 RF 추론(D-31·#153), DB V3.0 기준 자세 메모리 보관(#165), 메일 코드·가입 인증, J1 실제 세션 적재(D-77), CD 구성(D-09, #168) · 12/03 보완: DB V3.1(022 — 기준 자세 테이블·세션 기준 칸 삭제, #177)·B1·B2 삭제(#174)·구조 이름 · 12/08 보완: DB V3.2(023 — 계정 알림 소리 크기, #190))
 > 구성도·연결표: [자세 분석 플랫폼 아키텍처 외부 원본](https://claude.ai/artifact/ToNH9pTwBDWbjTsg3iZpVX)(12/02 v5.6으로 다시 게시)
 > 저장소 문서: [스택별 역할](architecture_v5.6_stack_roles.md) · [아키텍처](../architecture.md) · [결정 이력](../decisions/) · [API 명세](api-spec.md) · [FE 연동 명세](fe/api-ws-spec.md) · [Kafka 명세](kafka-spec.md) · [실시간 계약](../../contracts/realtime/README.md) · [Spark 배치](../../bigdata/README.md) · [배포](../../infra/deploy/README.md) · [모델 서버](../../infra/model-server/README.md)
 > 이 문서가 인용한 저장소 밖 원문(`결정기록.md`·`파이프라인_구축현황.md` 등)은 아래 [외부 원본 참조](#외부-원본-참조)에서 확인한다. 이 파일은 `architecture_v5.5_change_notes.md`(11/22판)를 대신합니다(12/02).

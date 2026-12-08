@@ -1,6 +1,6 @@
 # 아키텍처 v5.6 스택별 역할
 
-> 최종 갱신: 2026-12-03 · DevOps/BE (v5.6 — 운영 판정 경로 kafka D-99, 모델 서버 .117 RF 추론 D-31·#153, DB V3.0 기준 자세 메모리 보관 #165, CD 구성 #168 · 12/03 보완: DB V3.1·B1·B2 삭제·구조 이름 · 12/08 보완: DB V3.2 알림 소리 크기) · 연결 번호(①~㉙)는 [아키텍처 v5.6 외부 원본](https://claude.ai/artifact/ToNH9pTwBDWbjTsg3iZpVX)의 연결표와 같습니다.
+> 최종 갱신: 2026-12-08 · DevOps/BE (v5.6 — 운영 판정 경로 kafka D-99, 모델 서버 .117 RF 추론 D-31·#153, DB V3.0 기준 자세 메모리 보관 #165, CD 구성 #168 · 12/03 보완: DB V3.1·B1·B2 삭제·구조 이름 · 12/08 보완: DB V3.2 알림 소리 크기) · 연결 번호(①~㉙)는 [아키텍처 v5.6 외부 원본](https://claude.ai/artifact/ToNH9pTwBDWbjTsg3iZpVX)의 연결표와 같습니다.
 > 바꾼 점은 [변경 안내](architecture_v5.6_change_notes.md), 저장소 밖 원문은 [외부 원본 참조](architecture_v5.6_change_notes.md#외부-원본-참조)를 확인합니다. 지금 동작은 저장소 코드와 [Kafka 명세](kafka-spec.md)·[실시간 계약](../../contracts/realtime/README.md), 배포는 [infra/deploy](../../infra/deploy/README.md)이고, `ws_구축가이드_PM.md`는 설계 참고용입니다. 이 파일은 `architecture_v5.5_stack_roles.md`(11/22판)를 대신합니다(12/02).
 
 바깥(앱·팀원 PC)과는 API로만, 서버 안 서비스끼리는 Kafka로만 주고받습니다. 각 서비스는 자기 담당 테이블만 DAO로 씁니다. 적재·분석은 cron이 Spark 배치(J1·J2·J3)를 실행해 HDFS 사용자별 폴더에 둡니다.
