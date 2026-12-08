@@ -10,18 +10,19 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * 시작할 때 DB V3.0 이상(V3.0·V3.1)의 저장 계약을 확인한다.
+ * 시작할 때 DB V3.2의 저장 계약을 확인한다.
  *
  * API는 테이블을 만들거나 고치지 않는다. 스키마와 시드는 DB 담당 절차로 적용한다
- * (V3.0 → V3.1은 마이그레이션 022, V2.9 → V3.0은 021, V2.8 → V2.9는 020, V2.7 → V2.8은 018·019. V2.6 이하 DB는
- * 마이그레이션 없이 `schema_V3_1.sql`로 다시 만든다).
+ * (V3.1 → V3.2는 마이그레이션 023, V3.0 → V3.1은 022, V2.9 → V3.0은 021, V2.8 → V2.9는 020, V2.7 → V2.8은 018·019.
+ * V2.6 이하 DB는 마이그레이션 없이 `schema_V3_2.sql`로 다시 만든다).
+ * 알림 소리 크기(`user_account.alert_sound_volume`, 023)를 읽고 쓰므로 V3.1 DB에서는 시작하지 않는다. 운영은 023 적용 →
+ * 이 API 배포 순서를 지킨다. 그 전 API는 023 뒤에도 그대로 시작한다(칼럼에 기본값 60, 계획 0110).
  * 비밀번호는 V2.8부터 `local_credential`에서 읽고 쓰므로 V2.7 DB에서는 시작하지 않는다(계획 0096).
  * 비밀번호 재설정 6자리 코드는 V2.9 `password_reset_token.code_hash`·`attempt_count`(020)에 두므로 V2.8 DB에서도
  * 시작하지 않는다(계획 0101). 세션 행은 기준 자세 칸(`monitor_session.baseline_posture_id`)을 비워 두므로(NULL, 기준 좌표는
  * 측정 동안 메모리에만 — 계획 0107) 그 칸이 NOT NULL인 V2.9 DB에서도 시작하지 않는다. 운영은 021 적용 → 이 API 배포 순서를
- * 지킨다. 칼럼이 없어도(022 뒤) 된다.
- * 기준 자세 테이블(`baseline_posture`)은 쓰지 않아 확인하지 않는다. V3.0(테이블 있음)과 V3.1(022로 테이블·세션의 기준 칼럼을
- * 지움) 모두에서 시작하므로 운영은 이 API 배포 → 022 순서로 한다(그 전 API는 022 뒤 시작하지 않는다).
+ * 지켰다. 칼럼이 없어도(022 뒤) 된다.
+ * 기준 자세 테이블(`baseline_posture`)은 쓰지 않아 확인하지 않는다(022에서 테이블·세션의 기준 칼럼을 지움).
  * `email_verification_token`(019)은 코드 방식 칼럼(`code_hash`·`attempt_count`·`verified_at`)까지 확인한다. 2026-11-23 전의
  * 링크 방식 019를 적용한 개발 DB는 그 표를 지우고 새 019를 다시 적용한다(운영에는 적용 전이었다).
  * `SPRING_SESSION`·`SPRING_SESSION_ATTRIBUTES`는 V2.6부터 쓰지 않아 확인하지 않는다(DB에는 남겨 둠).
@@ -60,10 +61,11 @@ public class SchemaVerifier implements ApplicationRunner {
 		"client_record");
 	/** V2.4에서 지운 컬럼. 남아 있으면 V2.3 이하 DB다(마이그레이션 없이 다시 만든다). */
 	static final List<String> RETIRED_COLUMNS = List.of("feature_archive.row_count");
-	/** 안내 문구: V2.7~V2.9 DB는 migration으로 올리고, 그보다 오래된 DB는 다시 만든다. 022는 이 API 배포 뒤에 적용해도 된다. */
-	private static final String HOW = " (V2.9 DB: apply migration 021; V2.8 DB: apply migrations 020 and 021;"
-		+ " V2.7 DB: apply migrations 018 to 021; then 022 when ready;"
-		+ " V2.6 or older DB: rebuild it with schema_V3_1.sql, database/README.md)";
+	/** 안내 문구: V2.7~V3.1 DB는 migration으로 올리고, 그보다 오래된 DB는 다시 만든다. */
+	private static final String HOW = " (V3.1 DB: apply migration 023; V3.0 DB: apply migrations 022 and 023;"
+		+ " V2.9 DB: apply migrations 021 to 023; V2.8 DB: apply migrations 020 to 023;"
+		+ " V2.7 DB: apply migrations 018 to 023;"
+		+ " V2.6 or older DB: rebuild it with schema_V3_2.sql, database/README.md)";
 
 	private final JdbcTemplate jdbc;
 
@@ -83,7 +85,7 @@ public class SchemaVerifier implements ApplicationRunner {
 		}
 		var missing = TABLES.stream().filter(table -> !present.contains(table.toLowerCase(Locale.ROOT))).toList();
 		if (!missing.isEmpty()) {
-			throw new IllegalStateException("database schema V3.0 is not applied; missing " + missing + HOW);
+			throw new IllegalStateException("database schema V3.2 is not applied; missing " + missing + HOW);
 		}
 		var retired = RETIRED.stream().filter(table -> present.contains(table.toLowerCase(Locale.ROOT))).toList();
 		if (!retired.isEmpty()) {
@@ -91,7 +93,7 @@ public class SchemaVerifier implements ApplicationRunner {
 				"database has tables removed in V2.0/V2.1 " + retired + "; rebuild it (database/README.md)");
 		}
 		for (var required : List.of(
-			"user_account.sound_alert_enabled",
+			"user_account.sound_alert_enabled", "user_account.alert_sound_volume",
 			"daily_stat.min_until_collapse_sec", "daily_stat.max_until_collapse_sec",
 			"user_consent.document_version", "correction_alert.attempted_at",
 			"refresh_token.token_hash", "refresh_token.rotated_at", "refresh_token.revoked_at",
@@ -101,21 +103,21 @@ public class SchemaVerifier implements ApplicationRunner {
 			"password_reset_token.code_hash", "password_reset_token.attempt_count")) {
 			var parts = required.split("\\.");
 			if (!hasColumn(parts[0], parts[1])) {
-				throw new IllegalStateException("database schema V3.0 is not applied; missing " + required + HOW);
+				throw new IllegalStateException("database schema V3.2 is not applied; missing " + required + HOW);
 			}
 		}
 		// 세션 INSERT는 기준 자세 칸을 넣지 않는다. NOT NULL이면(V2.9 이하) 측정 시작이 SQL 오류로 실패한다.
 		if (hasColumn("monitor_session", "baseline_posture_id")
 			&& !nullable("monitor_session", "baseline_posture_id")) {
 			throw new IllegalStateException(
-				"database schema V3.0 is not applied; monitor_session.baseline_posture_id is NOT NULL" + HOW);
+				"database schema V3.2 is not applied; monitor_session.baseline_posture_id is NOT NULL" + HOW);
 		}
 		for (var removed : RETIRED_COLUMNS) {
 			var parts = removed.split("\\.");
 			if (hasColumn(parts[0], parts[1])) {
 				throw new IllegalStateException(
-					"database schema V3.0 is not applied; " + removed
-						+ " was removed in V2.4; rebuild it with schema_V3_1.sql (database/README.md)");
+					"database schema V3.2 is not applied; " + removed
+						+ " was removed in V2.4; rebuild it with schema_V3_2.sql (database/README.md)");
 			}
 		}
 	}

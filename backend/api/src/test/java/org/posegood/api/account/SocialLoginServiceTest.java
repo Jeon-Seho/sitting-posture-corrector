@@ -53,7 +53,7 @@ class SocialLoginServiceTest {
 	}
 
 	private static Account account(long id, boolean active, String hash) {
-		return new Account(id, "user" + id + "@example.test", hash, PROFILE, active, 1, true);
+		return new Account(id, "user" + id + "@example.test", hash, PROFILE, active, 1, true, 60);
 	}
 
 	/** 시작 후 Discord가 돌려보낸 것처럼 콜백을 부른다. */

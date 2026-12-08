@@ -725,6 +725,47 @@ class MySqlIntegrationTest {
 		assertTrue(records.get(0).get("server").get("view").get("ended").asBoolean());
 	}
 
+	/**
+	 * 알림 소리 크기(V3.2 {@code user_account.alert_sound_volume}, 계획 0110): 새 계정 60 → 저장한 값이 W1에 나오고,
+	 * W2에서 칸을 빼면 그대로이며, 범위 밖이면 400이고 DB 값은 바뀌지 않는다.
+	 */
+	@Test
+	void alertSoundVolumeIsSavedOnTheAccount() throws Exception {
+		var api = client();
+		api.register(email());
+		var workspace = api.get("/workspace").body();
+		assertEquals(60, workspace.get("preferences").get("alert_sound_volume").asInt());
+		var update = ((ObjectNode)workspace).deepCopy();
+		update.remove(List.of("schema_version", "consents"));
+
+		((ObjectNode)update.get("preferences")).put("alert_sound_volume", 30);
+		var saved = api.put("/workspace", update);
+		assertEquals(200, saved.status());
+		assertEquals(30, saved.body().get("preferences").get("alert_sound_volume").asInt());
+		assertEquals(30, api.get("/workspace").body().get("preferences").get("alert_sound_volume").asInt());
+		assertEquals(30, alertSoundVolume(api.userId));
+
+		// 지금 앱처럼 칸 없이 저장해도(판정 기준·알림 켜기만 바꿈) 크기는 그대로다.
+		((ObjectNode)update.get("preferences")).remove("alert_sound_volume");
+		((ObjectNode)update.get("preferences")).put("alerts_on", false);
+		var withoutVolume = api.put("/workspace", update);
+		assertEquals(200, withoutVolume.status());
+		assertFalse(withoutVolume.body().get("preferences").get("alerts_on").asBoolean());
+		assertEquals(30, withoutVolume.body().get("preferences").get("alert_sound_volume").asInt());
+
+		((ObjectNode)update.get("preferences")).put("alerts_on", true).put("alert_sound_volume", 101);
+		var outOfRange = api.put("/workspace", update);
+		assertEquals(400, outOfRange.status());
+		assertEquals("INVALID_CONTRACT", outOfRange.body().get("code").asString());
+		assertEquals(30, alertSoundVolume(api.userId));
+		assertFalse(api.get("/workspace").body().get("preferences").get("alerts_on").asBoolean()); // 400이면 아무것도 안 바뀜
+	}
+
+	private int alertSoundVolume(String userId) {
+		return jdbc.queryForObject(
+			"SELECT alert_sound_volume FROM user_account WHERE user_account_id=?", Integer.class, userId);
+	}
+
 	@Test
 	void registrationConsentsAndOptionalProfileAge() throws Exception {
 		// 선택 정보 동의·철회(C1)는 2026-11-12 삭제했다. 가입 때 준 선택 정보 동의로 나이를 저장하고 나이 범위를 검사한다.

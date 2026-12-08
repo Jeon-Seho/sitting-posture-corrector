@@ -47,13 +47,16 @@ public class WorkspaceService {
 	 * 측정 기록은 넣지 않는다. 앱은 기록을 R1({@code GET /records})로 받는다(2026-12-02, 계획 0062 4단계).
 	 *
 	 * {@code alerts_on} is the 「자세 알림」 switch, `user_account.sound_alert_enabled` (V2.3).
+	 * {@code alert_sound_volume}은 알림 소리 크기 0~100, `user_account.alert_sound_volume`(V3.2, 계획 0110)이다.
 	 */
 	public ObjectNode get(long owner) {
 		var account = accounts.requireActive(owner);
 		var policy = policies.read(account.policyId());
 		ObjectNode result = (ObjectNode)json.tree(Map.of("schema_version", "2.0", "profile", account.profile()));
 		result.set("rules", RecordRebuild.rules(policy));
-		result.putObject("preferences").put("alerts_on", account.alertsEnabled());
+		result.putObject("preferences")
+			.put("alerts_on", account.alertsEnabled())
+			.put("alert_sound_volume", account.alertSoundVolume());
 		result.putObject("consents").put("optional_profile", accounts.optionalProfileConsent(owner));
 		return result;
 	}
@@ -62,6 +65,7 @@ public class WorkspaceService {
 	 * 설정 저장: 프로필, 판정 기준, 자세 알림.
 	 *
 	 * {@code PUT /workspace}는 {profile, rules, preferences} 전체를 받는다. 기록은 바꾸지 않는다.
+	 * {@code preferences.alert_sound_volume}만 선택이며 빠지면 저장된 값을 그대로 둔다(계획 0110 결정 3).
 	 */
 	public ObjectNode update(long owner, JsonNode body) {
 		RecordValidator.shape(body, Set.of("profile", "rules", "preferences"), Set.of());
@@ -75,8 +79,10 @@ public class WorkspaceService {
 			rules.get("realertSeconds").asDouble(),
 			rules.get("threshold").asDouble());
 		var profile = json.convert(body.get("profile"), AccountContracts.Profile.class);
-		boolean alerts = body.get("preferences").get("alerts_on").asBoolean();
-		accounts.updateSettings(owner, profile, values, alerts);
+		var preferences = body.get("preferences");
+		boolean alerts = preferences.get("alerts_on").asBoolean();
+		Integer volume = preferences.has("alert_sound_volume") ? preferences.get("alert_sound_volume").asInt() : null;
+		accounts.updateSettings(owner, profile, values, alerts, volume);
 		return get(owner);
 	}
 

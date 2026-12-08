@@ -46,7 +46,7 @@ import org.springframework.stereotype.Component;
  *   <li>지금 계정에 SELECT·INSERT·UPDATE·DELETE 권한이 있는지.</li>
  * </ul>
  *
- * <p>검사만 하고 아무것도 만들거나 고치지 않는다(스키마는 DB 담당의 {@code schema_V3_1.sql}·migration으로 만든다).
+ * <p>검사만 하고 아무것도 만들거나 고치지 않는다(스키마는 DB 담당의 {@code schema_V3_2.sql}·migration으로 만든다).
  * 결과가 나빠도 api-server는 그대로 뜬다. 앱 기동 직후 한 번 로그로 남기고, {@code GET /store/service-db}로 다시 확인한다.
  * 테이블 이름은 대소문자를 구분하지 않는다(Windows MySQL은 {@code lower_case_table_names=1}).
  */
@@ -260,7 +260,7 @@ public class ServiceSchemaVerifier {
 			result.put("specVersion", version);
 			if (missingCols.remove(V23_COLUMN)) {
 				problems
-					.add("V2.3 아님: " + V23_COLUMN + " 없음 (V2.5 이전 DB — schema_V3_1.sql로 다시 만듦, database/README.md 1장)");
+					.add("V2.3 아님: " + V23_COLUMN + " 없음 (V2.5 이전 DB — schema_V3_2.sql로 다시 만듦, database/README.md 1장)");
 			}
 			if (v23 && !v30) {
 				// migration은 V2.7부터만 남겼다(011~017 삭제)
@@ -269,7 +269,7 @@ public class ServiceSchemaVerifier {
 					: linkStyle019
 						? "email_verification_token을 지우고(DROP TABLE) 새 migration 019를 다시 적용한 뒤 020·021·022를 적용"
 					: v27 ? "migration 018·019·020·021·022를 적용"
-					: "migration으로 올릴 수 없음 — 필요한 데이터를 백업하고 schema_V3_1.sql로 다시 만듦";
+					: "migration으로 올릴 수 없음 — 필요한 데이터를 백업하고 schema_V3_2.sql로 다시 만듦";
 				problems.add(MIN_SPEC_VERSION + " 이상 아님(지금 " + version + "): " + how + " (database/README.md 1장)");
 			} else if (v30 && !v31) {
 				warnings.add(MIN_SPEC_VERSION + " — 이 서비스는 그대로 동작한다."
@@ -279,7 +279,7 @@ public class ServiceSchemaVerifier {
 				problems.add("판정 결과 저장에 쓸 컬럼 없음: " + missingCols);
 			}
 			if (!removedCols.isEmpty()) {
-				problems.add("V2.2에서 지운 컬럼이 남아 있음(예전 버전 DB — schema_V3_1.sql로 다시 만듦): " + removedCols);
+				problems.add("V2.2에서 지운 컬럼이 남아 있음(예전 버전 DB — schema_V3_2.sql로 다시 만듦): " + removedCols);
 			}
 
 			if (tables.contains("threshold_policy")

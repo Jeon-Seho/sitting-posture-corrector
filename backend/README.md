@@ -46,6 +46,8 @@ DB 스키마에는 관측·스냅샷 테이블이 없다(CR-04). 그래서 진�
 - 모든 `DATETIME(3)`은 KST다. JDBC 연결도 `connectionTimeZone=Asia/Seoul`이다. API 응답 시각은 UTC ISO-8601이다.
 - 알림 시도는 `(monitor_session_id,event_seq,attempted_at)`으로 저장한다. 전달 여부·억제 사유 컬럼은 없다.
 - 현재 앱 `alerts_on`은 `user_account.sound_alert_enabled`(기본 true, DB V2.6)에 대응한다. 기준 등록·재조회는 평균 좌표를 정본으로 사용한다.
+- 알림 소리 크기 `alert_sound_volume`(W1·W2 `preferences`, W2에서 선택)은 `user_account.alert_sound_volume`(0~100, 기본 60, DB V3.2)에 대응한다.
+  세션에 복사하지 않는다. API는 시작할 때 이 칼럼을 확인하므로 migration 023을 먼저 적용한다(계획 0110).
 - 앱 기록은 따로 저장하지 않는다(V2.1에서 `client_record` 삭제). `GET /records`는 닫힌 세션을 위 테이블에서 다시 만든다.
   사건 방향은 저장 칸이 없어 `unspecified`다([계약](../contracts/accounts.md)).
 - 로그인([ADR 0031](../docs/decisions/0031-jwt-access-refresh-login.md), `account/AuthTokens`): access 토큰(JWT HS256, 30분, `Authorization: Bearer`, 저장 안 함)과
@@ -129,7 +131,7 @@ MySQL 통합 시험은 기본 검사에 포함하지 않는다. Gradle 직접 �
    `POSEGOOD_TEST_MYSQL_URL`(기본 `jdbc:mysql://127.0.0.1:3306/`)·`POSEGOOD_TEST_MYSQL_USER`로 바꿀 수 있다. 계정은 데이터베이스를 만들고 지울 수 있어야 한다.
 2. 없으면 Docker로 Compose와 같은 MySQL 이미지 컨테이너를 잠시 띄운다.
 
-시험은 `posture_service_it_<임의값>` 데이터베이스를 `schema_V3_1.sql`과 시드로 만들고 끝나면 지운다(API는 V3.0 이상 DB에서만 시작한다 — 세션의 기준 칸이 있으면 NULL 허용이어야 함, 계획 0096·0101·0107. V3.1은 그 칸과 `baseline_posture`가 없다). 합성 계정·입력만 쓴다.
+시험은 `posture_service_it_<임의값>` 데이터베이스를 `schema_V3_2.sql`과 시드로 만들고 끝나면 지운다(API는 V3.2 DB에서만 시작한다 — `user_account.alert_sound_volume`이 있어야 함, 계획 0110. V3.1 DB는 migration 023을 먼저 적용한다). 합성 계정·입력만 쓴다.
 Gradle 직접 실행에서는 `-Pmysql-integration`이 실제 MySQL 시험을 켠다. `.cache/test-mysql-password`를 자동으로 읽거나 Docker MySQL을 자동 시작하지 않는다. Windows는 `backend\gradlew.bat`을 쓴다.
 
 ```sh
