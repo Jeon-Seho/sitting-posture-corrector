@@ -457,11 +457,11 @@ textarea.input {
   font-weight: 700;
 }
 
-/* 알림 소리 크기 설정 (12/08): speaker 5% · slider 85% · number box 10%, on one line. */
+/* 알림 소리 크기 설정 (12/08): speaker 5% · slider 88% · number box 7%, on one line. */
 .sound-volume {
   display: grid;
   /* The ends keep room for the 40px button and 「100 %」; the slider takes the rest. */
-  grid-template-columns: max(40px, 5%) minmax(0, 1fr) max(76px, 10%);
+  grid-template-columns: max(40px, 5%) minmax(0, 1fr) max(62px, 7%);
   align-items: center;
   gap: 12px;
 }
@@ -541,7 +541,7 @@ textarea.input {
   justify-content: center;
   gap: 2px;
   height: 40px;
-  padding: 0 10px;
+  padding: 0 6px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);

@@ -153,7 +153,7 @@ function SpeakerMark({ muted }: { muted: boolean }) {
 }
 
 /**
- * 알림 소리 크기 설정 (12/08): one line of speaker button (5%), slider (85%) and a number box (10%)
+ * 알림 소리 크기 설정 (12/08): one line of speaker button (5%), slider (88%) and a number box (7%)
  * that shows the value and takes typing. The speaker mutes (0) and unmutes back to the last
  * volume above 0. Like the rule sliders, it saves once when the drag or typing ends, then plays
  * the alert at the new volume so the user hears what they picked.
