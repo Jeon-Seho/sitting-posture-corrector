@@ -69,10 +69,7 @@ import tools.jackson.databind.JsonNode;
 public class RealtimeHandler extends TextWebSocketHandler {
 	private static final Logger log = LoggerFactory.getLogger(RealtimeHandler.class);
 	static final int MAX_BYTES = 64 * 1024;
-	private static final Set<String> HELLO_MEASURE = Set.of("type", "schema_version", "purpose", "session_id",
-		"access_token");
-	private static final Set<String> HELLO_FLAT = Set.of("type", "purpose", "session_id", "access_token");
-	private static final Set<String> FEATURES = Set.of("type", "items");
+	private static final Set<String> HELLO = Set.of("type", "purpose", "session_id", "access_token");
 	private static final Set<String> END = Set.of("type", "end_ms");
 	private static final String DAY_CHANGED = "day_changed";
 	/** kafka 경로: 마지막 ack 뒤(측정 중) 이 시간 동안 결과가 없으면 {@code stalled}(2026-10-26 ③). */
@@ -234,10 +231,7 @@ public class RealtimeHandler extends TextWebSocketHandler {
 	/** hello: 측정({@code purpose: measure})만 받는다. 확인 뒤 {@code ready}를 보낸다. */
 	private void hello(Channel channel, WebSocketSession socket, JsonNode frame) {
 		long started = System.nanoTime();
-		boolean legacy = exactly(frame, HELLO_MEASURE)
-			&& "2.0".equals(Json.text(frame.path("schema_version"), null));
-		if (!"measure".equals(Json.text(frame.path("purpose"), null))
-			|| (!legacy && !exactly(frame, HELLO_FLAT))) {
+		if (!exactly(frame, HELLO) || !"measure".equals(Json.text(frame.path("purpose"), null))) {
 			reject(channel);
 			return;
 		}
@@ -583,18 +577,9 @@ public class RealtimeHandler extends TextWebSocketHandler {
 	/** features의 구간 1개. 형식이 틀리거나 1개가 아니면 null. */
 	private FrameInterval interval(JsonNode frame) {
 		try {
-			FrameInterval interval;
-			if (frame.has("items")) {
-				var items = frame.path("items");
-				if (!exactly(frame, FEATURES) || !items.isArray() || items.size() != 1) {
-					return null;
-				}
-				interval = json.convert(items.get(0), FrameInterval.class);
-			} else {
-				interval = FrameInterval.readFlat(frame);
-			}
+			var interval = FrameInterval.readFlat(frame);
 			return validator.validate(interval).isEmpty() ? interval : null;
-		} catch (ApiError | IllegalArgumentException invalid) {
+		} catch (IllegalArgumentException invalid) {
 			return null;
 		}
 	}

@@ -102,13 +102,9 @@ class KafkaPipelineTest {
 	}
 
 	private static FrameInterval interval(long sequence, long startMs, long endMs) throws Exception {
-		var item = (ObjectNode)MAPPER.readTree(Files.readString(APP.resolve("legacy/ws-features.json")))
-			.get("items").get(0);
-		item.put("sequence", sequence).put("start_ms", startMs).put("end_ms", endMs);
-		var first = item.get("frames").get(0).deepCopy();
-		((ObjectNode)first).put("t_ms", startMs);
-		item.putArray("frames").add(first);
-		return JSON.convert(item, FrameInterval.class);
+		var message = (ObjectNode)MAPPER.readTree(Files.readString(APP.resolve("ws-features.json")));
+		message.put("sequence", sequence).put("start_ms", startMs).put("end_ms", endMs).put("t_ms", startMs);
+		return FrameInterval.readFlat(message);
 	}
 
 	private JsonNode message(int index) {
@@ -158,7 +154,7 @@ class KafkaPipelineTest {
 		var request = message(1).get("body");
 		assertEquals(JSON.tree(BASELINE.points().stream().map(point -> List.of(point.x(), point.y())).toList()),
 			request.get("baseline"));
-		assertEquals(JSON.tree(interval(0, 0, 100).lastFrame().p()), request.get("p"));
+		assertEquals(JSON.tree(interval(0, 0, 100).frame().p()), request.get("p"));
 		assertEquals(1, message(2).get("body").get("sequence").asLong());
 		assertEquals(600, message(3).get("body").get("end_ms").asLong());
 	}

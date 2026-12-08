@@ -13,8 +13,7 @@ AI 출력과 측정 조회의 기존 버전은 유지한다. 빅데이터 쪽 �
 Kafka 토픽과 실시간 WebSocket 메시지는 [실시간 전달 계약 초안](realtime/README.md)에 있다(팀 확인 전).
 Kafka 토픽의 운영 명세(파티션·키·컨슈머 그룹·DLQ·보존·시험용 입구)는 [Kafka 명세](../docs/design/kafka-spec.md)다. Kafka 계약(서버 안 서비스끼리)과 WebSocket 계약(앱 ↔ 입출구 서버)은 다른 것이다.
 앱 ↔ 입출구 서버의 현재 WebSocket 계약은 [realtime-ws](realtime/realtime-ws.schema.json)와 [합성 예시](realtime/examples-ws/)다.
-버전 없는 평탄화 입력과 호환 기간의 구형 입력을 받는다. [legacy 예시](realtime/examples-ws/legacy/)는
-구형 입력의 호환성과 삭제된 ack의 거절을 확인하며, 호환 지원을 종료할 때 관련 시험과 함께 제거한다.
+입력은 버전 없는 `hello`와 관측을 최대 한 장 담은 평탄화 `features`다.
 
 ## 모델명·특징 버전의 내부 관리
 

@@ -149,7 +149,7 @@ class RealtimeHandlerTest {
 	private Fake measuring() throws Exception {
 		when(sessions.openRealtime(OWNER, SESSION)).thenReturn(new SessionService.Realtime(BASELINE, true, STARTED));
 		var fake = connect(handler);
-		send(fake, example("legacy/ws-hello-measure.json"));
+		send(fake, example("ws-hello-measure.json"));
 		same(example("ws-ready-measure.json"), fake.only("ready"));
 		return fake;
 	}
@@ -163,9 +163,8 @@ class RealtimeHandlerTest {
 
 	/** 예시 features의 순번·시간만 바꾼 구간(앱이 보내는 연결 기준 값). */
 	private static ObjectNode features(long sequence, long startMs, long endMs) throws Exception {
-		var message = example("legacy/ws-features.json");
-		((ObjectNode)message.get("items").get(0)).put("sequence", sequence).put("start_ms", startMs).put("end_ms",
-			endMs);
+		var message = example("ws-features.json");
+		message.put("sequence", sequence).put("start_ms", startMs).put("end_ms", endMs).put("t_ms", startMs);
 		return message;
 	}
 
@@ -184,7 +183,7 @@ class RealtimeHandlerTest {
 		var fake = measuring();
 		when(sessions.frames(eq(OWNER), eq(SESSION), any(FrameInterval.class), eq(BASELINE)))
 			.thenReturn(new SessionService.Status(42, SUMMARY, null));
-		send(fake, example("legacy/ws-features.json"));
+		send(fake, example("ws-features.json"));
 		same(example("ws-progress.json"), fake.only("progress"));
 
 		// end → 세션 이벤트로 decision(session_ended) → closed(ended).
@@ -206,24 +205,22 @@ class RealtimeHandlerTest {
 	}
 
 	@Test
-	void versionlessHelloAndFlatFeaturesMatchLegacySingleFrame() throws Exception {
-		when(sessions.openRealtime(OWNER, SESSION)).thenReturn(new SessionService.Realtime(BASELINE, true, STARTED));
-		var fake = connect(handler);
-		send(fake, example("ws-hello-measure.json"));
-		var received = new ArrayList<FrameInterval>();
-		when(sessions.frames(eq(OWNER), eq(SESSION), any(FrameInterval.class), eq(BASELINE))).thenAnswer(call -> {
-			received.add(call.getArgument(2));
-			return new SessionService.Status(42, SUMMARY, null);
-		});
-		var flat = MAPPER.readTree(Files.readString(EXAMPLES.resolve("ws-features.json")));
-		send(fake, flat);
-		var old = example("legacy/ws-features.json");
-		var item = (ObjectNode)old.get("items").get(0);
-		var first = item.get("frames").get(0).deepCopy();
-		item.putArray("frames").add(first);
-		send(fake, old);
-		assertEquals(received.get(0), received.get(1));
-		assertEquals(List.of("ready", "progress", "progress"), fake.types());
+	void rejectsVersionedHelloAndWrappedFeatures() throws Exception {
+		var oldHello = connect(handler);
+		send(oldHello, example("ws-hello-measure.json").put("schema_version", "2.0"));
+		assertEquals("bad_message", oldHello.only("closed").get("reason").asString());
+
+		var measuring = measuring();
+		var wrapped = MAPPER.createObjectNode().put("type", "features");
+		var item = example("ws-features.json");
+		var oldFrame = item.putArray("frames").addObject().put("t_ms", item.remove("t_ms").asLong());
+		oldFrame.set("p", item.remove("p"));
+		item.remove("type");
+		item.put("schema_version", "3.0").put("feature_version", "keypoints-9-v1");
+		wrapped.putArray("items").add(item);
+		send(measuring, wrapped);
+		assertEquals("bad_message", measuring.only("closed").get("reason").asString());
+		verify(sessions, never()).frames(anyLong(), any(), any(), any());
 	}
 
 	@Test
@@ -276,7 +273,7 @@ class RealtimeHandlerTest {
 		}
 
 		var early = connect(handler);
-		send(early, example("legacy/ws-features.json"));
+		send(early, example("ws-features.json"));
 		assertEquals("bad_message", early.only("closed").get("reason").asString());
 
 		var wrongVersion = connect(handler);
@@ -286,18 +283,18 @@ class RealtimeHandlerTest {
 
 	@Test
 	void malformedOrOversizedFeaturesCloseWithBadMessage() throws Exception {
-		var two = measuring();
-		var message = example("legacy/ws-features.json");
-		message.withArray("items").add(message.withArray("items").get(0).deepCopy());
-		send(two, message);
-		assertEquals("bad_message", two.only("closed").get("reason").asString());
+		var missingTime = measuring();
+		var message = example("ws-features.json");
+		message.remove("t_ms");
+		send(missingTime, message);
+		assertEquals("bad_message", missingTime.only("closed").get("reason").asString());
 		// 세션이 이 연결에서 끝나기 전에 닫혔으니 서버 종료 시각은 아직 없다(앱은 나중에 기록 조회로 받는다).
-		assertTrue(two.only("closed").get("ended_at").isNull());
+		assertTrue(missingTime.only("closed").get("ended_at").isNull());
 		verify(sessions).finish(OWNER, SESSION, null); // 측정 중 끊김 → 마지막 구간 끝에서 종료
 
 		var wrongPhase = measuring();
-		var calibrationPhase = example("legacy/ws-features.json");
-		((ObjectNode)calibrationPhase.get("items").get(0)).put("phase", "calibration"); // 등록 구간은 더 받지 않음
+		var calibrationPhase = example("ws-features.json");
+		calibrationPhase.put("phase", "calibration"); // 등록 구간은 더 받지 않음
 		send(wrongPhase, calibrationPhase);
 		assertEquals("bad_message", wrongPhase.only("closed").get("reason").asString());
 
@@ -350,7 +347,7 @@ class RealtimeHandlerTest {
 		var fake = measuring();
 		when(sessions.frames(eq(OWNER), eq(SESSION), any(FrameInterval.class), eq(BASELINE)))
 			.thenThrow(ApiError.upstream("inference unavailable"));
-		send(fake, example("legacy/ws-features.json"));
+		send(fake, example("ws-features.json"));
 		assertEquals(-1, fake.only("stalled").get("since_last_sequence").asLong());
 		assertFalse(fake.closed.get());
 	}
@@ -366,7 +363,7 @@ class RealtimeHandlerTest {
 		})
 			.when(sessions)
 			.finish(eq(OWNER), eq(SESSION), isNull());
-		send(fake, example("legacy/ws-features.json"));
+		send(fake, example("ws-features.json"));
 		assertEquals(List.of("ready", "decision", "closed"), fake.types());
 		assertEquals("limit_reached", fake.only("closed").get("reason").asString());
 	}
@@ -380,7 +377,7 @@ class RealtimeHandlerTest {
 				handler.progressed(ended("unmeasurable_timeout"));
 				return new SessionService.Status(42, SUMMARY, "unmeasurable");
 			});
-		send(fake, example("legacy/ws-features.json"));
+		send(fake, example("ws-features.json"));
 		assertEquals(List.of("ready", "decision", "closed"), fake.types());
 		var closed = fake.only("closed");
 		assertEquals("unmeasurable_timeout", closed.get("reason").asString());
@@ -584,7 +581,7 @@ class RealtimeHandlerTest {
 		handler = handler(Duration.ofSeconds(10), true, Clock.systemUTC(), pipeline);
 		var fake = connect(handler);
 		send(fake, example("ws-hello-measure.json"));
-		send(fake, example("legacy/ws-features.json"));
+		send(fake, example("ws-features.json"));
 		assertEquals(List.of("ready"), fake.types());
 
 		var observation = new RealtimeMessages.V2.ObservationPush(
