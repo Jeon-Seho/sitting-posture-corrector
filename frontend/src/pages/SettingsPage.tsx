@@ -9,7 +9,7 @@ import { useDesktopLaunch } from '../features/desktop/useDesktopLaunch'
 import { CameraPicker, camerasHidden } from '../features/camera/CameraPicker'
 import type { CameraController } from '../hooks/useCamera'
 import { activateModal, trapTab } from '../features/dialog/modalFocus'
-import { clampVolume, enableSound, playCorrection, setSoundVolume, soundVolume } from '../lib/sound'
+import { clampVolume, enableSound, lastAudibleVolume, playCorrection, setSoundVolume, soundVolume } from '../lib/sound'
 
 const sections = [
   { id: 'appearance', label: '화면', title: '화면 설정', icon: GearSix },
@@ -140,10 +140,23 @@ function Slider({
   )
 }
 
+/** Speaker that draws a slash across itself when muted (waves fade out, slash draws in). */
+function SpeakerMark({ muted }: { muted: boolean }) {
+  return (
+    <svg className={`speaker-mark ${muted ? 'is-muted' : ''}`} viewBox="0 0 24 24" aria-hidden="true">
+      <path className="speaker-body" d="M4 9.2h3.6L12.4 5v14l-4.8-4.2H4z" />
+      <path className="speaker-wave speaker-wave-1" d="M15.6 9.2a4 4 0 0 1 0 5.6" />
+      <path className="speaker-wave speaker-wave-2" d="M18.2 6.6a7.6 7.6 0 0 1 0 10.8" />
+      <path className="speaker-slash" d="M3.5 3.5 20.5 20.5" pathLength={1} />
+    </svg>
+  )
+}
+
 /**
- * 알림 소리 크기 (12/08): a 0–100 slider with a number box beside it that shows the value and
- * takes typing. Like the rule sliders, it saves once when the drag or typing ends, then plays the
- * alert at the new volume so the user hears what they picked.
+ * 알림 소리 크기 설정 (12/08): one line of speaker button (5%), slider (85%) and a number box (10%)
+ * that shows the value and takes typing. The speaker mutes (0) and unmutes back to the last
+ * volume above 0. Like the rule sliders, it saves once when the drag or typing ends, then plays
+ * the alert at the new volume so the user hears what they picked.
  */
 function SoundVolume() {
   const [volume, setVolume] = useState(soundVolume)
@@ -153,10 +166,12 @@ function SoundVolume() {
   const save = (next: number) => {
     const saved = setSoundVolume(next)
     setVolume(saved)
+    if (saved === 0) return
     void enableSound().then(playCorrection).catch((caughtError) => {
       console.error('[pages/SettingsPage.tsx:SoundVolume] Operation failed', caughtError)
     })
   }
+  const muted = shown === 0
   const commitSlider = () => {
     if (dragging === null) return
     setDragging(null)
@@ -170,8 +185,19 @@ function SoundVolume() {
     if (next !== volume) save(next)
   }
   return (
-    <Row name="알림 소리 크기" desc="자세 알림 소리의 크기예요. 바꾸면 그 크기로 한 번 들려드려요.">
-      <div className="setting-control sound-volume">
+    <div className="setting-row setting-row-stack sound-volume-row">
+      <div className="setting-name"><Bell size={24} weight="bold" aria-hidden="true" />알림 소리 크기 설정</div>
+      <div className="sound-volume">
+        <button
+          type="button"
+          className="sound-volume-mute"
+          aria-pressed={muted}
+          aria-label={muted ? '알림 소리 켜기' : '알림 소리 끄기'}
+          title={muted ? '소리 켜기' : '소리 끄기'}
+          onClick={() => save(muted ? lastAudibleVolume() : 0)}
+        >
+          <SpeakerMark muted={muted} />
+        </button>
         <input
           type="range"
           min={0}
@@ -203,7 +229,7 @@ function SoundVolume() {
           <span aria-hidden="true">%</span>
         </label>
       </div>
-    </Row>
+    </div>
   )
 }
 

@@ -11,6 +11,8 @@ const ALERT_URL = '/sounds/posture-alert.mp3'
  */
 export const DEFAULT_SOUND_VOLUME = 60
 const VOLUME_KEY = 'posegood.alertVolume'
+/** The last volume above 0, so the speaker button can unmute back to it. */
+const LAST_VOLUME_KEY = 'posegood.alertVolume.last'
 export const clampVolume = (value: number) => Math.round(Math.min(100, Math.max(0, Number.isFinite(value) ? value : DEFAULT_SOUND_VOLUME)))
 
 export function soundVolume(): number {
@@ -22,10 +24,21 @@ export function soundVolume(): number {
   }
 }
 
+/** Where the speaker button returns to after mute: the last saved volume above 0. */
+export function lastAudibleVolume(): number {
+  try {
+    const saved = Number(globalThis.localStorage?.getItem(LAST_VOLUME_KEY) ?? Number.NaN)
+    return saved > 0 && saved <= 100 ? Math.round(saved) : DEFAULT_SOUND_VOLUME
+  } catch {
+    return DEFAULT_SOUND_VOLUME
+  }
+}
+
 export function setSoundVolume(value: number) {
   const volume = clampVolume(value)
   try {
     globalThis.localStorage?.setItem(VOLUME_KEY, String(volume))
+    if (volume > 0) globalThis.localStorage?.setItem(LAST_VOLUME_KEY, String(volume))
   } catch (caughtError) {
     console.error('[lib/sound.ts:setSoundVolume] Operation failed', caughtError)
   }
