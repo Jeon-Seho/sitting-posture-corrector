@@ -42,7 +42,8 @@
    - [x] 스키마 파일 경로 V3_1 → V3_2: `DisposableDatabase.java`, `infra/mysql/initdb/10-posegood-schema.sh`, `tools/test_mysql.py`,
      안내 문구(`SchemaVerifier`, 처리 서비스 `ServiceSchemaVerifier`). `db-ci.yml`은 최신 `schema_V*.sql`을 스스로 고르므로 그대로
    - [x] `database/README.md`: 운영 판 표기(지금 「V2.8, 2026-11-24부터」) → V3.1로 바로잡고 V3.2 적용 절·버전 표·번호 설명·생성 출처·`user_account` 설명
-   - [ ] ERD drawio V3_2. **[직접]** PNG 다시 뽑기
+   - [x] ERD drawio V3_2 — `posture_erd_V3_1.drawio`를 `posture_erd_V3_2.drawio`로 옮기고(git mv) 논리 ERD `user_account`에 한 줄
+   - [x] **[직접]** PNG 2장 V3_2로 다시 내보내고 V3_1 PNG 지우기(12/08)
    - [x] `database/tests/integrity_check.py`: 기본값 60, 101·-1 거절
 3. [ ] BE (io-api)
    - [x] `RecordValidator.preferences`: 선택 칸 `alert_sound_volume`, 있으면 정수이고 0~100(결정 2) + `RecordValidatorTest`
@@ -100,6 +101,10 @@
   로컬 MySQL에서 V3.2 새 DB와 `schema_V2_7.sql` + 018~023 DB 모두 **188 / 188 PASS**(V3.1 181개 + 7).
   `database/README.md`: 1장 V3.2 적용 절(023, 적용 후 확인), 운영 판 표기를 V3.1(2026-12-08 확인)로 바로잡음, 2장 스키마 파일·대응 명세서·
   번호·생성 출처, 3장 폴더, 5장 칼럼·CHECK 수와 「V3.2에서 더한 것」, 7장 다음 번호 024, 8장 로컬 확인·DB CI·무결성 검사, 11장 백엔드 확인.
+- 12/08 ERD: `posture_erd_V3_2.drawio`(V3.1에서 이름 바꿈). 논리 ERD `user_account`(n9)에 `sound_alert_enabled` 다음 줄 `alert_sound_volume`(정수)을
+  더하고 높이 195 → 213(칼럼 10개 표 `daily_stat`과 같은 높이), 그래서 FK-30(`password_reset_token`) 선이 수평이 되도록 `exitY` 0.6436 → 0.5892.
+  다른 FK 선은 비율 위치라 몇 px만 내려간다. 페이지 이름 V3.1 → V3.2(개념 ERD는 속성을 그리지 않음). 확인: XML 읽기. draw.io가 이 PC에 없어
+  그림으로는 못 봄 — 유진이 PNG 2장을 V3.2로 다시 내보냈다(V3.1 PNG 삭제).
 - 처리 서비스 `ServiceSchemaVerifier`의 판 표시(`SPEC_VERSION`)는 V3.1 그대로다. 처리 서비스는 이 칼럼을 쓰지 않아 V3.2 DB에서도
   V3.1로 보고한다(동작 영향 없음). 판 표시까지 올릴지는 따로 정한다.
 

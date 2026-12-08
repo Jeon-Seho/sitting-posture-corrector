@@ -146,10 +146,10 @@ database/
 │   └── 023_add_alert_sound_volume.sql
 ├── tests/
 │   └── integrity_check.py             ← 무결성 검사 (8장)
-└── erd/                               ← V3.1 (V3.2로 다시 그리기 전)
-    ├── posture_erd_V3_1.drawio        ← 원본 (개념·논리 2페이지)
-    ├── posture_erd_V3_1-개념 ERD.png   ← draw.io에서 내보낸 그림
-    └── posture_erd_V3_1-논리 ERD.png
+└── erd/                               ← V3.2
+    ├── posture_erd_V3_2.drawio        ← 원본 (개념·논리 2페이지)
+    ├── posture_erd_V3_2-개념 ERD.png   ← draw.io에서 내보낸 그림
+    └── posture_erd_V3_2-논리 ERD.png
 ```
 
 ---
@@ -383,7 +383,7 @@ database/
 | 3 | 애플리케이션 기동 → 연결·기본 조회 성공 | **백엔드 연결 후 확인** — 대신 아래 무결성 검사로 기본 쓰기·조회를 확인 |
 | 4 | 롤백(데이터베이스 삭제 후 재적용) 1회 성공 | 통과 |
 
-**V3.2 로컬 확인 (2026-12-08, Windows MySQL 8.0.31, 임시 DB 이름으로 만든 뒤 지움)** — DB CI와 같은 순서로 실행했다. `schema_V3_2.sql` + 시드 → 표·컬럼·PK·UK·FK·CHECK 17·107·17·10·15·44(스키마 끝줄과 같음)·`threshold_policy` 1행, `schema_V2_7.sql` + 시드 + migration 018~023, `schema_V3_1.sql` + 시드 + 023과 구조·설명·마스터 데이터 374줄이 모두 같음(V3.1의 371줄에 칼럼·CHECK·제약 줄 3개가 더해짐). 023은 계정 행이 있는 V3.1 DB에서 그 행을 60으로 채우고, 0·100은 저장되며 101(CHECK)·-1(UNSIGNED)은 거부됨을 확인했다. 무결성 검사 188개는 V3.2 새 DB와 V2.7 + 018~023 DB 둘 다에서 통과했다. 백엔드 `build -Pmysql-integration`(시험 DB를 `schema_V3_2.sql`로 만듦)도 통과했다. ERD(`.drawio`·PNG)는 아직 V3.1이다. 원격 DB CI 결과는 PR에서 확인한다.
+**V3.2 로컬 확인 (2026-12-08, Windows MySQL 8.0.31, 임시 DB 이름으로 만든 뒤 지움)** — DB CI와 같은 순서로 실행했다. `schema_V3_2.sql` + 시드 → 표·컬럼·PK·UK·FK·CHECK 17·107·17·10·15·44(스키마 끝줄과 같음)·`threshold_policy` 1행, `schema_V2_7.sql` + 시드 + migration 018~023, `schema_V3_1.sql` + 시드 + 023과 구조·설명·마스터 데이터 374줄이 모두 같음(V3.1의 371줄에 칼럼·CHECK·제약 줄 3개가 더해짐). 023은 계정 행이 있는 V3.1 DB에서 그 행을 60으로 채우고, 0·100은 저장되며 101(CHECK)·-1(UNSIGNED)은 거부됨을 확인했다. 무결성 검사 188개는 V3.2 새 DB와 V2.7 + 018~023 DB 둘 다에서 통과했다. 백엔드 `build -Pmysql-integration`(시험 DB를 `schema_V3_2.sql`로 만듦)도 통과했다. ERD 원본은 `posture_erd_V3_2.drawio`로 옮겨 논리 ERD `user_account`에 `alert_sound_volume`(정수) 줄을 더했다(개념 ERD는 속성을 그리지 않아 페이지 이름만 바꿈). PNG 2장은 V3.2로 다시 내보냈다(V3.1 PNG 삭제). 원격 DB CI 결과는 PR에서 확인한다.
 
 **V3.1 로컬 확인 (2026-12-02, Windows MySQL 8.0.31, 임시 DB 이름으로 만든 뒤 지움)** — DB CI와 같은 순서로 실행했다. `schema_V3_1.sql` + 시드 → 표·컬럼·PK·UK·FK·CHECK 17·106·17·10·15·43(DB에서 셈), `schema_V2_7.sql` + 시드 + migration 018~022, `schema_V3_0.sql` + 시드 + 022와 구조·설명·마스터 데이터 371줄이 모두 같음(V3.0의 449줄에서 `baseline_posture`와 세션 기준 칸의 줄이 빠짐). `schema_V2_9.sql` + 시드 + 021·022도 `mysqldump --no-data` 결과가 같다. 022는 데이터가 든 V3.0 DB(계정·기준 자세·그 기준 ID를 가진 세션 각 1행)에서 계정·세션 행이 그대로 남음을 확인했다. 무결성 검사 181개는 V3.1 새 DB와 V2.7 + 018~022 DB 둘 다에서 통과했다(같은 DB에서 다시 실행해도 통과). ERD(`.drawio`·PNG)는 고치지 않았다 — V3.1로 다시 그려 내보내야 한다. 원격 DB CI 결과는 PR에서 확인한다.
 
