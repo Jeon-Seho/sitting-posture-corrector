@@ -107,5 +107,9 @@
   그림으로는 못 봄 — 유진이 PNG 2장을 V3.2로 다시 내보냈다(V3.1 PNG 삭제).
 - 처리 서비스 `ServiceSchemaVerifier`의 판 표시(`SPEC_VERSION`)는 V3.1 그대로다. 처리 서비스는 이 칼럼을 쓰지 않아 V3.2 DB에서도
   V3.1로 보고한다(동작 영향 없음). 판 표시까지 올릴지는 따로 정한다.
+  → 12/08 운영 023 적용 뒤 DevOps 공유(D-131~133: `/store/service-db`·통합 테스트 6단계가 「V3.1」)로 올림
+  (`fix/repo-service-db-version-display`): 목표 판 V3.2(표시 `user_account.alert_sound_volume`), V3.1은 「023 적용」,
+  V3.0은 「022·023 적용」 경고와 함께 통과, 그 전 판의 migration 안내에 023을 더함. 필수 칼럼에는 넣지 않음(처리 서비스는 안 씀).
+  통합 테스트 문구·아키텍처 v5.6 문서·DB README 11장도 V3.2로.
 
 - 남은 한계: 두 기기에서 거의 동시에 저장하면 나중 저장이 이긴다(W2가 전체를 덮어쓰는 지금 `alerts_on`·판정 기준과 같다).

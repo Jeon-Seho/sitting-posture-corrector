@@ -27,7 +27,7 @@ for f in database/seed/seed_0*.sql; do mysql -u <계정> -p < "$f"; done
 
 **API와 DB 버전 (2026-12-08, [계획 0110](../docs/plans/active/0110-alert-sound-volume.md))** — V3.2는 `user_account`에 알림 소리 크기(`alert_sound_volume`, 0~100, 기본 60)와 CHECK 1개를 더한다. V3.2용 API(계획 0110)는 이 칼럼을 읽고 쓰므로(W1·W2 `preferences.alert_sound_volume`) V3.1 DB에서는 **시작하지 않는다**. 그 전 API(V3.1용)는 이 칼럼을 쓰지도 확인하지도 않아 V3.2 DB에서도 그대로 동작한다(INSERT에 칼럼이 없어도 기본값 60). 그래서 운영은 **023 적용 → V3.2용 API 배포** 순서로 같은 점검 시간에 한다. 처리 서비스·Spark는 이 칼럼을 쓰지 않아 바꾸지 않았다. Compose·통합 시험은 이 변경부터 `schema_V3_2.sql`을 읽는다.
 
-**V3.1로 만든 DB (운영 DB, 2026-12-08 확인)** — 지우지 않고 migration 023을 적용하면 V3.2와 같아진다(V3.0 DB는 022 → 023, V2.9 DB는 021 → 022 → 023). 023은 `user_account`의 `sound_alert_enabled` 바로 뒤에 `alert_sound_volume`(`TINYINT UNSIGNED NOT NULL DEFAULT 60`)과 `ck_user_account_alert_sound_volume`(0~100)을 더한다. 기존 행은 모두 60이 되고 다른 칼럼·테이블은 그대로다. CHECK를 더할 때 MySQL이 표를 복사하므로(INSTANT 불가) 적용 전에 백업한다. 적용 전·후 확인 SQL과 되돌리기는 파일 머리말에 있다.
+**V3.1로 만든 DB (2026-12-02 ~ 12-08 운영 DB, 12/08 023 적용으로 운영은 V3.2)** — 지우지 않고 migration 023을 적용하면 V3.2와 같아진다(V3.0 DB는 022 → 023, V2.9 DB는 021 → 022 → 023). 023은 `user_account`의 `sound_alert_enabled` 바로 뒤에 `alert_sound_volume`(`TINYINT UNSIGNED NOT NULL DEFAULT 60`)과 `ck_user_account_alert_sound_volume`(0~100)을 더한다. 기존 행은 모두 60이 되고 다른 칼럼·테이블은 그대로다. CHECK를 더할 때 MySQL이 표를 복사하므로(INSTANT 불가) 적용 전에 백업한다. 적용 전·후 확인 SQL과 되돌리기는 파일 머리말에 있다.
 
 ```bash
 mysql -u <계정> -p posture_service < database/migrations/023_add_alert_sound_volume.sql
@@ -97,7 +97,7 @@ mysql -u <계정> -p -e "DROP DATABASE IF EXISTS posture_service"
 
 | 항목 | 내용 |
 |---|---|
-| 스키마 파일 | `schema/schema_V3_2.sql` (현재, 새 DB용, 계획 0110). `schema/schema_V3_1.sql`은 직전 판이고 운영 DB 버전이다(2026-12-08 확인, 022까지 적용). `schema/schema_V3_0.sql`은 그 앞 판이고 FE 동의 시험이 읽는다(1장). `schema/schema_V2_9.sql`은 V3.0용 API 전까지 Compose·통합 시험·FE 동의 시험이 읽는다(1장). `schema/schema_V2_8.sql`은 2026-11-24 ~ V3.1 전 운영 DB 버전이었다. `schema/schema_V2_7.sql`은 `migrations/`(018~)의 출발점(DB CI 기준 스키마)으로 둔다 |
+| 스키마 파일 | `schema/schema_V3_2.sql` (현재, 새 DB용, 계획 0110). 운영 DB도 V3.2다(2026-12-08 023 적용). `schema/schema_V3_1.sql`은 직전 판이고 12/08 023 적용 전까지 운영 DB 버전이었다. `schema/schema_V3_0.sql`은 그 앞 판이고 FE 동의 시험이 읽는다(1장). `schema/schema_V2_9.sql`은 V3.0용 API 전까지 Compose·통합 시험·FE 동의 시험이 읽는다(1장). `schema/schema_V2_8.sql`은 2026-11-24 ~ V3.1 전 운영 DB 버전이었다. `schema/schema_V2_7.sql`은 `migrations/`(018~)의 출발점(DB CI 기준 스키마)으로 둔다 |
 | 대응 명세서 | DB 명세서 V3.2 (2026-12-08, 명세서 반영 전) — V3.1 + T-25 `user_account.alert_sound_volume`(알림 소리 크기 0~100, 기본 60)·CHECK 1개 ([계획 0110](../docs/plans/active/0110-alert-sound-volume.md), FE 요구 16). V3.1(2026-12-02)은 V3.0 + T-30 `baseline_posture`·T-33 `monitor_session.baseline_posture_id` 삭제 (계획 0107 마무리, 기준 자세 등록·조회 API B1·B2 삭제 뒤 — [계획 0062](../docs/plans/active/0062-remove-unused-apis.md) 4단계). V3.0(2026-12-01)은 V2.9 + T-33 `monitor_session`의 FK-27 삭제·`baseline_posture_id` NULL 허용 ([계획 0107](../docs/plans/active/0107-baseline-memory-only.md)). V2.9(2026-11-29)는 V2.8 + T-53 `password_reset_token`에 비밀번호 재설정 6자리 코드 해시 `code_hash`·틀린 횟수 `attempt_count` (계획 0101). V2.8(2026-11-17)은 V2.7 + 비밀번호 로그인 수단 T-54 `local_credential`(`user_account.password_hash`를 옮김), 이메일 인증 토큰 T-55 `email_verification_token` ([계획 0096](../docs/plans/active/0096-account-email-link-and-verification.md)). V2.7(2026-11-11)은 V2.6 + 소셜 로그인 연결 T-52 `social_identity`, 비밀번호 재설정 토큰 T-53 `password_reset_token` ([계획 0088](../docs/plans/active/0088-discord-login-and-password-reset.md)). V2.6은 V2.5 + 로그인 유지 토큰 T-51 `refresh_token` ([ADR 0031](../docs/decisions/0031-jwt-access-refresh-login.md)). V2.5는 V2.4 + 기준 자세 등록 시각을 서버 시각으로, 재전송은 등록 식별자로 구분 ([ADR 0028](../docs/decisions/0028-server-time-for-baseline-registration.md), 「DB-V2.5-변경사항」). V2.4는 V2.3 + 아키텍처 v5.2 결정 반영: `feature_archive.row_count` 삭제, 설명 갱신 (「DB-V2.4-변경사항」). V2.3은 V2.2 + 붕괴까지 걸린 시간 최소·최대, 사용자 동의 (「DB-V2.3-변경사항」). V2.2는 V2.1 + 컬럼 정리·기준 자세 이력 보존 (「DB-V2.2-변경사항」). V2.1은 V2.0 초안 + 추가 수정 (「V2.0 추가 수정사항 정리」 V1.1). CR-04 승인자·회의록 기재 전, 문서(REQ-01, DB-01~04) 반영 전 |
 | 데이터베이스 이름 | `posture_service` (가칭, DB-03 D-33) |
 | DBMS | MySQL 8.0.16 이상 (CHECK 제약 강제) |
@@ -133,7 +133,7 @@ database/
 │   ├── schema_V2_8.sql                ← 이전 버전
 │   ├── schema_V2_9.sql                ← 이전 버전
 │   ├── schema_V3_0.sql                ← 이전 버전. FE 동의 시험이 읽는다 (1장)
-│   ├── schema_V3_1.sql                ← 직전 버전(운영 DB, 2026-12-08)
+│   ├── schema_V3_1.sql                ← 직전 버전(12/08 023 적용 전까지 운영 DB)
 │   └── schema_V3_2.sql                ← 현재. 새 DB는 이 파일로 만든다
 ├── seed/
 │   └── seed_04_threshold_policy.sql   ← 기본 판정 정책 (6장)
@@ -474,7 +474,7 @@ database/
 
 DB를 쓰는 백엔드는 두 곳이다. PR #144(계획 0096 BE 1·2단계)부터 둘 다 **V2.8**로 확인한다. 입출구 서버는 비밀번호를 `local_credential`에서 읽고 쓰므로 V2.7 DB에서는 시작하지 않는다 — 운영 DB에 018·019를 적용하는 점검 시간에 함께 배포한다(1장). 그 전의 입출구 서버는 V2.7용이라 V2.8 DB에서 시작은 하지만 비밀번호를 쓰는 기능이 실패한다. 둘 다 테이블을 만들거나 고치지 않는다. 스키마와 시드는 1장 절차로만 적용한다.
 
-V3.2(계획 0110, 2026-12-08): 입출구 서버만 **V3.2**로 확인한다. 알림 소리 크기(`user_account.alert_sound_volume`)를 W1·W2에서 읽고 쓰므로 V3.1 DB에서는 시작하지 않는다 — 운영은 023 적용 → 배포 순서를 지킨다(1장). 그 전 입출구 서버(V3.1용)는 V3.2 DB에서도 그대로 동작한다. 처리 서비스는 이 칼럼을 쓰지 않아 판 표시는 V3.1 그대로이고(V3.2 DB도 V3.1로 보고), 다시 만들 때 안내하는 파일만 `schema_V3_2.sql`로 바꿨다.
+V3.2(계획 0110, 2026-12-08): 입출구 서버는 **V3.2**만 받는다. 알림 소리 크기(`user_account.alert_sound_volume`)를 W1·W2에서 읽고 쓰므로 V3.1 DB에서는 시작하지 않는다 — 운영은 023 적용 → 배포 순서를 지킨다(1장). 그 전 입출구 서버(V3.1용)는 V3.2 DB에서도 그대로 동작한다. 처리 서비스는 이 칼럼을 쓰지 않아 V3.0 이상이면 그대로 동작한다. 목표 판은 V3.2이고(표시 `user_account.alert_sound_volume`, 필수 칼럼 아님), V3.1 DB는 「migration 023을 적용」, V3.0 DB는 「migration 022·023을 적용」 경고를 낸다(문제는 아님, DevOps D-131~133 뒤 12/08 올림). 다시 만들 때 안내하는 파일은 `schema_V3_2.sql`이다.
 
 V3.1(계획 0107·0062, 2026-12-02): 두 곳 모두 **V3.0 이상**이면 동작한다. 기준 자세 테이블을 쓰지 않으므로 확인하지 않고, 세션의 기준 칸은 있으면 NULL 허용인지만 본다. 처리 서비스는 V3.1을 목표 판으로 보고 V3.0이면 「migration 022를 적용」 경고를 낸다(문제는 아님). 그 전 입출구 서버(V3.0용)는 `baseline_posture`가 없으면 시작하지 않으므로 운영은 **이 백엔드·J3 배포 → 022** 순서를 지킨다(1장).
 
@@ -485,7 +485,7 @@ V2.9(계획 0101 BE, 2026-11-30): 두 곳 모두 **V2.9**로 확인한다. 입�
 | 구성 | 위치 | 시작할 때 DB 확인 | 맞지 않으면 |
 |---|---|---|---|
 | 입출구 서버 (계정·설정·세션·기록) | `backend/api` — `SchemaVerifier` | 테이블 15개(`SPRING_SESSION` 2개·V3.1에서 지운 `baseline_posture`는 확인하지 않음, `refresh_token`·`social_identity`·`password_reset_token`·`local_credential`·`email_verification_token` 포함), V2.0·V2.1에서 지운 테이블 12개가 남아 있지 않은지, 필수 컬럼 17개(`sound_alert_enabled`, `alert_sound_volume`(V3.2), 붕괴까지 걸린 시간 최소·최대, `user_consent.document_version`, `correction_alert.attempted_at`, `refresh_token`의 토큰 해시·교체·철회 시각, `social_identity.provider_subject`, `password_reset_token`의 `consumed_at`·`code_hash`·`attempt_count`, `local_credential.password_hash`, `email_verification_token`의 `code_hash`·`attempt_count`·`verified_at`), 세션의 `baseline_posture_id`가 있으면 NULL 허용인지(V3.0), V2.4에서 지운 컬럼(`feature_archive.row_count`)이 남아 있지 않은지. V2.7~V2.9 표·칼럼은 V2.9에 늘 있으므로 기능을 켰는지와 관계없이 확인한다(2026-11-23부터 `email_verification_token` 포함 — 링크 방식 019를 적용한 개발 DB는 1장대로 다시 적용) | **시작하지 않는다** — V3.1 DB는 023을, V3.0 DB는 022·023을, V2.9 DB는 021~023을, V2.8 DB는 020~023을, V2.7 DB는 018~023을 적용하고, V2.6 이하 DB는 1장대로 다시 만든다 |
-| 처리 서비스 (판정 결과 저장) | `backend/processing` — `ServiceSchemaVerifier` | 테이블 15개, 지운 테이블, 저장에 쓸 컬럼, 판 표시(V2.3 컬럼 ~ V2.8 `local_credential`·`email_verification_token`과 그 `code_hash` — 없으면 「옛 링크 방식 019」로 알림 ~ V2.9 `password_reset_token`의 `code_hash`·`attempt_count` ~ V3.0 `monitor_session.baseline_posture_id`가 NULL 허용이거나 없음 ~ V3.1 `baseline_posture` 테이블과 그 칸이 모두 없음. V2.5 표시 `baseline_posture.client_registration_uuid`는 테이블이 있을 때만 본다), 접속 계정의 SELECT·INSERT·UPDATE·DELETE 권한. 시험용 API의 시험 계정은 `local_credential` 없이 넣는다 | 시작은 한다. 시작 로그와 `GET /store/service-db`로 알린다(V3.0이면 경고 「migration 022를 적용」, V2.9면 「migration 021·022를 적용」, V2.8이면 「migration 020·021·022를 적용」, V2.7이면 「migration 018·019·020·021·022를 적용」) |
+| 처리 서비스 (판정 결과 저장) | `backend/processing` — `ServiceSchemaVerifier` | 테이블 15개, 지운 테이블, 저장에 쓸 컬럼, 판 표시(V2.3 컬럼 ~ V2.8 `local_credential`·`email_verification_token`과 그 `code_hash` — 없으면 「옛 링크 방식 019」로 알림 ~ V2.9 `password_reset_token`의 `code_hash`·`attempt_count` ~ V3.0 `monitor_session.baseline_posture_id`가 NULL 허용이거나 없음 ~ V3.1 `baseline_posture` 테이블과 그 칸이 모두 없음 ~ V3.2 `user_account.alert_sound_volume`. V2.5 표시 `baseline_posture.client_registration_uuid`는 테이블이 있을 때만 본다), 접속 계정의 SELECT·INSERT·UPDATE·DELETE 권한. 시험용 API의 시험 계정은 `local_credential` 없이 넣는다 | 시작은 한다. 시작 로그와 `GET /store/service-db`로 알린다(V3.1이면 경고 「migration 023을 적용」, V3.0이면 경고 「migration 022·023을 적용」, V2.9면 「migration 021·022·023을 적용」, V2.8이면 「migration 020·021·022·023을 적용」, V2.7이면 「migration 018·019·020·021·022·023을 적용」) |
 
 **설정**
 

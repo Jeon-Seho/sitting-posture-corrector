@@ -216,6 +216,7 @@
 | 2026-12-08 | 계획 0109: 평활 기본값을 0.5초 임시값으로 켬, 플랫폼 통합 시험이 `smoothingMs`에 따라 시각을 정확히/범위로 비교. MySQL 통합 33건 포함 통과 |
 | 2026-12-08 | 계획 0109 2단계: 두 판정기에 판정 전 점수 평활(기본 꺼짐), 관측 4.0 점수가 평활 값, Redis 스냅샷 선택 칸 2개(형식 번호 그대로), 공용 판정 사례 4개 추가. `check-backend` 통과(API 223·처리 80) |
 | 2026-12-08 | 계획 0110 3단계(BE): W1 `preferences.alert_sound_volume` 추가, W2는 이 칸만 선택(0~100 JSON 정수, `60.0`·`"60"`·`null`은 400 `INVALID_CONTRACT`, 빠지면 `COALESCE`로 그대로). `Account`에 `alertSoundVolume`, `SchemaVerifier`가 `user_account.alert_sound_volume`을 요구(V3.2, 023 → API 순서). 검증: api 기본 시험 225개 중 실패 0(MySQL 통합 34개는 건너뜀 — V3.2 스키마 전이라 아직 못 돌림), Checkstyle 새 경고 없음. 같은 날 DB V3.2(`schema_V3_2.sql`·migration 023, 명세서 반영 전)와 시험 DB 경로 V3_2 뒤 `build -Pmysql-integration` 통과(api 225·processing 80, 실패 0) | `feature/repo-alert-sound-volume` |
+| 2026-12-08 | 계획 0110 후속(DevOps D-131~133): 처리 서비스 `ServiceSchemaVerifier` 목표 판 V3.1 → **V3.2**(표시 `user_account.alert_sound_volume`, 필수 칼럼 아님). V3.1 DB는 「023 적용」, V3.0은 「022·023 적용」 경고와 함께 통과, V2.9 이하 안내에 023 추가. `/store/service-db`·통합 테스트 6단계 표시가 V3.2로. **동작 변경 없음** | `fix/repo-service-db-version-display` |
 
 ### 2026-11-22 최종 검토 승인과 목적별 커밋
 
