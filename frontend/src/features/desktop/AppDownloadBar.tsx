@@ -11,33 +11,40 @@ const RELEASES = 'https://github.com/Jeon-Seho/sitting-posture-corrector/release
 /** Fixed names on the latest GitHub release, so the web never needs a new link per version. */
 export const APP_DOWNLOADS = {
   windows: `${RELEASES}PoseGood-Setup.exe`,
-  mac: `${RELEASES}PoseGood.dmg`,
 } as const
 
-/** Windows 11 mark: four equal squares. Both marks share one 24×24 box so they render the same size. */
-function WindowsMark() {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <rect x="0" y="0" width="11.4" height="11.4" />
-      <rect x="12.6" y="0" width="11.4" height="11.4" />
-      <rect x="0" y="12.6" width="11.4" height="11.4" />
-      <rect x="12.6" y="12.6" width="11.4" height="11.4" />
-    </svg>
-  )
-}
+/** Marks in a 24×24 box. Windows: the window in perspective. Apple: Simple Icons outline (CC0 data; the marks are trademarks). */
+const MARK_PATHS = {
+  windows: 'M0 3.449 9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-13.051-1.801',
+  mac: 'M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701',
+} as const
+const SHADOW_STEPS = Array.from({ length: 36 }, (_, i) => i + 1)
 
-/** Apple mark outline from Simple Icons (CC0 data; the mark itself is Apple's trademark). */
-function AppleMark() {
+/**
+ * A platform mark on a theme-coloured circle with a soft long shadow to the lower right
+ * (flat "long shadow" icon style). Corners are rounded by a thin round-joined stroke.
+ */
+function PlatformMark({ kind }: { kind: keyof typeof MARK_PATHS }) {
+  const clip = `app-mark-clip-${kind}`
+  const mark = `app-mark-${kind}`
   return (
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
+    <svg className="app-mark" viewBox="0 0 100 100" aria-hidden="true">
+      <defs>
+        <clipPath id={clip}><circle cx="50" cy="50" r="48" /></clipPath>
+        <path id={mark} d={MARK_PATHS[kind]} transform="translate(27 27) scale(1.9167)" />
+      </defs>
+      <circle className="app-mark-bg" cx="50" cy="50" r="48" />
+      <g className="app-mark-shadow" clipPath={`url(#${clip})`}>
+        {SHADOW_STEPS.map(step => <use key={step} href={`#${mark}`} x={step} y={step} />)}
+      </g>
+      <use className="app-mark-fg" href={`#${mark}`} />
     </svg>
   )
 }
 
 const PLATFORMS = [
-  { id: 'windows', name: 'Windows', Logo: WindowsMark },
-  { id: 'mac', name: 'Mac', Logo: AppleMark },
+  { id: 'windows', name: 'Windows' },
+  { id: 'mac', name: 'Mac' },
 ] as const
 
 const HIDDEN_KEY = 'posegood.appDownloadBar.hidden'
@@ -129,14 +136,22 @@ export function AppDownloadBar() {
             <h2 className="app-download-title" id="app-download-title">PoseGood 앱 받기</h2>
             <p className="app-download-lead">쓰는 컴퓨터에 맞는 설치 파일을 받으세요.</p>
             <div className="app-download-choices">
-              {PLATFORMS.map(({ id, name, Logo }) => (
+              {PLATFORMS.map(({ id, name }) => (
                 <section className="app-download-choice" key={id}>
-                  <div className="app-download-art" aria-hidden="true"><Logo /></div>
+                  <div className="app-download-art" aria-hidden="true"><PlatformMark kind={id} /></div>
                   <div className="app-download-name">{name}</div>
-                  <a className="btn btn-primary app-download-button" href={APP_DOWNLOADS[id]} download onClick={() => setOpen(false)}>
-                    <DownloadSimple size={18} weight="bold" aria-hidden="true" />
-                    {name}용 다운로드
-                  </a>
+                  {id === 'windows' ? (
+                    <a className="btn btn-primary app-download-button" href={APP_DOWNLOADS.windows} download onClick={() => setOpen(false)}>
+                      <DownloadSimple size={18} weight="bold" aria-hidden="true" />
+                      {name}용 다운로드
+                    </a>
+                  ) : (
+                    // No Mac installer is made (12/08): the button is a placeholder and does nothing.
+                    <button type="button" className="btn btn-primary app-download-button">
+                      <DownloadSimple size={18} weight="bold" aria-hidden="true" />
+                      {name}용 다운로드
+                    </button>
+                  )}
                 </section>
               ))}
             </div>

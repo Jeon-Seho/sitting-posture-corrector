@@ -177,10 +177,37 @@
   color: var(--primary);
 }
 
-.app-download-art svg {
+.app-download-art .app-mark {
   /* One size for both marks, from the popup's height. */
-  width: clamp(64px, 11vh, 112px);
-  height: clamp(64px, 11vh, 112px);
+  width: clamp(88px, 15vh, 148px);
+  height: clamp(88px, 15vh, 148px);
+  filter: drop-shadow(0 6px 14px color-mix(in srgb, var(--primary) 28%, transparent));
+}
+
+.app-mark-bg {
+  fill: var(--primary);
+}
+
+.app-mark-shadow {
+  fill: #000000;
+  opacity: 0.16;
+}
+
+.app-mark-fg {
+  fill: var(--on-primary);
+  /* A thin round-joined stroke softens the corners. */
+  stroke: var(--on-primary);
+  stroke-width: 0.45px;
+  stroke-linejoin: round;
+}
+
+:root[data-palette='black'] .app-mark-bg {
+  fill: var(--ink);
+}
+
+:root[data-palette='black'] .app-mark-fg {
+  fill: var(--bg);
+  stroke: var(--bg);
 }
 
 .app-download-name {

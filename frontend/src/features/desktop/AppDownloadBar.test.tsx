@@ -32,7 +32,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('app download bar (web only, 12/08)', () => {
-  it('opens Windows | Mac links and pushes the screens down while shown', () => {
+  it('opens the download popup (Windows link, Mac placeholder) and pushes the screens down', () => {
     browser()
     let renderer!: ReactTestRenderer
     act(() => { renderer = create(<AppDownloadBar />) })
@@ -41,7 +41,9 @@ describe('app download bar (web only, 12/08)', () => {
 
     act(() => renderer.root.findByProps({ className: 'app-bar-open' }).props.onClick())
     const links = renderer.root.findAllByType('a').map(link => link.props.href)
-    expect(links).toEqual([APP_DOWNLOADS.windows, APP_DOWNLOADS.mac])
+    expect(links).toEqual([APP_DOWNLOADS.windows])
+    // Mac has no installer: a plain button with no link.
+    expect(text(renderer.root.findByProps({ role: 'dialog' }))).toContain('Mac용 다운로드')
   })
 
   it('stays closed for the rest of the visit and comes back from developer tools', () => {
