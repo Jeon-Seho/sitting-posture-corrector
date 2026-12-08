@@ -48,6 +48,8 @@ type Props = {
   profilePage: ReactNode
   alertsOn?: boolean
   onAlerts?: (enabled: boolean) => void
+  /** Server accounts: the alert volume picked in 설정 → 알림 also goes to W2. */
+  onSoundVolume?: (volume: number) => void
   settingsDisabled?: boolean
   /** Clears the floating notice (auto after a few seconds, or with its close button). */
   onClearError?: () => void
@@ -84,6 +86,7 @@ export function ServiceScreens({
   profilePage,
   alertsOn = true,
   onAlerts = () => {},
+  onSoundVolume,
   settingsDisabled = false,
   onClearError,
   pageErrors: showPageErrors = false,
@@ -264,6 +267,7 @@ export function ServiceScreens({
         onRules={saveRules}
         alertsOn={alertsOn}
         onAlerts={onAlerts}
+        onSoundVolume={onSoundVolume}
         account={{ name: profile?.name ?? '', onLogout: logout }}
         profile={profilePage}
         camera={camera}

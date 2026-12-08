@@ -41,7 +41,8 @@ import { StorageNotice } from './StorageNotice'
 import { CAMERA_PAGES, type Page } from './navigation'
 import { MailAccessPage } from '../features/auth/MailAccessPage'
 import { PasswordField } from '../features/auth/PasswordField'
-import { fetchWorkspace, saveWorkspaceRules } from '../features/storage/serverWorkspace'
+import { fetchWorkspace, saveAlertVolume, saveWorkspaceRules, serverSoundVolume, type ServerWorkspace } from '../features/storage/serverWorkspace'
+import { setSoundVolume, soundVolume } from '../lib/sound'
 import { getServerAuth } from '../features/platform/serverAuth'
 import { accountMailApi, isOldMailLink, type MailPurpose } from '../features/auth/mailApi'
 import { desktopBridge } from '../features/desktop/bridge'
@@ -565,7 +566,7 @@ export function LocalServiceApp({
     const ticket = ++rulesRequest.current
     try {
       const saved = await fetchWorkspace()
-      if (ticket === rulesRequest.current) { workspace.setRules(saved.rules); clearPageError('rules') }
+      if (ticket === rulesRequest.current) { workspace.setRules(saved.rules); applyServerVolume(saved); clearPageError('rules') }
       return saved.rules
     } catch (caughtError) {
       console.error('[app/LocalServiceApp.tsx:loadServerRules] Operation failed', caughtError)
@@ -589,6 +590,26 @@ export function LocalServiceApp({
       if (ticket !== rulesRequest.current) return
       setError(caughtError instanceof Error ? caughtError.message : '설정을 저장하지 못했어요.')
       void loadServerRules()
+    }
+  }
+
+  /**
+   * The account's alert volume wins over this device's copy (12/08 decision: the server value is
+   * followed, a volume set only on this device before V3.2 is not carried over). Old servers
+   * without the field leave this device's value alone.
+   */
+  function applyServerVolume(saved: ServerWorkspace) {
+    const volume = serverSoundVolume(saved)
+    if (volume !== null && volume !== soundVolume()) setSoundVolume(volume)
+  }
+
+  async function saveServerVolume(volume: number) {
+    if (developer || !accounts || !getServerAuth()) return
+    try {
+      await saveAlertVolume(volume)
+    } catch (caughtError) {
+      console.error('[app/LocalServiceApp.tsx:saveServerVolume] Operation failed', caughtError)
+      setError('소리 크기를 서버에 저장하지 못했어요. 이 기기에는 저장했어요.')
     }
   }
 
@@ -847,6 +868,7 @@ export function LocalServiceApp({
         />
       }
       onAlerts={() => setError('화면 알림은 그대로 둬요. 소리만 측정 화면에서 끌 수 있어요.')}
+      onSoundVolume={volume => void saveServerVolume(volume)}
     />
   )
 }
