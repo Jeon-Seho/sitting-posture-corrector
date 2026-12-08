@@ -54,7 +54,7 @@
 | record | 기록 삭제 | - | - | - | 하지 않는다. 기록 삭제는 고려 대상이 아니라 서버 R3도 11/11 PM 결정으로 지움(D-88) | - | 하지 않음 |
 | ui | 화면 구성과 이동 | 상 | `AUTHENTICATED` | `AUTHENTICATED` | 홈, 측정하기, 기록, 달력, 프로필, 설정 화면과 이동 | 없음 | 구현됨 |
 | ui | 테마 | 하 | `AUTHENTICATED` | `AUTHENTICATED` | 화면 테마를 고른다 | 없음 | 구현됨 |
-| ui | 앱 다운로드 안내 | 중 | `UNAUTHENTICATED` | `UNAUTHENTICATED` | 웹 맨 위 얇은 줄로 데스크톱 앱을 알리고 Windows·Mac 설치 파일을 받게 한다. X로 닫으면 이번 접속 동안 숨긴다. 웹만 | 없음 | 일부(설치 파일 Releases 등록 전, Mac 빌드 전) |
+| ui | 앱 다운로드 안내 | 중 | `UNAUTHENTICATED` | `UNAUTHENTICATED` | 웹 맨 위 얇은 줄로 데스크톱 앱을 알리고 Windows·Mac 설치 파일을 받게 한다. X로 닫으면 이번 접속 동안 숨긴다. 웹만 | 없음 | 일부(설치 파일 Releases 등록 전, Mac은 버튼만) |
 | desktop | 작은 카메라 창 | 중 | `MEASURING` | `MEASURING` | 항상 위에 뜨는 작은 창으로 카메라를 보여 준다. 웹에는 없다 | 없음 | 구현됨 |
 | desktop | 컴퓨터 시작 시 실행 | 하 | `AUTHENTICATED` | `AUTHENTICATED` | 컴퓨터를 켤 때 앱을 자동으로 실행한다 | 없음 | 구현됨 |
 
@@ -917,13 +917,13 @@
 
 1. 맨 위에 「이곳을 클릭해서 앱을 다운받으세요」 줄을 띄우고, 화면 전체를 그 높이(40px)만큼 아래로 민다(덮지 않음).
 2. 줄을 누르면 같은 줄이 `Windows | Mac` 선택으로 바뀐다.
-3. 고르면 GitHub 최신 릴리스의 설치 파일을 받는다(`PoseGood-Setup.exe`, `PoseGood.dmg`). 받은 파일을 열어 설치한다.
+3. Windows를 고르면 GitHub 최신 릴리스의 `PoseGood-Setup.exe`를 받는다. 받은 파일을 열어 설치한다.
 4. 오른쪽 끝 X를 누르면 이번 접속 동안 숨기고 화면이 원래 자리로 올라간다. 탭을 닫고 다시 오면 또 나온다(앱이 온전한 기능이라 매번 알림, 12/08).
 
 **예외 / 제한사항**
 
 - 링크는 GitHub Releases 최신 버전의 고정 이름을 가리킨다. 그 이름의 파일을 올리기 전에는 404다.
-- Mac 설치 파일은 서명·공증이 없다. 처음 열 때 「시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기」가 필요하다. Mac 빌드는 [Mac 설치 파일 요구사항](mac-installer-requirements.md)을 따른다.
+- Mac은 버튼(틀)만 있다. Mac 설치 파일은 만들지 않는다(12/08 결정).
 
 **비고**
 
