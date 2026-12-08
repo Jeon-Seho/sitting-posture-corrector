@@ -25,7 +25,7 @@
 
 features 본문은 [HTTP와 공통인 평탄화 추론 요청](../inference-request.schema.json)이다.
 J1은 추론에 쓰인 `posture.features` 원문을 `features.jsonl`에 보관한다. 여기에 현재 프레임과 기준 자세 좌표가 함께 들어 있다.
-별도 좌표 발행·적재 경로의 전환 범위는 [계획 0103](../../docs/plans/active/0103-kafka-frame-rf-integration.md)을 따른다.
+별도 좌표 발행·적재 경로의 전환 범위는 [계획 0103](../../docs/plans/completed/0103-kafka-frame-rf-integration.md)을 따른다.
 
 공통 봉투: `schema_version`, `message_id`(UUID), `session_id`(UUID), `user_id`, `produced_at`(UTC), `kind`, `body`.
 
@@ -42,6 +42,8 @@ J1은 추론에 쓰인 `posture.features` 원문을 `features.jsonl`에 보관�
   `unmeasurable`→UNMEASURABLE, `missing`→MISSING). 앱은 받기만 하고 표시하지 않는다.
 - 팀 API 판정(`backend/api` `engine/`)과 이 계약의 판정이 같은 결과를 내는지는 [동등성 시험 데이터](parity/)로 확인한다(T-15):
   `judge-cases.json`(관측열 → 사건·요약·제외 구간), `inference-cases.json`(특징 입력 → 관측).
+  사례의 `smoothing_ms`는 판정 전 점수 평활의 시정수다(없으면 0, [계획 0109](../../docs/plans/active/0109-judge-score-smoothing.md)).
+  판정기가 내는 `observation`의 점수는 평활 점수이고, `posture.inference`의 점수는 추론 원점수다.
 - 판정은 사건이 없어도 **약 1초마다 `progress`**(`last_sequence`까지 반영한 요약)를 낸다. 사건은 변화만 알리므로,
   이것이 없으면 사건 사이에 화면의 측정 시간·유지율이 멈춘다. `last_sequence`는 줄어들지 않는다.
 - **사건은 그 사건이 반영된 `progress`보다 먼저 낸다.** 앱은 요약의 횟수(이탈·알림)와 사건 목록이 맞는지 검사한다.
@@ -57,12 +59,9 @@ J1은 추론에 쓰인 `posture.features` 원문을 `features.jsonl`에 보관�
 ## WebSocket 메시지
 
 현재 수신 계약은 [WebSocket 계약](realtime-ws.schema.json)이며, 파일 이름에는 버전을 붙이지 않는다.
-새 hello에는 schema_version이 없고 features는 최상위 sequence·시간·phase·t_ms·p로 보낸다.
-호환 기간에는 기존 hello 2.0과 items 배열도 받는다. items 유무로 형식을 구분하고 혼합 형식은 거절한다.
+`hello`에는 버전 필드가 없고 `features`는 최상위에 순번·시간·phase·관측 한 장을 둔다.
 현재 [단일 프레임 본문](frames/posture-frame.schema.json)과 [WebSocket 합성 예시](examples-ws/)를 참고한다.
-구형 hello·features와 삭제된 ack의 거절 확인용 예시는 [legacy](examples-ws/legacy/)로 분리한다.
-호환 지원을 종료할 때 legacy 예시와 관련 시험을 함께 제거한다.
-서버는 ack를 보내지 않으며 응답의 버전 필드는 유지한다. 기존 배열 입력과 신형 입력은 같은 계약에 정의한다.
+구형 hello 또는 items 배열은 `closed(bad_message)`로 거절한다.
 상세 필드와 처리 순서는 [BE API 명세](../../docs/design/api-spec.md) 11장을 본다.
 
 `decision`은 기록이라 빠지면 안 되고, `alert`는 그 순간의 알림이라 몰아서 울리면 안 된다. 그래서 둘을 나눴다.
@@ -74,10 +73,9 @@ J1은 추론에 쓰인 `posture.features` 원문을 `features.jsonl`에 보관�
 
 ## 합성 예제와 검증
 
-[examples](examples/)(Kafka)와 [examples-ws](examples-ws/)(현재 WebSocket 입력·응답),
-[legacy](examples-ws/legacy/)(구형 입력 호환·ack 거절 확인)는 손으로 만든 합성 세션이다. 실제 사람의 측정값이 아니다.
+[examples](examples/)(Kafka)와 [examples-ws](examples-ws/)(WebSocket 입력·응답)는 손으로 만든 합성 세션이다.
 `tests/test_realtime_contracts.py`가 Kafka 예제 통과, 모르는 필드·원본 좌표·`kind`와 본문 불일치 거부, 봉투와 사건의 `session_id` 일치,
-WebSocket의 알림 대상이 아닌 사건·묶음 크기 초과 거부를 검사한다. WebSocket 메시지 전체는 `tests/test_realtime_ws.py`가 본다.
+WebSocket의 알림 대상이 아닌 사건 거부를 검사한다. WebSocket 메시지 전체는 `tests/test_realtime_ws.py`가 본다.
 
 ## 아직 정하지 않은 것
 
@@ -91,7 +89,7 @@ WebSocket의 알림 대상이 아닌 사건·묶음 크기 초과 거부를 검�
 ### 2026-10 초기 전달 계약과 WebSocket 전환
 
 > **앱 ↔ 입출구 서버 WebSocket은 v2로 바뀐다(2026-10-13).** 스키마는 [realtime-ws](realtime-ws.schema.json),
-> 합성 예시는 [examples-ws](examples-ws/), 좌표 구간은 [posture.frames](frames/posture-frames.schema.json)이다.
+> 합성 예시는 [examples-ws](examples-ws/), 좌표 구간은 당시 `posture.frames`이다.
 > 근거는 [FE 연동 명세](../../docs/design/fe/api-ws-spec.md)다.
 > v2에서 달라지는 것: 경로 `/realtime`, `hello`의 `purpose`(`measure`), 서버의 `ready`, 좌표 구간 `features`,
 > 앱의 `end`, `progress.paused_reason`, 재연결 없음(ADR 0024). WebSocket 자세 등록(`calibration`, `calibration_result`)은 2026-10-27 지웠다 — 등록은 B1뿐.
@@ -129,6 +127,6 @@ WebSocket의 알림 대상이 아닌 사건·묶음 크기 초과 거부를 검�
 ### 2026-11-19~22 단일 프레임 전환
 
 버전 없는 hello·평탄화 features와 구형 입력의 한시적 호환을 추가하고 WS ack를 제거했다.
-현재 입력·응답 예시는 examples-ws, 구형 입력·ack 거절 확인용 예시는 그 아래 legacy로 구분했다.
+2026-12-08 계획 0099에서 과도기 구형 파서·스키마·예시를 제거했다.
 develop 통합 시 좌표 적재는 posture.keypoints 하나·평탄화 본문·기존 keypoints.jsonl로 확정했다.
 별도 버전 토픽·형식 식별·파일·체크포인트를 두던 초안은 적용하지 않는다([ADR 0053](../../docs/decisions/0053-realtime-flat-input-and-server-filter-removal.md)).

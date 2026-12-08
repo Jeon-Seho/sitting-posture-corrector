@@ -3,7 +3,6 @@ package org.posegood.api.contract;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-/** 신형 입력의 phase·좌표·시각 조합과 구형에 영향을 주지 않는 경계를 확인한다. */
+/** 평탄화 입력의 phase·좌표·시각 조합을 확인한다. */
 class FlatFrameIntervalTest {
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 	private static final Path EXAMPLES = Path.of("..", "..", "contracts", "realtime", "examples-ws");
@@ -27,11 +26,11 @@ class FlatFrameIntervalTest {
 	void everyPhaseNormalizesToTheExistingInternalContract() throws Exception {
 		var running = FrameInterval.readFlat(example("ws-features.json"));
 		assertEquals(FrameInterval.Phase.running, running.phase());
-		assertEquals(9, running.lastFrame().p().size());
+		assertEquals(9, running.frame().p().size());
 		var unmeasurable = FrameInterval.readFlat(example("ws-unmeasurable.json"));
 		assertEquals(FrameInterval.Phase.running, unmeasurable.phase());
-		assertNull(unmeasurable.lastFrame().p());
-		assertTrue(FrameInterval.readFlat(example("ws-no-observation.json")).frames().isEmpty());
+		assertNull(unmeasurable.frame().p());
+		assertNull(FrameInterval.readFlat(example("ws-no-observation.json")).frame());
 		assertEquals(FrameInterval.Phase.rest, FrameInterval.readFlat(example("ws-rest.json")).phase());
 		assertEquals(FrameInterval.Phase.away, FrameInterval.readFlat(example("ws-away.json")).phase());
 	}

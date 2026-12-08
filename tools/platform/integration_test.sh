@@ -457,16 +457,28 @@ fi
 
 # ---------------------------------------------------------------------
 step "8. 실시간 Kafka 계약 (D-21·D-22·D-36)"
+# (계획 0109) 판정 전 점수 평활 시정수. 0이면 아래 시각 기대값(T-10: 확정 8000·재알림 68000·복귀 78000)을 그대로 비교하고,
+# 0보다 크면 평활이 확정·복귀를 늦출 수만 있으므로 「확정 ≥ 8000, 재알림 = 확정 + 60000, 복귀 ≥ 78000」 범위로 비교한다.
+SMOOTH_MS="$(curl -s -m 5 "$API/judge/status" | python3 -c "import json,sys;print(int(json.load(sys.stdin).get('smoothingMs') or 0))" 2>/dev/null || echo 0)"
+export SMOOTH_MS
+SMOOTH_NOTE=""
+[ "$SMOOTH_MS" = 0 ] || SMOOTH_NOTE=" — 평활 ${SMOOTH_MS}ms라 시각은 범위로 확인(확정 ≥8.0s·재알림 확정+60s·복귀 ≥78.0s)"
+log "  판정 전 점수 평활 시정수: ${SMOOTH_MS}ms (0 = 꺼짐)"
 # 판정기 결과(GET /judge/sessions/<id>)가 T-10 기대값인지 — 8단계·9단계 공통 (누락 구간 0까지 확인)
 judge_expected() {
   python3 -c "
-import json,sys
+import json,os,sys
 v=json.load(sys.stdin); ev=v['events']; s=v['summary']
 k=[e['kind'] for e in ev]; t=[e['timestamp_ms'] for e in ev]
-ok=(k==['collapse_confirmed','reminder','recovery_confirmed','session_ended'] and t[:3]==[8000,68000,78000]
-    and [e['event_id'] for e in ev]==[1,2,3,4] and ev[2]['timestamp_ms']-ev[2]['onset_ms']==73000
-    and s['collapse_count']==1 and s['alert_count']==2 and s['valid_ms']==85000 and s['mean_recovery_ms']==70000
+common=(k==['collapse_confirmed','reminder','recovery_confirmed','session_ended']
+    and [e['event_id'] for e in ev]==[1,2,3,4]
+    and s['collapse_count']==1 and s['alert_count']==2 and s['valid_ms']==85000
     and s['missing_ms']==0 and v['last_sequence']==169)
+if int(os.environ.get('SMOOTH_MS') or 0)==0:
+    ok=(common and t[:3]==[8000,68000,78000] and ev[2]['timestamp_ms']-ev[2]['onset_ms']==73000
+        and s['mean_recovery_ms']==70000)
+else:  # (계획 0109) 평활은 확정·복귀를 늦추기만 한다. 재알림은 확정 뒤 정확히 60초
+    ok=(common and t[0]>=8000 and t[1]-t[0]==60000 and t[2]>=78000)
 sys.exit(0 if ok else 1)"
 }
 if [ "$E2E" = 0 ]; then skip "종단 시험" "--no-e2e"
@@ -489,7 +501,9 @@ else
   fi
   echo "판정: ${RT_VIEW:-없음}" >>"$OUT/run.log"
   if [ -z "$RT_VIEW" ]; then fail "판정 결과" "60초 안에 session_id=${RT_SID:-?} 종료 안 됨 (curl $API/judge/sessions/<id>, docker logs inference-service / api-server)"
-  elif echo "$RT_VIEW" | judge_expected; then pass "판정: 확정(8.0s) → 재알림(68.0s) → 복귀(78.0s, 지속 73.0s) → 세션 종료, event_id 1~4, 요약 일치"
+  elif echo "$RT_VIEW" | judge_expected; then
+    if [ "$SMOOTH_MS" = 0 ]; then pass "판정: 확정(8.0s) → 재알림(68.0s) → 복귀(78.0s, 지속 73.0s) → 세션 종료, event_id 1~4, 요약 일치"
+    else pass "판정(평활 ${SMOOTH_MS}ms): 확정(≥8.0s) → 재알림(확정+60s) → 복귀(≥78.0s) → 세션 종료, event_id 1~4, 요약 일치"; fi
   else fail "판정 결과" "$(echo "$RT_VIEW" | head -c 600) (기대: 확정 8000·재알림 68000·복귀 78000·종료, 붕괴 1·알림 2)"; fi
 
   # (D-105) 판정기 정책 — session_started 없이 관측부터 받은 세션은 서비스 DB의 세션 정책으로(못 읽으면 기본 정책 + 횟수).
@@ -608,7 +622,7 @@ else
   done
   echo "재시작 후 판정: ${R2:-없음}" >>"$OUT/run.log"
   if [ -z "$R2" ]; then fail "재시작 후 판정" "90초 안에 종료 안 됨 (docker logs api-server)"
-  elif echo "$R2" | judge_expected; then pass "재시작을 넘어 같은 결과: 확정 8.0s → 재알림 68.0s → 복귀 78.0s → 종료, event_id 1~4, 누락 0"
+  elif echo "$R2" | judge_expected; then pass "재시작을 넘어 같은 결과: 확정 8.0s → 재알림 68.0s → 복귀 78.0s → 종료, event_id 1~4, 누락 0${SMOOTH_NOTE}"
   else fail "재시작 후 판정" "$(echo "$R2" | head -c 600) (복원 안 됐으면 event_id가 1부터 다시·missing_ms 30000)"; fi
 
   if docker logs --since "$RESTART_AT" api-server 2>&1 | grep -q "판정 상태 복원 (sessionId=$R_SID"; then pass "api-server 로그: 판정 상태 복원"
@@ -646,13 +660,20 @@ step "11. 판정 결과 저장 (D-30·D-51·D-39·D-54)"
 # 이벤트 종료 방식은 시각으로 판정한 end_kind(RECOVERED·SESSION_END·EXCLUDED), 알림은 시각만(표시 여부 = 세션 alert_enabled).
 d30_expected() {
   python3 -c "
-import json,sys
+import json,os,sys
 v=json.load(sys.stdin); ev=v.get('events') or []; al=v.get('alerts') or []
 e=ev[0] if len(ev)==1 else {}
-ok=(v.get('ended_ms')==85000 and float(v.get('good_sec') or -1)==15.0 and 'baseline_posture_id' not in v
-    and e.get('event_seq')==1 and e.get('started_ms')==5000 and e.get('confirmed_ms')==8000
-    and e.get('ended_ms')==78000 and e.get('end_kind')=='RECOVERED' and e.get('recovered_ms')==78000
-    and [(a['event_seq'],a['attempted_ms'],bool(a['displayed'])) for a in al]==[(1,8000,True),(1,68000,True)])
+if int(os.environ.get('SMOOTH_MS') or 0)==0:
+    ok=(v.get('ended_ms')==85000 and float(v.get('good_sec') or -1)==15.0 and 'baseline_posture_id' not in v
+        and e.get('event_seq')==1 and e.get('started_ms')==5000 and e.get('confirmed_ms')==8000
+        and e.get('ended_ms')==78000 and e.get('end_kind')=='RECOVERED' and e.get('recovered_ms')==78000
+        and [(a['event_seq'],a['attempted_ms'],bool(a['displayed'])) for a in al]==[(1,8000,True),(1,68000,True)])
+else:  # (계획 0109) 평활: 확정·복귀는 늦어질 수만 있고, 바른 시간(good_sec)은 이탈 시작·복귀 지연만큼 바뀐다
+    c=e.get('confirmed_ms') or 0
+    ok=(v.get('ended_ms')==85000 and float(v.get('good_sec') or -1)>0 and 'baseline_posture_id' not in v
+        and e.get('event_seq')==1 and e.get('started_ms',0)>=5000 and c>=8000 and c-e.get('started_ms',0)==3000
+        and e.get('ended_ms',0)>=78000 and e.get('end_kind')=='RECOVERED' and e.get('recovered_ms')==e.get('ended_ms')
+        and [(a['event_seq'],a['attempted_ms'],bool(a['displayed'])) for a in al]==[(1,c,True),(1,c+60000,True)])
 sys.exit(0 if ok else 1)"
 }
 STORE="$(curl -s -m 5 "$API/report/store")"
@@ -680,7 +701,7 @@ else
   done
   echo "저장 결과: ${DV:-없음}" >>"$OUT/run.log"
   if [ -z "$DV" ]; then fail "판정 결과 저장" "60초 안에 세션 종료가 저장되지 않음 (curl $API/report/store, docker logs api-server | grep 판정 결과 저장)"
-  elif echo "$DV" | d30_expected; then pass "저장: 세션 종료(85.0s, good_sec 15.0) · 붕괴 1(시작 5.0s → 확정 8.0s → 회복 78.0s) · 알림 2(8.0s·68.0s, 표시)"
+  elif echo "$DV" | d30_expected; then pass "저장: 세션 종료(85.0s, good_sec 15.0) · 붕괴 1(시작 5.0s → 확정 8.0s → 회복 78.0s) · 알림 2(8.0s·68.0s, 표시)${SMOOTH_NOTE}"
   else fail "판정 결과 저장" "$(echo "$DV" | head -c 700) (기대: 이벤트 1·알림 2·종료 85.0s)"; fi
 
   # 재전송 시험(C-3) — 같은 decision을 다시 넣어도 행·순번이 그대로여야 한다
@@ -712,7 +733,12 @@ print(('ok ' if ok else 'bad ')+' '.join(f"{r['body']['kind']}@{r['body']['times
 PYA
 )"
   echo "알림 토픽: $ALERTS" >>"$OUT/run.log"
+  ALERTS_SMOOTHED="$(echo "$ALERTS" | python3 -c "
+import re,sys
+m=re.fullmatch(r'ok collapse_confirmed@(\d+) reminder@(\d+)', sys.stdin.read().strip())
+print('ok' if m and int(m[1])>=8000 and int(m[2])-int(m[1])==60000 else 'bad')")"
   if [ "$ALERTS" = "ok collapse_confirmed@8000 reminder@68000" ]; then pass "알림 토픽 posture.alerts: 확정 8.0s·재알림 68.0s 2건, 재전송은 다시 안 냄 (D-54)"
+  elif [ "$SMOOTH_MS" != 0 ] && [ "$ALERTS_SMOOTHED" = ok ]; then pass "알림 토픽 posture.alerts(평활 ${SMOOTH_MS}ms): 확정(≥8.0s)·재알림(확정+60s) 2건, 재전송은 다시 안 냄 (D-54) — $ALERTS"
   else fail "알림 토픽 posture.alerts" "${ALERTS:-없음} (기대: collapse_confirmed@8000 reminder@68000 — $OUT/d54-alerts.jsonl, GET /report/store alertsPublished)"; fi
 
   sleep 2

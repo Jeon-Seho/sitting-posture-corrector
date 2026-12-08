@@ -2,12 +2,12 @@
 
 > RF PR의 설계·검증 기록이다. 통합 후 서비스 품질 정책·실행 경로는 [계획 0103](0103-kafka-frame-rf-integration.md)을 따른다.
 
-- 상태: in_progress (2026-11-19 시작, 브랜치 `feature/repo-frame-rf-inference`)
+- 상태: completed (2026-12-08, 설계·검증을 보존하고 최종 서비스 통합은 0103에 기록)
 - 담당: ML(jisung)은 추론 서버(HTTP `/infer`, Kafka 소비자 `backend/inference`)와 계약을 담당한다. Java API의 키포인트 요청 전환(Kafka `posture.features`)은 BE가 담당한다.
 - 관련: [ADR 0054](../../decisions/0054-frame-rf-service-inference.md), [ADR 0020](../../decisions/0020-single-api-decision-engine.md), [ADR 0047](../../decisions/0047-posture-from-deviation-probability.md),
   [RF 후보](../../../model/pretrained/frame-rf-100x/README.md)
 
-> 통합 시점의 계약은 [계획 0103](0103-kafka-frame-rf-integration.md)에 따른다. 아래 내용은 RF 브랜치에서 좌표 배열 입력을 설계·검증한 당시 기록이다. 통합 입력은 단일 프레임이고 local은 개발용 HTTP로 유지한다.
+> 아래 내용은 RF 브랜치에서 좌표 배열 입력을 설계·검증한 당시 기록이다. #153에서 Java·Python 단일 프레임 계약과 공용 추론 이미지를 통합했다. 운영은 Kafka 프레임 RF, 개발용 local은 HTTP 규칙 모델을 사용한다.
 
 ## 목표
 
@@ -170,12 +170,12 @@ Compose의 `POSEGOOD_INFERENCE_WORKERS` 기본값은 2다. 추론 서버에 할�
 - [x] `python -m unittest tests.test_inference tests.test_inference_internal_auth tests.test_realtime_parity tests.test_realtime_contracts tests.test_deploy_configuration` (Windows 가상 환경)에서 28개를 모두 통과했다.
 - [x] `python -m unittest discover -s tests` (Windows 가상 환경)에서 228개 중 208개 통과, 실패 1개, 오류 12개, 건너뜀 7개를 확인했다. 기존과 같이 배치 J1·J2·J3에서 `tzdata` 누락으로 12건, `test_model_live_comparison` 브라우저 시험에서 1건이 발생했다.
 - [x] HTTP 개선 전후 비교에서 RF·규칙·모델 구성 오류 모드별 합성 요청 12종의 HTTP 상태, 헤더, 본문이 일치했다. OpenAPI, `/health`, 잘못된 본문을 보낸 미인증 요청의 401도 확인했다.
-- [ ] ~~(BE 연결 후) 실제 API → `/infer` 흐름 확인~~ — local 모드를 쓰지 않아 하지 않음(2026-11-20)
+- [x] 최종 공용 이미지에서 실제 API → local HTTP `/infer` 흐름 확인([0103 격리 통합 시험](0103-kafka-frame-rf-integration.md#검증-결과와-남은-한계)).
 - [x] Kafka 소비자: `backend/inference`에서 `pytest`(Python 3.11, `requirements.txt`·`requirements-dev.txt`) 31개 통과 — 좌표 구간 → RF 관측, 옛 특징 변화량·형식 오류·기준 기하 오류 → DLQ, 모델 없음 → 소비 안 함·`/health` 503, 합성 좌표 3종 × RF·규칙에서 Kafka 관측 = `/infer` 관측(`invalid_reason` 제외)
 - [x] `python -m unittest tests.test_realtime_contracts tests.test_inference tests.test_inference_internal_auth tests.test_realtime_parity tests.test_deploy_configuration` 28개 통과(바뀐 Kafka features 예시 포함)
-- [ ] (BE 연결 후) 실제 BE → Kafka → 추론 → 판정 → BE 흐름, `inference-service` 이미지 빌드
+- [x] #153의 최종 공용 추론 이미지 빌드와 실제 BE → Kafka → 추론 → 판정 → BE 왕복 확인([0103 격리 통합 시험](0103-kafka-frame-rf-integration.md#검증-결과와-남은-한계)).
 - [x] 실제 가중치와 합성 요청으로 프레임 추론 점수 확인(경로 통합 전 기록): 같은 자세 0.081, 고개 숙임 0.905, 옆 이동 0.808(left_lean), 9점 visibility 0.5 → unmeasurable, rest → valid:false. TestClient 기준 평균 13.4ms/요청
-- [ ] Docker 이미지 빌드(Docker 엔진이 꺼져 있어 미확인)
+- 초기 RF 브랜치에서 Docker 엔진이 꺼져 수행하지 못한 빌드는 0103의 최종 공용 이미지 빌드로 검증했다.
 - [x] 합성 키포인트 예시 JSON Schema 검증(기존 기록)
 - [x] 문서 상대 링크, 충돌 표시, `git diff --check` 검증
 

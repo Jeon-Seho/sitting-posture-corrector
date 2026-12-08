@@ -18,6 +18,7 @@ import tools.jackson.databind.ObjectMapper;
  *
  * <p>제외 구간은 (D-39) {@code excluded_ended} 사건에서 읽는다. 사건 번호는 제외 구간 사건 때문에 다르므로 비교하지 않는다.
  * 관측마다 Redis 스냅샷으로 옮겼다가 되살려 재시작 복원(D-37)도 같은 결과인지 본다. 모든 관측은 합성이다.
+ * 사례의 {@code smoothing_ms}는 판정 전 점수 평활의 시정수다(계획 0109, 없으면 0). 평활 상태도 스냅샷으로 이어진다.
  */
 class SessionJudgeParityTest {
 	static final Path CASES = Path.of("..", "..", "contracts", "realtime", "parity", "judge-cases.json");
@@ -35,14 +36,15 @@ class SessionJudgeParityTest {
 	void sameEventsSummaryAndExclusionsAsTheApiEngine() {
 		Map<String, Object> doc = new ObjectMapper().readValue(CASES.toFile(), Map.class);
 		List<Map<String, Object>> cases = (List<Map<String, Object>>)doc.get("cases");
-		assertEquals(6, cases.size());
+		assertEquals(10, cases.size());
 		for (Map<String, Object> c : cases) {
 			String name = (String)c.get("name");
 			Map<String, Object> policyValues = (Map<String, Object>)c.get("policy");
 			SessionJudge judge = new SessionJudge("00000000-0000-4000-8000-0000000000f5", new JudgePolicy(
 				num(policyValues.get("hold_ms")), num(policyValues.get("recovery_ms")),
 				num(policyValues.get("reminder_ms")),
-				((Number)policyValues.get("threshold")).doubleValue()));
+				((Number)policyValues.get("threshold")).doubleValue()),
+				c.get("smoothing_ms") instanceof Number n ? n.longValue() : 0);
 			List<Map<String, Object>> decisions = new ArrayList<>();
 			for (List<Object> row : (List<List<Object>>)c.get("observations")) {
 				SessionJudge.Result result = judge.accept(new JudgeObservation(num(row.get(0)), num(row.get(1)),

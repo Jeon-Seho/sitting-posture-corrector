@@ -54,7 +54,7 @@ tools/platform/batch.sh j1 --session <uuid> --settle-sec 0   # 시험용 — 그
 
 - 임시 폴더에 메시지가 없는 세션은 건너뛴다(`missing`). 실제 앱 세션은 입출구 서버가 Kafka 경로를 사용할 때 적재된다(local 기본값에서는 발행하지 않음). 좌표는 추가로 적재 스위치를 켜야 한다. 운영 활성화 상태는 별도로 확인한다.
 - 탈퇴(CLOSED) 계정의 세션은 적재하지 않는다. 적재된 폴더·행은 J3가 사용자 폴더째 지운다. 임시 폴더의 그 사용자 메시지는 7일 뒤 정리로 사라진다(유예 30일보다 짧음).
-- [계획 0103](../docs/plans/active/0103-kafka-frame-rf-integration.md)에서 별도 좌표 발행·수신을 종료했다. 이전 `keypoints.jsonl`은 보존하며 남은 좌표 임시 폴더에도 기존 보존 기간을 적용한다. HDFS와 학습 환경은 연결하지 않으며 원본 영상·이메일은 적재하지 않는다.
+- [계획 0103](../docs/plans/completed/0103-kafka-frame-rf-integration.md)에서 별도 좌표 발행·수신을 종료했다. 이전 `keypoints.jsonl`은 보존하며 남은 좌표 임시 폴더에도 기존 보존 기간을 적용한다. HDFS와 학습 환경은 연결하지 않으며 원본 영상·이메일은 적재하지 않는다.
 
 ## J3 탈퇴 최종 삭제
 

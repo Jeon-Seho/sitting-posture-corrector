@@ -19,12 +19,14 @@
 - [같은 이메일 계정 연결과 가입 이메일 인증](plans/active/0096-account-email-link-and-verification.md)(계획 0096, 11/17, DB 반영·운영 적용 전, BE 1단계(비밀번호를 `local_credential`로)·2단계(가입 인증 대기를 DB로, 6자리 코드 유지 — 019 고침)는 PR #144, FE는 바꿀 것 없음): 같은 이메일의 Discord·이메일 계정은 기존 계정 확인과 승인 뒤 연결하고(#127), 가입 이메일 인증(6자리 코드)의 대기를 DB 표로 옮긴다. 운영 V2.7에서 migration 018·019(V2.8)로 `password_hash`를 `local_credential`로 옮기고 `email_verification_token`을 더한다.
 - [비밀번호 찾기를 메일의 6자리 코드로만](plans/active/0101-password-reset-short-code.md)(계획 0101, 11/29 방향 확정, **11/30 링크 폐기**, DB #152·BE #154·#155 병합, FE `feature/fe-password-reset-code-only` PR): 메일에는 대문자+숫자 6자리(`0 O 1 I L` 제외)만, 링크 없음. 틀린 코드 5번(맞은 확인은 세지 않음), 5분, 재전송 60초, 429 `Retry-After`. 화면은 한 화면에서 이메일 → 코드 → 새 비밀번호로 열린다. 파트별 할 일은 계획의 「누가 무엇을」. FE는 BE 운영 배포 뒤 병합.
 - [기준 자세를 DB 대신 측정 동안 API 메모리에](plans/active/0107-baseline-memory-only.md)(계획 0107, 12/01, DB V3.0 migration 021·API·처리 서비스 끝, 12/02 V3.1 migration 022로 기준 자세 테이블 삭제 PR 전, FE 후속·운영 배포 전): 앱은 측정마다 기준을 찍어 S1에 좌표를 싣고(PR #163 후속), 세션 행은 기준 자세를 가리키지 않는다. `baseline_id`는 세션 UUID에서 계산해 Kafka 계약은 그대로. 021(FK-27 삭제·NULL 허용) → API·FE 같은 때 배포 → 022(칼럼 삭제).
+- [판정 전 점수 평활](plans/active/0109-judge-score-smoothing.md)(계획 0109, 12/08, **BE 구현·기본 0.5초 임시값으로 켬**, 정식 τ는 평가 뒤): RF 점수가 0.7 근처에서 흔들려 3초 확정이 끊기는 문제. 판정기(처리 서비스·API)가 시간 기반 지수 평활 점수로 판정하고 앱 `observation`에도 그 값을 보낸다(목적 「판정까지」 확정). 추론·Kafka·DB는 그대로. τ는 0.5초 임시값으로 켜 두었고, ML 재생 평가 뒤 ADR 0056에서 정식 값으로 바꾼다.
 - [io-api 패키지 경계 정리](plans/completed/0108-api-package-boundaries.md)(계획 0108, 12/03, **12/07 PR #180 병합·완료**): DevOps 공지(모놀리스 구축 정리) 요청. `workspace`가 계정 저장소·세션 테이블을 직접 쓰지 않게, `policy`에 공개 서비스를 두어 다른 패키지는 저장소 대신 그것을 쓰게. 동작·계약·DB 변경 없음.
 - [Kafka·처리 서비스 이름에서 버전 빼기](plans/active/0097-kafka-processing-remove-versions.md)(계획 0097, 11/18, 코드·문서 끝, 서버 전환 전): 토픽 `posture.*.v1` → `posture.*`, 그룹 `judge-v1` → `judge` 등, 처리 서비스 `/api/realtime/features`·`/judge/*`, Kafka 계약 파일 이름. 운영 kafka 모드를 켜기 전에 서버를 함께 바꾼다([infra](../infra/README.md)).
 
 - [기준 자세를 측정할 때마다 등록하고, 가입은 두 단계로](plans/active/0106-baseline-per-measurement.md)(계획 0106, 12/01, FE): 측정마다 그 자리에서 기준을 등록하고 바로 측정, 끝나면 앱이 그 기준을 버린다. 가입 3단계 자세 등록 삭제. 앱은 B1을 부르지 않고 S1 `baseline`에 9점을 싣는다([ADR 0055](decisions/0055-baseline-per-measurement.md)). 서버 쪽은 계획 0107(#165)이고 운영에는 함께 배포한다.
-- [프레임 RF 서비스 추론](plans/active/0104-frame-rf-service-inference.md)(계획 0104): RF 브랜치의 추론 설계와 검증 기록.
-- [Kafka 실시간 측정에 프레임 RF 연결](plans/active/0103-kafka-frame-rf-integration.md)(계획 0103): 공유 단일 프레임 계약, `local` 유지와 추론 앱·이미지 통합.
+- [실시간 메시지 평탄화](plans/completed/0099-realtime-message-simplification.md)(계획 0099, 완료): FE가 버전 없는 hello와 평탄화 features를 송신하며 서버의 구형 입력 지원을 종료했다.
+- [프레임 RF 서비스 추론](plans/completed/0104-frame-rf-service-inference.md)(계획 0104, 완료): RF 브랜치의 추론 설계와 검증 기록.
+- [Kafka 실시간 측정에 프레임 RF 연결](plans/completed/0103-kafka-frame-rf-integration.md)(계획 0103, 완료): 공유 단일 프레임 계약, `local` 유지와 추론 앱·이미지 통합.
 
 웹캠 단일 앱, MySQL 이메일·비밀번호 계정, DB V2.6 저장과 API 안의 판정 엔진([ADR 0020](decisions/0020-single-api-decision-engine.md)), Compose·배포 자동화 설정의 코드가 있다.
 앱은 관절 좌표를 보내고 판정은 서버가 한다(아키텍처 v5.2, [ADR 0021](decisions/0021-app-sends-information-server-judges.md)). 앱(FE V3, 10/21)은 `/realtime`으로 측정한다([연동 명세](design/fe/api-ws-spec.md), ADR 0021 4절). 서버의 `/v1/realtime`은 develop에 합쳐진 뒤 BE가 정리한다.
@@ -56,7 +58,7 @@
   - ML: [ADR 0007 추적 모델과 수집](decisions/0007-lite-pose-tracker.md), [ADR 0047 이탈 확률을 서버가 좋음/나쁨으로](decisions/0047-posture-from-deviation-probability.md)(채택 10/30 BE, 10/31 ADR 0045 2클래스에 맞춤), [ADR 0054 프레임 RF 서비스 추론](decisions/0054-frame-rf-service-inference.md) / 공통: [ADR 0001 하네스](decisions/0001-repository-harness.md), [ADR 0009 검증 진입점](decisions/0009-cross-platform-dev-entry.md)
 - **기능 명세:** [FE 기능 명세](design/fe/fe-feature-spec.md) — 앱 기능, 시작·종료 상태, 구현 상태.
 - **연동 명세:** [앱 ↔ 입출구 서버 연동 명세](design/fe/api-ws-spec.md) — 필드·본문은 [BE API 명세](design/api-spec.md), 이 문서는 앱이 언제 부르고 어떻게 움직이는지(10/22 정리). 로그인·설정·기록·측정 시작(S1, 기준 자세 9점 포함)은 REST, 실시간 판정은 WebSocket `/realtime`.
-- **계약:** [WebSocket](../contracts/realtime/realtime-ws.schema.json)·[합성 예시](../contracts/realtime/examples-ws/), [좌표 구간](../contracts/realtime/frames/posture-frames.schema.json).
+- **계약:** [WebSocket](../contracts/realtime/realtime-ws.schema.json)·[합성 예시](../contracts/realtime/examples-ws/), [좌표 구간](../contracts/realtime/frames/posture-frame.schema.json).
 - **FE 제안서:** [서버 판정 이전과 연동](design/fe/fe-server-proposal.md) — 0장 다른 파트에 요청(12/08 기준 남은 요구 13·16, 닫은 요구 목록), 1장 FE 할 일과 지금 하지 않는 것, 2장 지금 FE·서버·DB·배포 구조, 3장 FE가 정한 앱 동작, 4장 판정 규칙과 시험 데이터.
 - **배포:** [도메인 + Vercel + Cloudflare 터널](design/fe/fe-server-proposal.md)(FE 제안서 2.4, 10/29 공개 연결 끝남, 남은 일은 0·1장) — 화면은 Vercel(`app.`), 서버는 DevOps의 이름 있는 터널(`api.`). 운영 화면은 포크 develop을 Vercel이 배포한다(FE 제안서 2.4). BE와 다른 곳은 [FE 제안서](design/fe/fe-server-proposal.md) 0장.
 - **동의:** [FE 기능 명세 회원가입](design/fe/fe-feature-spec.md#회원가입) — 회원가입 2단계(약관 동의 C1~C6 → 계정 정보, 12/01 자세 등록 단계 삭제 — ADR 0055), 보유 기간 탈퇴 후 30일.

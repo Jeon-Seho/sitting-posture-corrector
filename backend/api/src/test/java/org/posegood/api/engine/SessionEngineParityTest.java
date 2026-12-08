@@ -19,6 +19,7 @@ import tools.jackson.databind.ObjectMapper;
  * T-15 판정 동등성: 공용 시험 데이터({@code contracts/realtime/parity/judge-cases.json})를 이 판정 엔진에 넣으면
  * 사건·요약·제외 구간이 기대값과 같다. 처리 서비스 판정({@code backend/processing} {@code SessionJudgeParityTest})도 같은
  * 데이터로 같은 기대값을 확인한다 — 두 판정이 같은 결과를 낸다는 근거(계획 0031, D-57). 모든 관측은 합성이다.
+ * 사례의 {@code smoothing_ms}는 판정 전 점수 평활의 시정수다(계획 0109, 없으면 0).
  */
 class SessionEngineParityTest {
 	static final Path CASES = Path.of("..", "..", "contracts", "realtime", "parity", "judge-cases.json");
@@ -28,14 +29,15 @@ class SessionEngineParityTest {
 	void sameEventsSummaryAndExclusionsAsTheSharedCases() {
 		Map<String, Object> doc = new ObjectMapper().readValue(CASES.toFile(), Map.class);
 		var cases = (List<Map<String, Object>>)doc.get("cases");
-		assertEquals(6, cases.size());
+		assertEquals(10, cases.size());
 		for (var c : cases) {
 			String name = (String)c.get("name");
 			var policyValues = (Map<String, Object>)c.get("policy");
 			var engine = new SessionEngine(UUID.randomUUID(), new Policy(
 				num(policyValues.get("hold_ms")), num(policyValues.get("recovery_ms")),
 				num(policyValues.get("reminder_ms")),
-				((Number)policyValues.get("threshold")).doubleValue()));
+				((Number)policyValues.get("threshold")).doubleValue()), SessionEngine.DEFAULT_MAX_MS,
+				c.get("smoothing_ms") instanceof Number n ? n.longValue() : 0);
 			for (var row : (List<List<Object>>)c.get("observations")) {
 				engine.accept(new Observation("2.0", num(row.get(0)), num(row.get(1)), num(row.get(2)),
 					Observation.Phase.valueOf((String)row.get(3)), (Boolean)row.get(4),

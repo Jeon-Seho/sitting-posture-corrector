@@ -8,9 +8,9 @@
 
 - 서버는 local(기본값)·Kafka 경로를 모두 구현했다. local은 `/realtime` → API의 좌표 전달 → FastAPI `/infer` → `engine/SessionEngine` → MySQL이고,
   Kafka는 `KafkaPipeline` → 추론·판정·저장 서비스 → `KafkaResults`로 이어진다([계획 0031](plans/active/0031-realtime-kafka-transition.md)).
-- [계획 0099](plans/active/0099-realtime-message-simplification.md)의 평탄화 WS·구형 호환, ack·특징 평균·서버 목업 필터 제거와
+- [계획 0099](plans/completed/0099-realtime-message-simplification.md)의 평탄화 WS·구형 파서 제거, ack·특징 평균·서버 목업 필터 제거와
   단일 토픽·파일 좌표 적재를 구현·검증했다. 같은 계정의 동시 로그인은 허용하되 동시 측정은 거절한다.
-- 평탄화 작업은 PR #143으로 `develop`에 반영했다. 실제 신형 FE 공동 확인과 RF 통합 배포는 남아 있다.
+- 서버 평탄화 #143, Kafka RF #153, FE 평탄화 #172·#176이 `develop`에 반영됐다. 이번 작업에서 구형 WS 입력 지원을 종료했다.
 - 큰 한계:
   - 진행 중 세션 상태가 API 메모리에만 있어 한 인스턴스로만 돌린다. 재시작하면 진행 중이던 세션은 `404 SESSION_LOST`(끝난 세션은 S4가 DB로 답함, BE-11).
   - 평탄화 작업에서 임시 Docker MySQL 통합을 통과했다(2.7). 실제 SMTP·Discord·운영 서버와 신형 FE 브라우저 연동은 별도 확인이다.
@@ -68,14 +68,15 @@
 |---|---|---|---|
 | 세션 REST (`PUT`·`GET`) | DB/BE | 구현됨. `/metadata`(S5)·`DELETE`(S6)는 2026-10-28, 종료 `/end`(S3)는 2026-11-12 삭제(앱은 WS `end`로 끝냄) | `session/SessionController.java`, [계획 0062](plans/active/0062-remove-unused-apis.md) |
 | 판정 엔진 (붕괴·회복·재알림) | DB/BE | 구현됨 (Kafka 전환 뒤 삭제 예정) | `engine/`, `SessionEngineTest.java`, ADR 0020 |
+| 판정 전 점수 평활(시간 기반 지수 평활, local `posegood.realtime.score-smoothing`·kafka 처리 서비스 `judge.smoothing-seconds`) | DB/BE | 구현됨·**기본 켜짐 0.5초 임시값**(12/08, 0이면 끔) — 정식 τ는 재생 평가 뒤 ADR 0056 | `engine/ScoreSmoother.java`, 처리 서비스 `judge/ScoreSmoother.java`, `judge-cases.json`, [계획 0109](plans/active/0109-judge-score-smoothing.md) |
 | `/v1/realtime` WebSocket | DB/BE | 삭제함 (develop PR #65) — 코드·계약 `realtime-ws.v1`·예시·시험. nginx 경로·infra 안내도 2026-11-09 삭제(D-72, 3장) | `api-spec.md` 10장, `7034f0e` |
 | `/realtime` 서버 시각 전달: `ready.started_at`, `closed.ended_at`(끝나기 전에 닫히면 null) | DB/BE | local·Kafka 경로 구현됨. Kafka는 stored 확인 뒤 종료 전달 | [ADR 0028](decisions/0028-server-time-for-baseline-registration.md) 3번, `realtime/RealtimeHandler.java`, `RealtimeHandlerTest` |
-| `/realtime` WebSocket 입력 | DB/BE | 버전 없는 hello·평탄화 features와 구형 hello·items 입력 호환 구현. ack 미전송. 추론 입력은 unmeasurable·p: null, 판정에는 running·valid: false | `realtime/RealtimeHandler.java`, `RealtimeHandlerTest.java`, [ADR 0024](decisions/0024-session-ends-on-lost-connection.md) |
+| `/realtime` WebSocket 입력 | DB/BE | 버전 없는 hello와 평탄화 features만 수신. ack 미전송. 추론 입력은 unmeasurable·p: null, 판정에는 running·valid: false | `realtime/RealtimeHandler.java`, `RealtimeHandlerTest.java`, [ADR 0024](decisions/0024-session-ends-on-lost-connection.md) |
 | `/realtime` `observation` 3.0 → **4.0** (`sequence`·`valid`·`posture`·`collapse_probability`·`hold_ms`·`recovery_ms`·`invalid_reason`). `sequence`는 앱이 보낸 순번(자정 넘김 뒤에도), `posture`는 세션 `threshold`를 적용한 그 구간의 `good`·`bad`(이탈 후보와 같은 비교 `DecisionRules.candidate`), `hold_ms`는 확정 규칙이 세는 이탈 연속 시간(`Timeline.holdMs`, FE 요청), `recovery_ms`는 회복 규칙이 세는 열린 사건의 바른 연속 시간(`Timeline.recoveryMs`, 사건이 없으면 0, 11/03 FE 요청). 판정 불가면 `posture`·점수 null, `hold_ms`·`recovery_ms` 0. 보내는 시점·순서는 그대로(구간마다) | DB/BE | 구현됨 (develop PR #96, `recovery_ms`는 PR #98 `61365a4`, 2026-11-03, 단위 88개 통과 2.7) — 호환성 깨짐이지만 FE 대응도 develop에 들어감(PR #99): `validObservation`(`frontend/src/features/session/live/messages.ts` 135줄)이 판정 불가 점수 null·`recovery_ms`를 받고, 전환 기간용으로 3.0도 읽음 | `contract/Observation.java` `V4`, `engine/SessionEngine.live`, `SessionEngineTest`(`liveRecoveryIsTheGoodTimeTheOpenEpisodeCounts`), `RealtimeHandlerTest`, [계획 0084](plans/active/0084-server-3s-frame-batch-inference.md), `api-spec.md` 9장 |
 | 최대 측정 시간 없앰(기본 24시간 = 계약 상한), 재전송 기억 최근 120개 구간 | DB/BE | 구현됨 (develop PR #65) — 2026-10-26 결정. 측정이 길어도 세션 메모리가 늘지 않음 | `engine/SessionEngine.java` `RETRY_WINDOW`, `SessionEngineTest`, `api-spec.md` 11.3 |
 | 측정불가(판정 불가·자리 비움) 30분이면 그 지점에서 종료·저장, `closed(unmeasurable_timeout)` | DB/BE | 구현됨, **기본 켜짐 30분**(10/28, 5분에서 바꿈 — `POSEGOOD_UNMEASURABLE_TIMEOUT`, 0이면 끔). 앱은 10/27부터 이 사유를 처리 | `session/SessionService.java`, `SessionServiceTest`, `api-spec.md` 11.3 |
 | HTTP 특징 입력 S2 `POST /sessions/{id}/features`, 기록 저장 R2 `POST /records` | DB/BE | **삭제함** (develop PR #77, 2026-10-28) — 앱이 쓰지 않음. MySQL 통합 시험·`service_smoke.py`는 `/realtime`으로 옮김. compose·배포·부하·데이터 플랫폼 도구는 담당에게 알림(계획 0062). 판정 상태를 잃은 세션 행을 닫던 R2가 없어져 그 행은 열린 채 남음 | [계획 0062](plans/active/0062-remove-unused-apis.md), 2.6 BE-1 |
-| `/realtime` 단일 프레임 특징·구간 집계 | DB/BE | 구형 배열도 마지막 한 장만 사용하며 유효하면 구간 전체 길이를 반영한다. Python에서 특징을 계산하며 RF 품질 검사는 계획 0103에서 별도로 협의한다 | `contract/InferenceRequest.java`, `engine/Timeline.java`, [ADR 0053](decisions/0053-realtime-flat-input-and-server-filter-removal.md), 4장 |
+| `/realtime` 단일 프레임 특징·구간 집계 | DB/BE | 구간의 단일 프레임이 유효하면 구간 전체 길이를 반영한다. Python에서 특징을 계산하며 카메라 품질 판정은 FE가 맡는다 | `contract/InferenceRequest.java`, `engine/Timeline.java`, [ADR 0053](decisions/0053-realtime-flat-input-and-server-filter-removal.md), 4장 |
 | 시작 시 스키마 확인 (V2.6, 12테이블(`SPRING_SESSION` 2개는 확인 안 함), `refresh_token`·`baseline_posture.client_registration_uuid` 필수, V2.4에서 지운 `feature_archive.row_count`가 남으면 거부) | DB/BE | 구현됨 (MySQL 통합 시험 통과 2.7) | `system/SchemaVerifier.java`, `database/README.md` 11장 |
 
 ### 2.5 Kafka 전환 (계획 0031)
@@ -85,9 +86,9 @@
 | 1단계 `ws` Kafka 연결 (`posegood.realtime.pipeline`) | PM | 구현됨. local 기본값, kafka 선택 시 발행·결과 구독 사용. 운영 활성화는 별도 확인 | `RealtimePipelineConfiguration`, `KafkaPipeline`, `KafkaResults` |
 | 2단계 API 결과 쓰기 중단·REST 정리 | DB/BE | Kafka 경로는 처리 서비스가 저장하고 API는 stored 확인 후 종료 전달·S4 조회. local 저장 경로는 유지하며 전환 완료와 구분 | `KafkaResults`, `SessionService.get`, `ClosedSessions` |
 | 4단계 API 안 판정 삭제, ADR 0020 대체 | 전원 | 후속 — local 경로·엔진 유지 | 0031 4단계 |
-| 좌표 적재 | DB/BE·DevOps | `posture.features` 원문 → J1 → `features.jsonl`. 추론에 사용한 현재 프레임과 기준 자세를 함께 보관 | [계획 0103](plans/active/0103-kafka-frame-rf-integration.md), [Kafka 명세](design/kafka-spec.md) |
+| 좌표 적재 | DB/BE·DevOps | `posture.features` 원문 → J1 → `features.jsonl`. 추론에 사용한 현재 프레임과 기준 자세를 함께 보관 | [계획 0103](plans/completed/0103-kafka-frame-rf-integration.md), [Kafka 명세](design/kafka-spec.md) |
 | 추론 DLQ | BE·DevOps | 실패 사유·원본 토픽·파티션·오프셋만 발행 | [Kafka 명세](design/kafka-spec.md#5-dlq-posturedlq) |
-| 기록 모델명 | BE | Kafka의 `POSEGOOD_KAFKA_RECORD_MODEL_VERSION`을 기록 조회에 사용. local은 HTTP 추론 설정을 참조 | [계획 0103](plans/active/0103-kafka-frame-rf-integration.md) |
+| 기록 모델명 | BE | Kafka의 `POSEGOOD_KAFKA_RECORD_MODEL_VERSION`을 기록 조회에 사용. local은 HTTP 추론 설정을 참조 | [계획 0103](plans/completed/0103-kafka-frame-rf-integration.md) |
 
 ### 2.6 FE 요청·배포 (V3 브랜치 기준)
 
@@ -107,7 +108,7 @@
 
 ### 2.7 검증
 
-이번 문서 정리 전에 실행한 최신 결과다. 이전 시험 결과와 진단 경위는 5장, 명령·증거·한계는 [계획 0099](plans/active/0099-realtime-message-simplification.md)에 보존한다.
+이번 문서 정리 전에 실행한 최신 결과다. 이전 시험 결과와 진단 경위는 5장, 명령·증거·한계는 [계획 0099](plans/completed/0099-realtime-message-simplification.md)에 보존한다.
 
 | 검사 | 최종 결과 | 날짜 |
 |---|---|---|
@@ -211,6 +212,8 @@
 | 2026-12-01 | 계획 0062 3단계: 앱이 11/30부터 부르지 않는 A6 비밀번호 변경 `PUT /auth/password` 삭제(앱은 메일 코드 재설정 `/auth/password-reset/*`로 바꿈). `AuthController.password`·`AccountService.changePassword`·`AccountContracts.PasswordChange`·`IdentityGuard`의 경로 삭제. MySQL 시험: 로그인 철회·실시간 연결 닫기 확인을 탈퇴로, 재설정 코드 무효 확인을 탈퇴로 옮기고 경로 삭제 확인에 추가 | `refactor/repo-remove-password-change-api` |
 | 2026-12-02 | 계획 0107 마무리(계획 0062 4단계 뒤): DB V3.1 — migration 022로 `monitor_session.baseline_posture_id`와 `baseline_posture` 삭제, `schema_V3_1.sql`. API `SchemaVerifier`는 기준 자세 테이블을 보지 않아 V3.0·V3.1 모두에서 시작, 처리 서비스는 목표 판 V3.1(V3.0이면 022 경고), J3는 기준 자세 단계 삭제(남은 행은 FK-04 CASCADE). 시험 DB·Compose는 V3.1. 운영은 이 백엔드·J3 배포 → 022 |
 | 2026-12-03 | 계획 0108 io-api 패키지 경계 정리(DevOps 「모놀리스 구축 정리」 공지 요청, **동작 변경 없음**): ① `policy` — `PolicyValues`(옛 `ThresholdPolicyRepository.Values`)·공개 `ThresholdPolicyService` 추가, 저장소는 package-private. ② `account` — `Account` record 분리, `AccountService.optionalProfileConsent`·`updateSettings`(잠금·트랜잭션·검사·저장 순서 그대로), `WorkspaceService`는 계정·동의 저장소를 쓰지 않음. ③ `session` — 끝난 세션 SQL을 `workspace/ClosedSessions`에서 공개 조회 `session/ClosedSessionRows`로 옮김. 세션 SQL의 `threshold_policy` JOIN을 빼고 정책은 서비스로 읽음(세션 하나 찾을 때 쿼리 +1, 기록 목록은 정책 ID마다 한 번). 남은 예외: 시작 스키마 검사 `system/SchemaVerifier`는 모든 테이블을 읽음, 저장소 7개(`account` 6개·`SessionRepository`)는 public이지만 다른 패키지에서 쓰는 곳은 없음(grep 확인, 그중 4개는 MySQL 통합 시험이 직접 씀). 검증: 기본 검사 통과(api·processing 336개, 실패 0), MySQL 포함 통합 33개 통과 | `refactor/backend-api-package-boundaries`(PR #180, 12/07 병합) |
+| 2026-12-08 | 계획 0109: 평활 기본값을 0.5초 임시값으로 켬, 플랫폼 통합 시험이 `smoothingMs`에 따라 시각을 정확히/범위로 비교. MySQL 통합 33건 포함 통과 |
+| 2026-12-08 | 계획 0109 2단계: 두 판정기에 판정 전 점수 평활(기본 꺼짐), 관측 4.0 점수가 평활 값, Redis 스냅샷 선택 칸 2개(형식 번호 그대로), 공용 판정 사례 4개 추가. `check-backend` 통과(API 223·처리 80) |
 
 ### 2026-11-22 최종 검토 승인과 목적별 커밋
 
@@ -220,9 +223,9 @@
 
 ### 2026-11-22 실시간 입력 단순화 (커밋 전 사용자 검토 대기)
 
-[계획 0099](plans/active/0099-realtime-message-simplification.md), 브랜치 feature/repo-realtime-message-simplification.
+[계획 0099](plans/completed/0099-realtime-message-simplification.md), 브랜치 feature/repo-realtime-message-simplification.
 최신 develop `1794cf5f`의 FE·버전 없는 이름·D-98 종료 처리를 보존하며 기존 구현을 통합했다.
-버전 없는 hello·평탄화 features와 구형 hello·items 입력을 함께 받는다. ack·특징 평균·서버 목업 품질·위치·고개 돌림 필터와
+11월 전환 당시 버전 없는 hello·평탄화 features와 구형 hello·items 입력을 함께 받았다. ack·특징 평균·서버 목업 품질·위치·고개 돌림 필터와
 local/Kafka 규칙 추론의 visibility 0.65 하한을 제거했다. unmeasurable은 기존 내부 측정 불가로 연결한다.
 REST·관측 응답 및 내부 추론·Kafka 봉투의 기존 schema_version 필드 삭제는 이번 범위 밖이다.
 좌표 적재는 `posture.keypoints` 단일 토픽의 평탄화 본문을 기존 J1이 `keypoints.jsonl`에 원문으로 저장한다.

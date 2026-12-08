@@ -35,6 +35,9 @@ import org.springframework.stereotype.Component;
  *   <li>복원: 메모리에 없는 세션의 메시지가 오면 먼저 저장소를 본다(재시작 직후의 첫 메시지).</li>
  *   <li>삭제: 세션 종료·만료 때.</li>
  * </ul>
+ *
+ * <p>(계획 0109) 판정 전 점수 평활의 시정수({@code judge.smoothing-seconds}, 기본 0.5초 임시값, 0 = 끔)를 새 판정기마다 넘긴다.
+ * 복원한 판정기는 스냅샷에 적힌 값을 쓰고, 그 칸이 없는 예전 상태만 이 설정값을 쓴다.
  */
 @Component
 public class JudgeRegistry {
@@ -45,6 +48,7 @@ public class JudgeRegistry {
 	private final EpisodesSink sink;
 	private final JudgeStore store;
 	private final JudgePolicy defaultPolicy;
+	private final long smoothingMs;
 	private final SessionPolicyLookup policies;
 	private final LongSupplier clock;
 	private final Map<String, Entry> sessions = new ConcurrentHashMap<>();
@@ -86,9 +90,12 @@ public class JudgeRegistry {
 		@Value("${judge.reminder-seconds:60}")
 		double reminderSeconds,
 		@Value("${judge.threshold:0.7}")
-		double threshold) {
+		double threshold,
+		@Value("${judge.smoothing-seconds:0.5}")
+		double smoothingSeconds) {
 		this(sink, store, new JudgePolicy(Math.round(holdSeconds * 1000), Math.round(recoverySeconds * 1000),
-			Math.round(reminderSeconds * 1000), threshold), policies, System::currentTimeMillis);
+			Math.round(reminderSeconds * 1000), threshold), policies, System::currentTimeMillis,
+			smoothingMillis(smoothingSeconds));
 	}
 
 	JudgeRegistry(EpisodesSink sink, JudgePolicy defaultPolicy, LongSupplier clock) {
@@ -101,11 +108,27 @@ public class JudgeRegistry {
 
 	JudgeRegistry(EpisodesSink sink, JudgeStore store, JudgePolicy defaultPolicy, SessionPolicyLookup policies,
 		LongSupplier clock) {
+		this(sink, store, defaultPolicy, policies, clock, 0);
+	}
+
+	JudgeRegistry(EpisodesSink sink, JudgeStore store, JudgePolicy defaultPolicy, SessionPolicyLookup policies,
+		LongSupplier clock, long smoothingMs) {
+		if (smoothingMs < 0) {
+			throw new IllegalArgumentException("judge.smoothing-seconds must not be negative");
+		}
 		this.sink = sink;
 		this.store = store;
 		this.defaultPolicy = defaultPolicy;
 		this.policies = policies;
 		this.clock = clock;
+		this.smoothingMs = smoothingMs;
+	}
+
+	static long smoothingMillis(double seconds) {
+		if (!Double.isFinite(seconds) || seconds < 0) {
+			throw new IllegalArgumentException("judge.smoothing-seconds must be a non-negative number");
+		}
+		return Math.round(seconds * 1000);
 	}
 
 	public void sessionStarted(String sessionId, String userId, Map<String, Object> body) {
@@ -121,7 +144,7 @@ public class JudgeRegistry {
 			log.warn("이미 관측을 받은 세션의 session_started — 무시 (sessionId={})", sessionId);
 			return;
 		}
-		Entry entry = new Entry(new SessionJudge(sessionId, policy), userId, clock.getAsLong());
+		Entry entry = new Entry(new SessionJudge(sessionId, policy, smoothingMs), userId, clock.getAsLong());
 		sessions.put(sessionId, entry);
 		synchronized (recentEnded) {
 			recentEnded.remove(sessionId);
@@ -138,8 +161,8 @@ public class JudgeRegistry {
 			entry = restore(sessionId);
 		}
 		if (entry == null) {
-			Entry created = new Entry(new SessionJudge(sessionId, policyWithoutStart(sessionId)), userId,
-				clock.getAsLong());
+			Entry created = new Entry(new SessionJudge(sessionId, policyWithoutStart(sessionId), smoothingMs),
+				userId, clock.getAsLong());
 			Entry prev = sessions.putIfAbsent(sessionId, created);
 			entry = prev != null ? prev : created;
 		}
@@ -213,6 +236,7 @@ public class JudgeRegistry {
 		status.put("skippedObservations", skipped.get());
 		status.put("restoredSessions", restored.get());
 		status.put("defaultPolicy", defaultPolicy.toString());
+		status.put("smoothingMs", smoothingMs);
 		status.put("policiesFromDb", policiesFromDb.get());
 		status.put("policyFallbacks", policyFallbacks.get());
 		return status;
@@ -274,7 +298,7 @@ public class JudgeRegistry {
 		}
 		SessionJudge judge;
 		try {
-			judge = SessionJudge.restore(stored.get().judge());
+			judge = SessionJudge.restore(stored.get().judge(), smoothingMs);
 		} catch (RuntimeException exc) {
 			log.warn("판정 상태를 복원할 수 없어 버림 (sessionId={}): {}", sessionId, exc.getMessage());
 			store.delete(sessionId);

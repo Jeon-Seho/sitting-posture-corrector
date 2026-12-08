@@ -69,9 +69,9 @@ public final class SyntheticInference implements AutoCloseable {
 			}
 			var baseline = new SessionRequests.Landmarks(reference.get(0), reference.get(1), reference.get(2),
 				reference.get(3), reference.get(4), reference.get(5), reference.get(6), reference.get(7), reference.get(8));
-			var interval = new FrameInterval("3.0", "keypoints-9-v1", request.get("sequence").asLong(),
+			var interval = new FrameInterval(request.get("sequence").asLong(),
 				request.get("start_ms").asLong(), request.get("end_ms").asLong(), FrameInterval.Phase.running,
-				List.of(new FrameInterval.Frame(request.get("t_ms").asLong(), current, null)));
+				new FrameInterval.Frame(request.get("t_ms").asLong(), current));
 			features = FrameFeatures.interval(interval, FrameFeatures.baseline(baseline));
 		}
 		boolean valid = features != null;

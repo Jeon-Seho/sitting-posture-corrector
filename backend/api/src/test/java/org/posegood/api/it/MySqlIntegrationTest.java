@@ -187,7 +187,7 @@ class MySqlIntegrationTest {
 	private JsonNode measure(ApiClient api, UUID id, ObjectNode baseline) throws Exception {
 		assertEquals(200, api.put("/sessions/" + id, create(baseline)).status());
 		var socket = Socket.open(port);
-		socket.send(helloMessage(api, "measure", id));
+		socket.send(helloMessage(api, id));
 		socket.next("ready");
 		long sequence = 0;
 		for (; sequence < 6; sequence++) {
@@ -311,7 +311,7 @@ class MySqlIntegrationTest {
 		var stale = client();
 		assertEquals(200, stale.login(email, "synthetic-password-1").status());
 		var socket = Socket.open(port);
-		socket.send(helloMessage(stale, "measure", quiet));
+		socket.send(helloMessage(stale, quiet));
 		socket.next("ready");
 		for (long sequence = 0; sequence < 7; sequence++) {
 			socket.send(frames(sequence, "running", 0.09));
@@ -660,7 +660,7 @@ class MySqlIntegrationTest {
 		assertEquals(409, reserved.status());
 		assertEquals("MEASUREMENT_IN_PROGRESS", reserved.body().get("code").asString());
 		var closing = Socket.open(port);
-		closing.send(helloMessage(api, "measure", firstSessionId));
+		closing.send(helloMessage(api, firstSessionId));
 		closing.next("ready");
 		var measuring = api.put("/sessions/" + secondSessionId, create(first));
 		assertEquals(409, measuring.status());
@@ -682,12 +682,12 @@ class MySqlIntegrationTest {
 		other.register(email());
 		assertEquals(404, other.get("/sessions/" + secondSessionId).status());
 		var stranger = Socket.open(port);
-		stranger.send(helloMessage(other, "measure", secondSessionId));
+		stranger.send(helloMessage(other, secondSessionId));
 		assertEquals("not_owner", stranger.next("closed").get("reason").asString());
 
 		// 추론이 거절되면 그 구간은 반영하지 않고 stalled만 보낸다. 연결은 남아 다음 구간은 처리된다(11.3).
 		var socket = Socket.open(port);
-		socket.send(helloMessage(api, "measure", secondSessionId));
+		socket.send(helloMessage(api, secondSessionId));
 		socket.next("ready");
 		inference.fail.set(true);
 		try {
@@ -771,7 +771,7 @@ class MySqlIntegrationTest {
 		assertEquals(200, api.put(path, create(baseline(0.5))).status());
 		// 구간 없이 끝낸 측정도 WS end로 닫힌다(S3 세션 종료 REST는 2026-11-12 삭제). API는 daily_stat에 쓰지 않는다.
 		var socket = Socket.open(port);
-		socket.send(helloMessage(api, "measure", id));
+		socket.send(helloMessage(api, id));
 		socket.next("ready");
 		socket.send(endMessage(0));
 		socket.next("decision", "session_ended");
@@ -868,60 +868,28 @@ class MySqlIntegrationTest {
 		return frame;
 	}
 
-	/**
-	 * v2 features 메시지(구간 1개, 0.5초). {@code shift}가 null이면 사람이 없는 프레임만 있다. 쉬기·자리 비움은 빈 구간이다.
-	 */
+	/** 0.5초 구간당 합성 프레임 한 장. 쉬기·자리 비움에는 관측을 넣지 않는다. */
 	private static ObjectNode frames(long sequence, String phase, Double shift) {
-		var message = MAPPER.createObjectNode().put("type", "features");
-		var item = message.putArray("items").addObject();
 		long start = sequence * 500;
-		item.put("schema_version", "3.0")
-			.put("feature_version", "keypoints-9-v1")
-			.put("sequence", sequence)
-			.put("start_ms", start)
-			.put("end_ms", start + 500)
-			.put("phase", phase);
-		var list = item.putArray("frames");
-		if (!phase.equals("running")) {
-			return message;
-		}
-		for (long t = start; t < start + 500; t += 125) {
+		var message = MAPPER.createObjectNode().put("type", "features").put("sequence", sequence)
+			.put("start_ms", start).put("end_ms", start + 500).put("phase", phase);
+		if ("running".equals(phase)) {
+			message.put("t_ms", start);
 			if (shift == null) {
-				list.addObject().put("t_ms", t).putNull("p");
+				message.put("phase", "unmeasurable").putNull("p");
 			} else {
-				list.add(frame(t, shift));
+				message.set("p", frame(start, shift).get("p"));
 			}
 		}
 		return message;
 	}
 
-	private static ObjectNode helloMessage(ApiClient api, String purpose, UUID id) {
+	private static ObjectNode helloMessage(ApiClient api, UUID id) {
 		return MAPPER.createObjectNode()
 			.put("type", "hello")
-			.put("schema_version", "2.0")
-			.put("purpose", purpose)
-			.put(purpose.equals("measure") ? "session_id" : "calibration_id", id.toString())
+			.put("purpose", "measure")
+			.put("session_id", id.toString())
 			.put("access_token", api.accessToken());
-	}
-
-	/** 신형은 동일한 합성 좌표 한 장을 평탄화하고 낮은 visibility도 서버에서 채점하도록 확인한다. */
-	private static ObjectNode frames(long sequence, Double shift, boolean flat) {
-		var legacy = frames(sequence, "running", shift);
-		if (!flat) {
-			return legacy;
-		}
-		var item = legacy.get("items").get(0);
-		var frame = item.get("frames").get(0);
-		var message = MAPPER.createObjectNode().put("type", "features").put("sequence", sequence)
-			.put("start_ms", sequence * 500).put("end_ms", sequence * 500 + 500)
-			.put("phase", shift == null ? "unmeasurable" : "running").put("t_ms", sequence * 500);
-		message.set("p", frame.get("p"));
-		if (shift != null) {
-			for (var joint : message.get("p")) {
-				((tools.jackson.databind.node.ArrayNode)joint).set(2, 0.1);
-			}
-		}
-		return message;
 	}
 
 	private static ObjectNode endMessage(long endMs) {
@@ -929,16 +897,7 @@ class MySqlIntegrationTest {
 	}
 
 	@Test
-	void realtimeV2MeasuresUntilEnd() throws Exception {
-		measureUntilEnd(false);
-	}
-
-	@Test
 	void flatRealtimeMeasuresUntilEnd() throws Exception {
-		measureUntilEnd(true);
-	}
-
-	private void measureUntilEnd(boolean flat) throws Exception {
 		var api = client();
 		api.register(email());
 
@@ -947,21 +906,21 @@ class MySqlIntegrationTest {
 
 		// WebSocket 등록을 요청하면 계약 위반으로 닫는다.
 		var calibration = Socket.open(port);
-		calibration.send(helloMessage(api, "measure", UUID.randomUUID()).put("purpose", "calibration"));
+		calibration.send(helloMessage(api, UUID.randomUUID()).put("purpose", "calibration"));
 		assertEquals("bad_message", calibration.next("closed").get("reason").asString());
 
 		// 측정: 3.5초 치우침(3초에 붕괴 확정) -> 0.5초 사람 없음 -> end 5초.
 		UUID id = UUID.randomUUID();
 		assertEquals(200, api.put("/sessions/" + id, create(baseline)).status());
 		var socket = Socket.open(port);
-		var hello = helloMessage(api, "measure", id);
-		if (flat) {
-			hello.remove("schema_version");
-		}
-		socket.send(hello);
+		socket.send(helloMessage(api, id));
 		assertEquals(id.toString(), socket.next("ready").get("session_id").asString());
 		for (long sequence = 0; sequence < 7; sequence++) {
-			socket.send(frames(sequence, 0.09, flat));
+			var message = frames(sequence, "running", 0.09);
+			for (var joint : message.get("p")) {
+				((tools.jackson.databind.node.ArrayNode)joint).set(2, 0.1);
+			}
+			socket.send(message);
 		}
 		var observation = socket.next("observation").get("observation");
 		assertEquals("4.0", observation.get("schema_version").asString());
@@ -983,7 +942,7 @@ class MySqlIntegrationTest {
 		do {
 			progress = socket.next("progress");
 		} while (progress.get("last_sequence").asLong() != 6);
-		socket.send(frames(7, null, flat));
+		socket.send(frames(7, "running", null));
 		JsonNode unmeasurable;
 		do {
 			unmeasurable = socket.next("observation").get("observation");
@@ -1007,7 +966,7 @@ class MySqlIntegrationTest {
 
 		// 끝난 세션으로 다시 hello하면 session_lost.
 		var again = Socket.open(port);
-		again.send(helloMessage(api, "measure", id));
+		again.send(helloMessage(api, id));
 		assertEquals("session_lost", again.next("closed").get("reason").asString());
 
 		try (var connection = database.connect(); var statement = connection.createStatement()) {
@@ -1047,7 +1006,7 @@ class MySqlIntegrationTest {
 		UUID id = UUID.randomUUID();
 		assertEquals(200, api.put("/sessions/" + id, create(baseline(0.5))).status());
 		var socket = Socket.open(port);
-		socket.send(helloMessage(api, "measure", id));
+		socket.send(helloMessage(api, id));
 		socket.next("ready");
 		for (long sequence = 0; sequence < 4; sequence++) {
 			socket.send(frames(sequence, "running", 0.0));

@@ -65,7 +65,7 @@ public final class FrameFeatures {
 
 	/** 프레임의 특징. 사람이 없거나 앱이 판정 불가로 표시했으면 null. */
 	static Features features(FrameInterval.Frame frame) {
-		if (!frame.tracked()) {
+		if (frame.p() == null) {
 			return null;
 		}
 		var points = new double[FrameInterval.JOINTS][];
@@ -94,7 +94,7 @@ public final class FrameFeatures {
 		if (interval.phase() != FrameInterval.Phase.running) {
 			return null;
 		}
-		var frame = interval.lastFrame();
+		var frame = interval.frame();
 		var current = frame == null ? null : features(frame);
 		return deltas(current, baseline);
 	}

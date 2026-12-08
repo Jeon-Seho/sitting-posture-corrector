@@ -27,24 +27,14 @@ class FlatContractTests(unittest.TestCase):
         Draft202012Validator.check_schema(schema)
         self.ws = Draft202012Validator(schema, registry=registry)
 
-    def test_new_examples_and_existing_inputs_and_responses(self):
-        for path in (REALTIME / "examples-ws").glob("*.json"):
-            with self.subTest(path=path.name):
-                self.ws.validate(load(path))
-        for path in (REALTIME / "examples-ws/legacy").glob("*.json"):
-            if path.name == "ws-ack.json":
-                with self.assertRaises(ValidationError):
-                    self.ws.validate(load(path))
-            else:
-                self.ws.validate(load(path))
-
     def test_phase_fields_and_mixed_messages_are_rejected(self):
         normal = load(REALTIME / "examples-ws/ws-features.json")
         missing = copy.deepcopy(normal)
         del missing["t_ms"]
         for patch in ({"p": None}, {"items": []}, {"frames": []}, {"valid": False},
                       {"schema_version": "3.0"}, {"phase": "unmeasurable"},
-                      {"phase": "rest"}, {"sequence": 1.5}):
+                      {"phase": "rest"}, {"sequence": 1.5}, {"p": normal["p"][:8]},
+                      {"width": 640, "height": 480}, {"score": 0.5}):
             with self.subTest(patch=patch), self.assertRaises(ValidationError):
                 self.ws.validate({**normal, **patch})
         with self.assertRaises(ValidationError):
