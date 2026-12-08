@@ -15,12 +15,12 @@ export const APP_DOWNLOADS = {
 
 /** Marks in a 24×24 box. Windows: the window in perspective. Apple: Simple Icons outline (CC0 data; the marks are trademarks). */
 /**
- * Placement on the 100×100 circle. The apple is half the circle's width (12/08) and sits so
- * its body (not body + leaf) is centred: body centre (12.1, 14.93) in the 24×24 box → (50, 50).
+ * Placement on the 100×100 circle. The apple is half the circle's width (12/08), centred as a whole
+ * (leaf included): box centre (12.1, 12) in the 24×24 box → (50, 50).
  */
 const MARK_TRANSFORM = {
   windows: 'translate(27 27) scale(1.9167)',
-  mac: 'translate(18.42 11.03) scale(2.61)',
+  mac: 'translate(18.42 18.68) scale(2.61)',
 } as const
 
 const MARK_PATHS = {
