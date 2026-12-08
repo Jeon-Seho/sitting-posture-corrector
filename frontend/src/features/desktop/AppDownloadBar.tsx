@@ -14,8 +14,14 @@ export const APP_DOWNLOADS = {
 } as const
 
 /** Marks in a 24×24 box. Windows: the window in perspective. Apple: Simple Icons outline (CC0 data; the marks are trademarks). */
-/** The apple sits higher so its body (not body + leaf) is centred on the circle. */
-const MARK_TOP = { windows: 27, mac: 21.4 } as const
+/**
+ * Placement on the 100×100 circle. The apple is 20% larger than the window (12/08) and sits so
+ * its body (not body + leaf) is centred: body centre (12.1, 14.93) in the 24×24 box → (50, 50).
+ */
+const MARK_TRANSFORM = {
+  windows: 'translate(27 27) scale(1.9167)',
+  mac: 'translate(22.17 15.66) scale(2.3)',
+} as const
 
 const MARK_PATHS = {
   windows: 'M0 3.449 9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-13.051-1.801',
@@ -35,7 +41,7 @@ function PlatformMark({ kind }: { kind: keyof typeof MARK_PATHS }) {
         </filter>
       </defs>
       <circle className="app-mark-bg" cx="50" cy="50" r="48" />
-      <path className="app-mark-fg" d={MARK_PATHS[kind]} transform={`translate(27 ${MARK_TOP[kind]}) scale(1.9167)`} filter={`url(#${shade})`} />
+      <path className="app-mark-fg" d={MARK_PATHS[kind]} transform={MARK_TRANSFORM[kind]} filter={`url(#${shade})`} />
     </svg>
   )
 }
