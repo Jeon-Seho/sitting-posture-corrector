@@ -29,7 +29,7 @@
 
 4. `frontend/PoseGood.exe`를 더블클릭한다. 같은 폴더의 `release/win-unpacked/`가 함께 있어야 열린다.
 
-사용자에게 나눠 줄 설치판은 `cd frontend` 후 `npm run desktop:installer`로 만든다. 결과는 `frontend/release/PoseGood-Setup-<버전>.exe` 하나다(설명은 [frontend/README](frontend/README.md#데스크톱-설치판)).
+사용자에게 나눠 줄 설치판은 `cd frontend` 후 `npm run desktop:installer`로 만든다. 결과는 `frontend/release/PoseGood-Setup.exe` 하나다(설명은 [frontend/README](frontend/README.md#데스크톱-설치판)).
 
 - 앱이 켜져 있으면 다시 만들 때 `EPERM` 오류가 난다. 앱을 닫고 3을 다시 실행한다.
 - 빌드 없이 바로 보려면 `cd frontend` 후 `npm run desktop`(개발용 앱 창) 또는

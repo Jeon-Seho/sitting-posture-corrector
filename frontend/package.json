@@ -19,6 +19,7 @@
     "desktop:pack": "npm run build && electron-builder --win --dir && node scripts/copy-desktop.mjs",
     "desktop:portable": "npm run build && electron-builder --win portable",
     "desktop:installer": "npm run build && electron-builder --win nsis && node scripts/installer-shortcut.mjs",
+    "desktop:mac": "npm run build && electron-builder --mac dmg",
     "typecheck": "tsc --noEmit",
     "lint": "cd .. && eslint --config frontend/eslint.config.js frontend/src model/prototype"
   },
@@ -94,7 +95,21 @@
       ],
       "language": "1042",
       "include": "electron/installer.nsh",
-      "artifactName": "PoseGood-Setup-${version}.${ext}"
+      "artifactName": "PoseGood-Setup.${ext}"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "public/branding/posegood-icon.png",
+      "category": "public.app-category.healthcare-fitness",
+      "identity": null,
+      "extendInfo": {
+        "NSCameraUsageDescription": "앉은 자세를 확인하려고 카메라를 사용해요. 영상은 저장하거나 보내지 않아요."
+      }
+    },
+    "dmg": {
+      "artifactName": "PoseGood.${ext}"
     },
     "portable": {
       "artifactName": "PoseGood.exe"

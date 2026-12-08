@@ -14,6 +14,7 @@ import { CAMERA_ERRORS } from '../features/camera/errors'
 import type { CameraController } from '../hooks/useCamera'
 import { ErrorPage, ERROR_PAGES } from './ErrorPage'
 import { desktopBridge } from '../features/desktop/bridge'
+import { resetAppDownloadBar } from '../features/desktop/AppDownloadBar'
 import { AccountFlowPreview, AccountMailStatus } from '../features/auth/AccountFlowPreview'
 import { useAppearance } from '../features/appearance/theme'
 
@@ -96,6 +97,9 @@ export function DeveloperToolsPage({ camera, hasHistory, onHasHistory, onCollect
         </DeveloperRow>
       </Group>
       <Group id="appearance">
+        {!desktop && <DeveloperRow name="앱 다운로드 줄" real description="이번 접속에서 닫은 상단 「앱 다운로드」 줄을 다시 보여요. 앱에서는 나오지 않아요.">
+          <button className="btn btn-sm dev-go" aria-label="앱 다운로드 줄 다시 보기" onClick={resetAppDownloadBar}>다시 보기</button>
+        </DeveloperRow>}
         <DeveloperRow name="앱 테마·아이콘" real description={`설정의 화면 꾸미기에서 바꿔요 · 지금 ${appearance.mode} · ${appearance.accent}`}>
           <button className="btn btn-sm dev-go" aria-label="화면 꾸미기로 이동" onClick={onSettings}>화면 꾸미기로</button>
         </DeveloperRow>
