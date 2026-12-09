@@ -1,0 +1,256 @@
+.why-rf-phase {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.why-rf-forecast-grid,
+.why-rf-forest-grid {
+  position: absolute;
+  inset: 235px 96px auto;
+  display: grid;
+  height: 448px;
+}
+
+.why-rf-forecast-grid {
+  grid-template-columns: 620px 1fr;
+  gap: 32px;
+}
+
+.why-rf-forest-grid {
+  grid-template-columns: 420px 76px 630px 76px 1fr;
+}
+
+.why-rf-card {
+  padding: 30px 34px;
+  border: 2px solid var(--line);
+  border-radius: 24px;
+  background: var(--bg2);
+}
+
+.why-rf-card-title {
+  font-size: 36px;
+  line-height: 1.15;
+  font-weight: 750;
+}
+
+.why-rf-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.why-rf-hint,
+.why-rf-signal-key {
+  color: var(--ink2);
+  font-size: 26px;
+}
+
+.why-rf-signal-card svg {
+  display: block;
+  margin-top: 22px;
+}
+
+.why-rf-signal-key {
+  display: flex;
+  gap: 42px;
+  margin: 20px 16px 0;
+}
+
+.why-rf-observed-key::before,
+.why-rf-projected-key::before {
+  content: '';
+  display: inline-block;
+  width: 32px;
+  margin-right: 12px;
+  border-top: 4px solid var(--ink2);
+  vertical-align: middle;
+}
+
+.why-rf-projected-key::before {
+  border-top: 4px dashed var(--cool);
+}
+
+.why-rf-race-rows {
+  display: grid;
+  gap: 18px;
+  margin-top: 25px;
+}
+
+.why-rf-race-row {
+  display: grid;
+  grid-template-columns: 252px 1fr 244px;
+  gap: 22px;
+  align-items: center;
+  min-height: 88px;
+}
+
+.why-rf-race-name {
+  font-size: 31px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.why-rf-race-track,
+.why-rf-feature-track {
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.why-rf-race-track {
+  height: 20px;
+}
+
+.why-rf-race-fill {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.why-rf-race-value {
+  font-size: 64px;
+  line-height: 1;
+  font-weight: 700;
+  text-align: right;
+}
+
+.why-rf-race-conclusion,
+.why-rf-forest-conclusion {
+  position: absolute;
+  inset: 721px 96px auto;
+  font-size: 37px;
+  font-weight: 750;
+  text-align: center;
+  color: var(--brand);
+}
+
+.why-rf-chips {
+  position: absolute;
+  inset: 807px 96px auto;
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  list-style: none;
+}
+
+.why-rf-chip {
+  padding: 13px 26px;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink2);
+  font-size: 28px;
+  font-weight: 650;
+}
+
+.why-rf-forest-grid ~ .why-rf-chips {
+  top: 726px;
+}
+
+.why-rf-forest-conclusion {
+  top: 819px;
+}
+
+.why-rf-features {
+  margin-top: 18px;
+  list-style: none;
+}
+
+.why-rf-feature {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 49px;
+  border-bottom: 2px solid var(--line);
+  font-size: 28px;
+  color: var(--ink2);
+}
+
+.why-rf-feature:last-child {
+  border-bottom: 0;
+}
+
+.why-rf-feature-track {
+  width: 90px;
+  height: 9px;
+}
+
+.why-rf-feature-mark {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ink3);
+  transform-origin: left center;
+}
+
+.why-rf-arrow {
+  align-self: center;
+  color: var(--ink3);
+  font-size: 48px;
+  text-align: center;
+}
+
+.why-rf-trees {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 72px 10px 0;
+}
+
+.why-rf-trees svg {
+  width: 160px;
+  height: auto;
+}
+
+.why-rf-votes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-top: 75px;
+}
+
+.why-rf-vote-good,
+.why-rf-vote-bad {
+  padding: 12px 0;
+  border: 2px solid currentColor;
+  border-radius: 14px;
+  font-size: 29px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.why-rf-vote-good {
+  color: var(--brand);
+}
+
+.why-rf-vote-bad {
+  color: var(--bad);
+}
+
+.why-rf-verdict {
+  margin-top: 26px;
+  padding: 21px 12px;
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--brand);
+  text-align: center;
+  font-size: 48px;
+  font-weight: 750;
+}
+
+/* Part ① punchline: the do-nothing baseline wins */
+.why-rf-race-name { display: grid; line-height: 1.15; }
+.why-rf-race-note { color: var(--brand); font-size: 26px; font-weight: 650; }
+.why-rf-race-track { position: relative; overflow: visible; }
+.why-rf-race-fill { overflow: hidden; }
+.why-rf-race-row { border-radius: 16px; padding: 0 12px; margin: 0 -12px;
+  box-shadow: 0 0 0 calc(3px * var(--why-rf-best, 0)) color-mix(in srgb, var(--brand) 70%, transparent);
+  background: color-mix(in srgb, var(--brand) calc(8% * var(--why-rf-best, 0)), transparent); }
+.why-rf-race-conclusion { color: var(--ink); font-size: 46px; top: 708px; }
+.why-rf-race-conclusion b { font-weight: 800; }
+.why-rf-lstm { color: var(--violet); }
+.why-rf-idle { color: var(--brand); }
+.why-rf-chips-label { align-self: center; color: var(--ink3); font-size: 28px; font-weight: 700; margin-right: 6px; }
+.why-rf-forecast-grid ~ .why-rf-chips { top: 800px; }
+.why-rf-forecast-grid ~ .why-rf-chips .why-rf-chip { font-size: 30px; color: var(--ink); }

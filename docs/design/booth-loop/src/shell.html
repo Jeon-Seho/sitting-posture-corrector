@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>바른자세 · 모델은 이렇게 판단합니다</title>
+<style>
+/*__SHELL_CSS__*/
+:root{
+  --bg:#10231B; --bg2:#173327; --panel:#1C3B2E; --line:#2E5444;
+  --ink:#F5F4EE; --ink2:#C9D3CB; --ink3:#8FA598;
+  --brand:#6FC59A; --brand2:#2F5E49;
+  --warn:#F2B35B; --bad:#EF7A6B; --cool:#7DB7E8; --violet:#B9A2F0;
+  --font:"Pretendard","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;
+  --mono:"IBM Plex Mono","SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#0B1813;overflow:hidden}
+body{font-family:var(--font);color:var(--ink);-webkit-font-smoothing:antialiased}
+#viewport{position:fixed;inset:0;display:grid;place-items:center}
+#stage{position:relative;width:1920px;height:1080px;background:var(--bg);overflow:hidden;transform-origin:center center;flex:none}
+#top{position:absolute;left:0;right:0;top:0;height:120px;padding:0 72px;display:flex;align-items:center;gap:40px;border-bottom:2px solid var(--line);background:var(--bg)}
+#brand{font-size:30px;font-weight:800;letter-spacing:-.5px;white-space:nowrap}
+#brand small{display:block;font-size:20px;font-weight:500;color:var(--ink3);letter-spacing:0}
+#chapters{flex:1;display:flex;gap:10px}
+.chap{flex:1;min-width:0}
+.chap .lbl{font-size:22px;font-weight:600;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:10px;transition:color .4s}
+.chap .bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.chap .fill{height:100%;width:0;background:var(--brand);border-radius:4px}
+.chap.on .lbl{color:var(--ink)}
+.chap.done .fill{width:100%;background:var(--brand2)}
+#scene{position:absolute;left:0;right:0;top:120px;bottom:0;overflow:hidden}
+.scene-root{position:absolute;inset:0;opacity:0;transition:opacity .6s ease}
+.scene-root.in{opacity:1}
+#debug{position:absolute;right:16px;bottom:12px;font:18px var(--mono);color:var(--ink3);display:none}
+body.dbg #debug{display:block}
+</style>
+<!--__SCENE_CSS__-->
+</head>
+<body>
+<div id="viewport"><div id="stage">
+  <header id="top">
+    <div id="brand">바른자세 판정 모델<small>카메라 영상 → 이탈 알림까지</small></div>
+    <div id="chapters"></div>
+  </header>
+  <main id="scene"></main>
+  <div id="debug"></div>
+</div></div>
+
+<script>
+/* ===== BOOTH runtime: scene contract + helpers ===== */
+(function(){
+const B = window.BOOTH = {scenes: []};
+
+/* Scene contract
+   BOOTH.scene({
+     id: 'features',            // unique, kebab-case
+     part: '입력 특징',          // chapter label in the top bar (scenes may share a part)
+     duration: 18000,           // ms
+     mount(root) {              // root: absolutely positioned 1920x960 div
+       ...build DOM/SVG once...
+       return {
+         update(t) { ... }      // t = ms since scene start, 0..duration. MUST be a pure function of t
+                                //  (render state from t, don't accumulate), so ?scene=id&t=ms freezes it.
+       };
+     }
+   });
+*/
+B.scene = def => { B.scenes.push(def); };
+
+/* ---- math & easing ---- */
+B.clamp = (v, a=0, b=1) => Math.min(b, Math.max(a, v));
+B.lerp = (a, b, k) => a + (b - a) * k;
+B.prog = (t, start, end) => B.clamp((t - start) / (end - start));          // 0..1 progress of t within [start,end]
+B.ease = {
+  linear: k => k,
+  inOut: k => k < .5 ? 2*k*k : 1 - Math.pow(-2*k + 2, 2) / 2,
+  out: k => 1 - Math.pow(1 - k, 3),
+  in: k => k*k*k,
+  back: k => { const c = 1.70158, c3 = c + 1; return 1 + c3*Math.pow(k-1,3) + c*Math.pow(k-1,2); },
+};
+B.tween = (t, start, end, from, to, ease='inOut') => B.lerp(from, to, B.ease[ease](B.prog(t, start, end)));
+/* visible window with fades: 0 before start, ramps to 1 over fade, back to 0 at end */
+B.window = (t, start, end, fade=400) => Math.min(B.prog(t, start, start+fade), 1 - B.prog(t, end-fade, end));
+/* deterministic pseudo-random */
+B.rand = seed => () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+B.noise = (x, seed=1) => {                       // smooth 1D value noise in -1..1
+  const h = n => { const s = Math.sin(n * 127.1 + seed * 311.7) * 43758.5453; return (s - Math.floor(s)) * 2 - 1; };
+  const i = Math.floor(x), f = x - i, u = f*f*(3-2*f);
+  return B.lerp(h(i), h(i+1), u);
+};
+
+/* ---- DOM ---- */
+const SVGNS = 'http://www.w3.org/2000/svg';
+B.el = (tag, attrs={}, kids=[]) => {
+  const e = document.createElement(tag);
+  for (const [k,v] of Object.entries(attrs)) {
+    if (k === 'style' && typeof v === 'object') Object.assign(e.style, v);
+    else if (k === 'text') e.textContent = v;
+    else if (k === 'html') e.innerHTML = v;
+    else e.setAttribute(k, v);
+  }
+  for (const c of [].concat(kids)) if (c != null) e.append(c);
+  return e;
+};
+B.svg = (tag, attrs={}, kids=[]) => {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const [k,v] of Object.entries(attrs)) {
+    if (k === 'text') e.textContent = v; else e.setAttribute(k, v);
+  }
+  for (const c of [].concat(kids)) if (c != null) e.append(c);
+  return e;
+};
+B.attr = (e, attrs) => { for (const [k,v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+
+/* ---- 9-point upper-body figure ----
+   The service uses 9 MediaPipe points: 0 nose, 1/2 eyes, 3/4 ears, 5/6 mouth corners, 7/8 shoulders.
+   BOOTH.figure(parentSvg, {x, y, size}) draws a front-facing person (webcam view) and returns
+   { g, set(pose), points }   — call set(pose) every frame. points[i] = {x,y} in parent SVG coords.
+   pose (all optional, 0 = registered baseline posture):
+     drop  0..1   head sinks toward shoulders (거북목/숙임: nose gets closer to shoulder line)
+     lean -1..1   head shifts sideways relative to shoulders
+     tilt -1..1   shoulder line tilts (left shoulder lower when +)
+     sink  0..1   whole body slides down in frame (shoulder center y rises in image coords)
+     near -1..1   distance to camera (+ closer = bigger)
+     raise 0..1   chin up (face looks shorter vertically, nose rises)
+   opts.dots (default true) shows the 9 keypoints; opts.labels shows their indices.
+*/
+B.figure = (parent, opts={}) => {
+  const {x=0, y=0, size=1, dots=true, labels=false, color='var(--ink2)', dotColor='var(--brand)'} = opts;
+  const g = B.svg('g');
+  const body = B.svg('path', {fill:'#24493A', stroke:color, 'stroke-width':3, 'stroke-linejoin':'round'});
+  const neck = B.svg('path', {fill:'#24493A', stroke:color, 'stroke-width':3});
+  const head = B.svg('ellipse', {fill:'#2C5545', stroke:color, 'stroke-width':3});
+  const earL = B.svg('ellipse', {fill:'#2C5545', stroke:color, 'stroke-width':3});
+  const earR = B.svg('ellipse', {fill:'#2C5545', stroke:color, 'stroke-width':3});
+  const shoulderLine = B.svg('line', {stroke:dotColor, 'stroke-width':3, 'stroke-dasharray':'6 8', opacity:.7});
+  g.append(body, neck, earL, earR, head, shoulderLine);
+  const dotEls = [], lblEls = [];
+  for (let i = 0; i < 9; i++) {
+    const d = B.svg('circle', {r:9, fill:dotColor, stroke:'#0B1813', 'stroke-width':3});
+    if (!dots) d.style.display = 'none';
+    g.append(d); dotEls.push(d);
+    if (labels) { const l = B.svg('text', {'font-size':22, fill:'var(--ink3)', 'font-family':'var(--mono)', text:String(i)}); g.append(l); lblEls.push(l); }
+  }
+  parent.append(g);
+  const points = Array.from({length:9}, () => ({x:0, y:0}));
+  const api = {g, points, set(p={}) {
+    const drop = p.drop||0, lean = p.lean||0, tilt = p.tilt||0, sink = p.sink||0, near = p.near||0, raise = p.raise||0;
+    const s = size * (1 + near * 0.18);
+    const cx = x, sy = y + sink * 120 * size;                   // shoulder center
+    const half = 150 * s, tiltDy = tilt * 34 * s;
+    const Ls = {x: cx + half, y: sy + tiltDy}, Rs = {x: cx - half, y: sy - tiltDy};   // webcam mirror: person's left on viewer's right
+    const headH = 92 * s, headW = 74 * s;
+    const hx = cx + lean * 70 * s;
+    const hy = sy - (205 - drop * 85 + raise * 10) * s;         // head center
+    const faceK = 1 - raise * 0.22;                              // chin up -> shorter face
+    const P = points;
+    P[0] = {x: hx, y: hy + 8*s*faceK - raise*6*s};               // nose
+    P[1] = {x: hx + 26*s, y: hy - 22*s*faceK};                   // eyes
+    P[2] = {x: hx - 26*s, y: hy - 22*s*faceK};
+    P[3] = {x: hx + headW + 4*s, y: hy - 6*s};                   // ears
+    P[4] = {x: hx - headW - 4*s, y: hy - 6*s};
+    P[5] = {x: hx + 20*s, y: hy + 40*s*faceK};                   // mouth corners
+    P[6] = {x: hx - 20*s, y: hy + 40*s*faceK};
+    P[7] = Ls; P[8] = Rs;
+    B.attr(head, {cx:hx, cy:hy, rx:headW, ry:headH});
+    B.attr(earL, {cx:P[3].x - 2*s, cy:P[3].y, rx:14*s, ry:24*s});
+    B.attr(earR, {cx:P[4].x + 2*s, cy:P[4].y, rx:14*s, ry:24*s});
+    const nb = hy + headH - 10*s;
+    neck.setAttribute('d', `M${hx-30*s},${nb} L${cx-38*s},${sy-30*s} L${cx+38*s},${sy-30*s} L${hx+30*s},${nb} Z`);
+    body.setAttribute('d', `M${Rs.x-40*s},${sy+260*s} C${Rs.x-60*s},${Rs.y+90*s} ${Rs.x-40*s},${Rs.y+4*s} ${Rs.x+10*s},${Rs.y-10*s}
+      Q${cx},${sy-48*s} ${Ls.x-10*s},${Ls.y-10*s} C${Ls.x+40*s},${Ls.y+4*s} ${Ls.x+60*s},${Ls.y+90*s} ${Ls.x+40*s},${sy+260*s} Z`);
+    B.attr(shoulderLine, {x1:Rs.x, y1:Rs.y, x2:Ls.x, y2:Ls.y});
+    P.forEach((pt, i) => {
+      B.attr(dotEls[i], {cx:pt.x, cy:pt.y, r: (i>=7?11:8) * Math.max(.7, s)});
+      if (lblEls[i]) B.attr(lblEls[i], {x:pt.x + 12, y:pt.y - 10});
+    });
+    return api;
+  }};
+  api.set({});
+  return api;
+};
+
+/* ---- shared visual bits ---- */
+B.caption = (root, {x=96, y=56, title='', sub=''}={}) => {
+  const c = B.el('div', {class:'b-cap', style:{left:x+'px', top:y+'px'}}, [
+    B.el('div', {class:'b-cap-t', html:title}), sub ? B.el('div', {class:'b-cap-s', html:sub}) : null]);
+  root.append(c); return c;
+};
+B.fmt = (v, d=1) => v.toFixed(d);
+})();
+</script>
+<style>
+.b-cap{position:absolute;max-width:1700px}
+.b-cap-t{font-size:56px;font-weight:800;letter-spacing:-1.5px;line-height:1.15}
+.b-cap-s{margin-top:14px;font-size:30px;font-weight:500;color:var(--ink2);line-height:1.4}
+.b-cap-t em,.b-cap-s em{font-style:normal;color:var(--brand)}
+.b-tag{display:inline-block;font:600 22px var(--mono);padding:6px 14px;border-radius:999px;background:var(--panel);color:var(--ink2);border:2px solid var(--line)}
+.b-num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+</style>
+
+<!--__SCENES__-->
+
+<script>
+/* ===== loop player ===== */
+(function(){
+const B = window.BOOTH, q = new URLSearchParams(location.search);
+const stage = document.getElementById('stage'), sceneBox = document.getElementById('scene');
+const chapters = document.getElementById('chapters'), dbg = document.getElementById('debug');
+if (q.has('debug')) document.body.classList.add('dbg');
+
+function fit(){ const k = Math.min(innerWidth/1920, innerHeight/1080); stage.style.transform = `scale(${k})`; }
+addEventListener('resize', fit); fit();
+
+let scenes = B.scenes;
+if (q.get('only')) { const ids = q.get('only').split(','); scenes = scenes.filter(s => ids.includes(s.id)); }
+if (!scenes.length) { sceneBox.textContent = 'no scenes'; return; }
+
+const parts = [];
+scenes.forEach(s => { let p = parts.find(p => p.name === s.part); if (!p) parts.push(p = {name:s.part, scenes:[], dur:0}); p.scenes.push(s); p.dur += s.duration; });
+parts.forEach(p => { p.el = B.el('div', {class:'chap'}, [B.el('div',{class:'lbl',text:p.name}), B.el('div',{class:'bar'},[p.fill = B.el('div',{class:'fill'})])]); chapters.append(p.el); });
+
+let idx = 0, cur = null, startAt = 0;
+function show(i){
+  const prev = cur;
+  idx = (i + scenes.length) % scenes.length;
+  const s = scenes[idx];
+  const root = B.el('div', {class:'scene-root', 'data-scene':s.id});
+  sceneBox.append(root);
+  let inst; try { inst = s.mount(root) || {}; } catch (e) { console.error(s.id, e); inst = {}; }
+  cur = {s, root, inst};
+  requestAnimationFrame(() => root.classList.add('in'));
+  if (prev) { prev.root.classList.remove('in'); setTimeout(() => prev.root.remove(), 700); }
+  startAt = performance.now();
+}
+function paintChapters(t){
+  const s = cur.s, part = parts.find(p => p.name === s.part);
+  let before = 0; for (const x of part.scenes) { if (x === s) break; before += x.duration; }
+  parts.forEach(p => {
+    const pi = parts.indexOf(p), ci = parts.indexOf(part);
+    p.el.classList.toggle('on', p === part); p.el.classList.toggle('done', pi < ci);
+    p.fill.style.width = p === part ? ((before + t) / p.dur * 100) + '%' : (pi < ci ? '100%' : '0');
+  });
+}
+function frame(now){
+  const s = cur.s; let t = now - startAt;
+  if (frozen != null) t = frozen;
+  else if (t >= s.duration) { show(idx + 1); t = 0; }
+  try { cur.inst.update && cur.inst.update(B.clamp(t, 0, cur.s.duration)); } catch (e) { console.error(cur.s.id, e); }
+  paintChapters(B.clamp(t, 0, cur.s.duration));
+  dbg.textContent = `${cur.s.id}  ${(t/1000).toFixed(1)}s / ${(cur.s.duration/1000).toFixed(0)}s`;
+  requestAnimationFrame(frame);
+}
+/* ?scene=id starts there; &t=ms freezes at that time (for screenshots) */
+let frozen = q.has('t') ? +q.get('t') : null;
+const startIdx = q.get('scene') ? Math.max(0, scenes.findIndex(s => s.id === q.get('scene'))) : 0;
+show(startIdx);
+if (frozen != null) cur.root.classList.add('in');
+/* keyboard: ←/→ change scene, space pause */
+let paused = false, pausedT = 0;
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') show(idx + 1);
+  if (e.key === 'ArrowLeft') show(idx - 1);
+  if (e.key === ' ') { paused = !paused; if (paused) { pausedT = performance.now() - startAt; frozen = pausedT; } else { frozen = null; startAt = performance.now() - pausedT; } }
+});
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
