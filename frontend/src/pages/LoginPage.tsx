@@ -1,6 +1,8 @@
+import { ThemeIllustration } from '../features/appearance/ThemeIllustration'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowRight } from '@phosphor-icons/react'
-import { Rings } from '../components/ui'
+import { ArrowRight } from '../components/icons'
+import { BrandMark } from '../components/BrandMark'
+import { InlineForm } from '../components/InlineForm'
 
 export function LoginPage({
   title,
@@ -10,6 +12,7 @@ export function LoginPage({
   onSubmit,
   children,
   footer,
+  submitDisabled = false,
 }: {
   title: string
   lead: string
@@ -18,49 +21,53 @@ export function LoginPage({
   onSubmit: () => void
   children: ReactNode
   footer?: ReactNode
+  submitDisabled?: boolean
 }) {
   return (
     <div className="cover-page">
-      <div className="cover">
-        <Rings count={3} />
-        <div className="cover-sheet">
-          <div className="cover-meta">
-            <div className="cover-dash">
-              <span>자세 붕괴 주기 분석</span>
-              <span>교정 보조 시스템</span>
-            </div>
-
-            <form
-              className="cover-form"
-              onSubmit={(e: FormEvent) => {
-                e.preventDefault()
-                onSubmit()
-              }}
-            >
-              <div>
-                <h2>{title}</h2>
-                <p className="lead">{lead}</p>
-              </div>
-
-              {children}
-
-              <button type="submit" className="btn btn-lg" style={{ width: '100%' }}>
-                {submitLabel}
-                <ArrowRight size={18} weight="bold" className="icon" />
-              </button>
-
-              {fine && <p className="fine">{fine}</p>}
-              {footer}
-            </form>
+      <section className="cover-hero" aria-label="PoseGood 소개">
+        <div className="cover-brand">
+          <BrandMark />
+          <div>
+            <div className="brand-name">PoseGood</div>
+            <div className="brand-sub">바른자세 도우미</div>
           </div>
-
-          <h1 className="cover-title">
-            POSE
-            <br />
-            GOOD
-          </h1>
         </div>
+        <div>
+          <h1>내 자세를 기억하고,<br />일상에 편안함을.</h1>
+          <p>흐트러질 때만 가볍게 알려드려요.</p>
+        </div>
+        <SittingArt />
+      </section>
+
+      <div className="cover-panel">
+        <InlineForm key={title}
+          className="cover-form"
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault()
+            onSubmit()
+          }}
+        >
+          <div>
+            <h2>{title}</h2>
+            <p className="lead">{lead}</p>
+          </div>
+          {children}
+          <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={submitDisabled}>
+            {submitLabel}
+            <ArrowRight size={18} weight="bold" className="icon" />
+          </button>
+          {fine && <p className="fine">{fine}</p>}
+          {footer}
+        </InlineForm>
       </div>
     </div>
+  )
+}
+
+/** Three-quarter rear view of a relaxed seated person: decorative only. */
+function SittingArt() {
+  return (
+    <ThemeIllustration kind="login" className="cover-art" width={360} height={240} />
   )
 }

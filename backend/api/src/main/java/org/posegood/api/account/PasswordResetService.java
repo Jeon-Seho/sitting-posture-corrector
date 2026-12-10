@@ -1,0 +1,289 @@
+package org.posegood.api.account;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+
+import org.posegood.api.common.ApiError;
+import org.posegood.api.common.Json;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import jakarta.annotation.PreDestroy;
+
+/**
+ * 비밀번호 재설정(이메일 + 손으로 입력하는 6자리 코드). 비밀번호를 메일로 보내거나 임시 비밀번호를 만들지 않는다.
+ * 메일 링크는 2026-11-30에 없앴다(계획 0101) — 웹·데스크톱 앱이 같은 입력 하나만 쓴다.
+ *
+ * <ul>
+ * <li>요청: 가입 여부와 관계없이 같은 응답(202)을 바로 준다. 계정 확인·발급·메일 발송은 응답 뒤 별도 스레드에서 해
+ * 응답 시간으로도 가입 여부가 드러나지 않게 한다. 출처별 제한({@link RequestLimiter}, 넘으면 429 + {@code Retry-After})과
+ * 계정별 재발송 간격(조용히 202)을 둔다.</li>
+ * <li>코드: 대문자+숫자 6자({@link MailCode} — 가입 인증과 같은 규칙). DB에는 {@code SHA-256(token_hash + ":" + 코드)}만 둔다.
+ * {@code token_hash}는 행마다 다른 무작위 값의 SHA-256으로, 코드 해시를 행마다 다르게 하는 키다(원문은 어디에도 보내지 않는다).
+ * 새로 발급하면 이전 코드는 무효다. 수명 5분(설정값).</li>
+ * <li>코드 확인: 이메일로 계정을 좁힌 뒤 그 계정의 살아 있는 최신 행 하나와 비교한다. <b>틀린 코드만</b> 원자적으로 세어
+ * 행마다 {@link MailCode#MAX_MISSES}번째로 틀리면 같은 문장에서 그 행을 소비한다. 맞은 확인(validate·confirm)은 세지 않는다.
+ * 틀린 횟수는 완료 트랜잭션 밖에서 커밋된다.</li>
+ * <li>완료: 그 행을 원자적으로 한 번만 소비하고 새 비밀번호(BCrypt)를 저장한 뒤 그 사용자의 모든 로그인을 끊는다
+ * (refresh 토큰 철회 + 실시간 연결 닫기). 자동으로 로그인시키지 않는다.</li>
+ * <li>비밀번호 변경·탈퇴·재설정으로 로그인이 끊기면({@link AccountService.LoginsRemoved}) 남은 재설정 코드도 무효다.</li>
+ * <li>비밀번호 없는 계정(소셜 전용)은 재설정 대상이 아니다. 요청은 같은 202지만 행·메일이 없고, 확인·완료는 410이다.
+ * 소셜 전용 계정에 비밀번호를 붙이는 길은 이메일 가입(계획 0096 BE 2단계)뿐이다.</li>
+ * </ul>
+ * {@code posegood.auth.password-reset.enabled=false}(기본)이면 경로는 404이고 표({@code password_reset_token})를 읽지 않는다.
+ */
+@Service
+public class PasswordResetService {
+	private static final Logger log = LoggerFactory.getLogger(PasswordResetService.class);
+
+	private final boolean enabled;
+	private final PasswordResetRepository resets;
+	private final AccountRepository accounts;
+	private final AccountService accountService;
+	private final RequestLimiter limiter;
+	private final PasswordResetMailer mailer;
+	private final UserLocks locks;
+	private final TransactionTemplate tx;
+	private final ApplicationEventPublisher events;
+	private final Duration lifetime;
+	private final Duration resendInterval;
+	private final Clock clock;
+	private final ExecutorService worker;
+
+	@Autowired
+	public PasswordResetService(
+		@Value("${posegood.auth.password-reset.enabled:false}")
+		boolean enabled,
+		PasswordResetRepository resets,
+		AccountRepository accounts,
+		AccountService accountService,
+		RequestLimiter limiter,
+		PasswordResetMailer mailer,
+		UserLocks locks,
+		TransactionTemplate tx,
+		ApplicationEventPublisher events,
+		@Value("${posegood.auth.password-reset.lifetime:5m}")
+		Duration lifetime,
+		@Value("${posegood.auth.password-reset.resend-interval:60s}")
+		Duration resendInterval) {
+		this(new Settings(enabled, lifetime, resendInterval), resets, accounts, accountService, limiter,
+			mailer, locks, tx, events, Clock.systemUTC(),
+			new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(200)));
+	}
+
+	/** 설정값 묶음(시험에서 직접 만든다). */
+	record Settings(boolean enabled, Duration lifetime, Duration resendInterval) {
+	}
+
+	PasswordResetService(
+		Settings settings, PasswordResetRepository resets, AccountRepository accounts, AccountService accountService,
+		RequestLimiter limiter, PasswordResetMailer mailer, UserLocks locks, TransactionTemplate tx,
+		ApplicationEventPublisher events, Clock clock, ExecutorService worker) {
+		this.enabled = settings.enabled();
+		this.resets = resets;
+		this.accounts = accounts;
+		this.accountService = accountService;
+		this.limiter = limiter;
+		this.mailer = mailer;
+		this.locks = locks;
+		this.tx = tx;
+		this.events = events;
+		this.lifetime = settings.lifetime();
+		this.resendInterval = settings.resendInterval();
+		this.clock = clock;
+		this.worker = worker;
+		if (enabled) {
+			mailer.requireReady();
+		}
+	}
+
+	@PreDestroy
+	void stop() {
+		worker.shutdown();
+	}
+
+	/**
+	 * 재설정 메일 요청. 형식이 맞으면 결과와 관계없이 바로 돌아간다(202). 출처 한도를 넘으면 429와 남은 초({@code Retry-After}).
+	 *
+	 * @param client 요청 출처(IP). 제한에만 쓰고 저장하지 않는다.
+	 */
+	public void request(String email, String client) {
+		requireEnabled();
+		String normalized = AccountService.normalize(email);
+		if (normalized.length() > 254 || !normalized.matches("[^@\\s]+@[^@\\s]+")) {
+			throw ApiError.badRequest("email is invalid");
+		}
+		var wait = limiter.admit(client);
+		if (!wait.isZero()) {
+			throw ApiError.rateLimited("too many requests; retry later", wait);
+		}
+		try {
+			worker.execute(() -> issue(normalized));
+		} catch (RejectedExecutionException busy) {
+			// 대기열이 가득 참: 응답은 같게 두고 이번 요청은 버린다(사용자는 다시 요청할 수 있다).
+			log.warn("password reset queue is full; one request dropped");
+		}
+	}
+
+	/**
+	 * 응답 뒤에 실행: 계정 확인 → 재발송 간격 → 코드 발급 → 메일. 실패는 기록만 한다(주소·코드는 남기지 않는다).
+	 * 없는 계정·정상 상태가 아닌 계정·비밀번호 없는 계정(소셜 전용)에는 아무것도 보내지 않는다.
+	 * 재발송 간격 안이면 조용히 끝낸다(응답이 가입 여부를 드러내지 않게 429를 주지 않는다).
+	 */
+	void issue(String email) {
+		try {
+			var account = accounts.findEmail(email);
+			if (account == null || !account.active() || !account.hasPassword()) {
+				return;
+			}
+			Instant now = clock.instant();
+			Instant last = resets.lastIssued(account.id());
+			if (last != null && now.isBefore(last.plus(resendInterval))) {
+				return;
+			}
+			// token_hash는 칼럼이 NOT NULL·UNIQUE이고 코드 해시의 행별 키라 계속 만든다. 원문은 어디에도 보내지 않는다.
+			String tokenHash = hash(SocialPending.random());
+			String code = MailCode.newCode();
+			tx.executeWithoutResult(status -> {
+				resets.consumeAll(account.id(), now);
+				resets.insert(account.id(), tokenHash, MailCode.hash(tokenHash, code), now, now.plus(lifetime));
+			});
+			mailer.sendReset(account.email(), code, lifetime.toMinutes());
+		} catch (RuntimeException failed) {
+			log.warn("password reset mail was not sent ({})", failed.getClass().getSimpleName());
+		}
+	}
+
+	/** 확인(계획 0101): 이메일+코드가 맞으면 끝(소비하지 않고 세지도 않음), 아니면 410. 둘 중 하나라도 없으면 400. */
+	public void validate(AccountContracts.PasswordResetProof proof) {
+		requireEnabled();
+		requireCode(proof.email(), proof.code());
+		checkCode(proof.email(), proof.code());
+	}
+
+	/**
+	 * 완료(계획 0101): 이메일+코드+새 비밀번호. 비밀번호 규칙을 먼저 봐서(400) 형식이 틀린 비밀번호로는 코드를 확인하지 않는다.
+	 * 코드가 맞으면 그 행을 한 번만 소비하고 비밀번호를 바꾼다.
+	 */
+	public void confirm(AccountContracts.PasswordResetConfirm body) {
+		requireEnabled();
+		requireCode(body.email(), body.code());
+		AccountService.requireNewPassword(body.newPassword());
+		var live = checkCode(body.email(), body.code());
+		complete(live.id(), live.owner(), body.newPassword());
+	}
+
+	/** 본문에 {@code email}과 {@code code}가 모두 있어야 한다(공백만 있으면 없는 것). 없으면 400 {@code INVALID_CONTRACT}. */
+	static void requireCode(String email, String code) {
+		if (email == null || email.isBlank() || code == null || code.isBlank()) {
+			throw ApiError.badRequest("send email and code");
+		}
+	}
+
+	/**
+	 * 코드 확인(계획 0101). 실패는 이유와 관계없이 410이다(없는 이메일·틀린 코드·만료·5번 틀림·이미 사용).
+	 * <ol>
+	 * <li>코드 정리 — 형식이 틀리면 410, 틀린 횟수로 세지 않는다.</li>
+	 * <li>이메일 → 계정. 없거나 정상 상태가 아니거나 비밀번호 없는 계정이면 410.</li>
+	 * <li>그 계정의 살아 있는 최신 행. 없거나 코드가 없는 행(V2.8 API가 만든 옛 링크 행)이면 410.</li>
+	 * <li>바이트 비교. 맞으면 세지 않고 돌려준다.</li>
+	 * <li>틀리면 한 문장으로 하나 세고, {@link MailCode#MAX_MISSES}번째면 같은 문장에서 행을 소비한 뒤 410. 0행이어도(이미 5번·방금
+	 * 소비·만료) 결과는 같은 410이다. 이 메서드는 트랜잭션 밖이라 센 값은 바로 커밋된다.</li>
+	 * </ol>
+	 */
+	private PasswordResetRepository.Live checkCode(String email, String code) {
+		String normalized = MailCode.normalize(code);
+		if (normalized == null) {
+			throw invalid();
+		}
+		var account = accounts.findEmail(AccountService.normalize(email));
+		if (account == null || !account.active() || !account.hasPassword()) {
+			throw invalid();
+		}
+		Instant now = clock.instant();
+		var live = resets.findLive(account.id(), now);
+		if (live == null || live.codeHash() == null) {
+			throw invalid();
+		}
+		boolean matches = MessageDigest.isEqual(
+			MailCode.hash(live.tokenHash(), normalized).getBytes(StandardCharsets.US_ASCII),
+			live.codeHash().getBytes(StandardCharsets.US_ASCII));
+		if (!matches) {
+			resets.miss(live.id(), now, MailCode.MAX_MISSES);
+			throw invalid();
+		}
+		return live;
+	}
+
+	/**
+	 * 완료: 사용자 잠금 안에서 계정을 다시 확인하고, 한 트랜잭션에서 그 행을 한 번만 소비 → 새 비밀번호 저장
+	 * → 남은 행 모두 무효. 비밀번호 재사용(400) 등으로 실패하면 소비도 롤백되어 다시 시도할 수 있다. 끝나면 모든 로그인을 끊는다.
+	 */
+	private void complete(long id, long owner, String newPassword) {
+		locks.run(owner, () -> {
+			var account = accounts.find(owner);
+			if (account == null || !account.active() || !account.hasPassword()) {
+				throw invalid();
+			}
+			tx.executeWithoutResult(status -> {
+				Instant now = clock.instant();
+				if (resets.consume(id, now) != 1) {
+					throw invalid();
+				}
+				accountService.applyResetPassword(owner, newPassword);
+				resets.consumeAll(owner, now);
+			});
+		});
+		events.publishEvent(new AccountService.LoginsRemoved(owner));
+	}
+
+	/** 비밀번호 변경·탈퇴·재설정으로 로그인이 끊기면 남은 재설정 코드도 무효로 만든다. */
+	@EventListener
+	public void loginsRemoved(AccountService.LoginsRemoved removed) {
+		if (enabled) {
+			resets.consumeAll(removed.userId(), clock.instant());
+		}
+	}
+
+	/** 매일 04:40(KST) 만료된 지 하루가 지난 행을 지운다. */
+	@Scheduled(cron = "0 40 4 * * *", zone = "Asia/Seoul")
+	public void purgeExpired() {
+		if (enabled) {
+			resets.purgeExpired(clock.instant().minus(Duration.ofDays(1)));
+		}
+	}
+
+	public boolean enabled() {
+		return enabled;
+	}
+
+	private void requireEnabled() {
+		if (!enabled) {
+			throw new ApiError(404, "PASSWORD_RESET_DISABLED", "password reset is not configured");
+		}
+	}
+
+	static String hash(String token) {
+		return Json.sha256(token.getBytes(StandardCharsets.UTF_8));
+	}
+
+	/** 오류 코드 {@code RESET_TOKEN_INVALID}는 FE·계약이 쓰는 이름이라 그대로 둔다. */
+	private static ApiError invalid() {
+		return new ApiError(410, "RESET_TOKEN_INVALID", "reset code is invalid, expired or already used");
+	}
+}

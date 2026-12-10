@@ -1,0 +1,120 @@
+package com.posture.api.report;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+import com.posture.api.posture.store.DefaultPolicy;
+
+/**
+ * (D-30, D-51, D-65) 시험용 계정·세션 행(DB V3.0) — 입출구 서버를 거치지 않고 저장 경로를 서버에서 시험하려고 둔다.
+ *
+ * <p>DB 회신 DB-6: 시험 계정 {@code test-*@example.invalid}, 합성 데이터만.
+ * V3.0부터 세션은 기준 자세를 가리키지 않아(FK-27 삭제, 기준 좌표는 입출구 서버 메모리에만 — 계획 0107) 기준 자세 행을
+ * 만들지 않고 세션의 기준 칸은 비워 둔다(NULL). 이 칸이 NOT NULL인 V2.9 이하 DB에서는 세션 행을 넣지 못한다.
+ * 기본 정책 행은 값 4개로 찾고, 없으면 입출구 서버와 같은 방식으로 같은 값의 행을 넣는다(정책 행은 지우지 않음).
+ * 지울 때는 세션(하위 이벤트·알림·제외 구간은 FK CASCADE) → 계정(기준 자세·동의는 CASCADE) 순.
+ * {@code report.test-fixtures.enabled=false}(기본)면 컨트롤러가 막는다.
+ */
+@Component
+public class JdbcReportTestFixtures {
+
+	static final String EMAIL_SUFFIX = "@example.invalid";
+	private static final Pattern SCHEMA_NAME = Pattern.compile("[A-Za-z0-9_]{1,64}");
+
+	private final JdbcTemplate jdbc;
+	private final String schema;
+	private final DefaultPolicy policy;
+
+	public JdbcReportTestFixtures(JdbcTemplate jdbc,
+		@Value("${service-db.schema:posture_service}")
+		String schema,
+		DefaultPolicy policy) {
+		if (schema == null || !SCHEMA_NAME.matcher(schema).matches()) {
+			throw new IllegalArgumentException("service-db.schema가 올바르지 않음: " + schema);
+		}
+		this.jdbc = jdbc;
+		this.schema = schema;
+		this.policy = policy;
+	}
+
+	private String qualifiedTableName(String table) {
+		return "`" + schema + "`." + table;
+	}
+
+	private long policyId() {
+		String find = "SELECT threshold_policy_id FROM " + qualifiedTableName("threshold_policy")
+			+ " WHERE threshold = ? AND hold_seconds = ? AND recover_seconds = ? AND realert_seconds = ?";
+		Object[] values = {policy.threshold(), policy.holdSeconds(), policy.recoverSeconds(), policy.realertSeconds()};
+		List<Long> ids = jdbc.queryForList(find, Long.class, values);
+		if (ids.isEmpty()) {
+			// UK-03 — 동시에 다른 쪽이 넣었으면 INSERT IGNORE가 건너뛰고 다시 찾는다
+			jdbc.update("INSERT IGNORE INTO " + qualifiedTableName("threshold_policy")
+				+ " (threshold, hold_seconds, recover_seconds, realert_seconds, created_at) VALUES (?, ?, ?, ?, ?)",
+				policy.threshold(), policy.holdSeconds(), policy.recoverSeconds(), policy.realertSeconds(),
+				Timestamp.from(Instant.now().truncatedTo(ChronoUnit.MILLIS)));
+			ids = jdbc.queryForList(find, Long.class, values);
+		}
+		return ids.get(0);
+	}
+
+	/** 시험 계정 1개 + 그 계정의 세션 행 1개(측정 중, 기준 칸 NULL). */
+	public Map<String, Object> createSession(String clientSessionUuid, boolean alertEnabled, Instant startedAt) {
+		long policyId = policyId();
+		String email = "test-" + UUID.randomUUID() + EMAIL_SUFFIX;
+		Timestamp now = Timestamp.from(Instant.now().truncatedTo(ChronoUnit.MILLIS));
+		// V2.8부터 비밀번호는 local_credential에 있다. 시험 계정은 로그인하지 않으므로 그 행을 만들지 않는다(계획 0096)
+		jdbc.update("INSERT INTO " + qualifiedTableName("user_account")
+			+ " (login_email, display_name, joined_at, threshold_policy_id, sound_alert_enabled)"
+			+ " VALUES (?, ?, ?, ?, ?)",
+			email, "시험 계정", now, policyId, alertEnabled);
+		long accountId = jdbc
+			.queryForList("SELECT user_account_id FROM " + qualifiedTableName("user_account")
+				+ " WHERE login_email = ?",
+				Long.class, email)
+			.get(0);
+
+		jdbc.update("INSERT INTO " + qualifiedTableName("monitor_session")
+			+ " (client_session_uuid, user_account_id, threshold_policy_id, alert_enabled, started_at)"
+			+ " VALUES (?, ?, ?, ?, ?)",
+			clientSessionUuid, accountId, policyId, alertEnabled,
+			Timestamp.from(startedAt.truncatedTo(ChronoUnit.MILLIS)));
+		Map<String, Object> result = new LinkedHashMap<>();
+		result.put("client_session_uuid", clientSessionUuid);
+		result.put("user_account_id", accountId);
+		result.put("login_email", email);
+		result.put("threshold_policy_id", policyId);
+		result.put("alert_enabled", alertEnabled);
+		return result;
+	}
+
+	/** 시험 계정의 세션만 지운다(하위 행은 CASCADE). 세션이 남지 않으면 계정도(기준 자세·동의는 CASCADE). @return 지운 세션 수 */
+	public int deleteSession(String clientSessionUuid) {
+		List<Long> account = jdbc.queryForList(
+			"SELECT s.user_account_id FROM " + qualifiedTableName("monitor_session") + " s JOIN "
+				+ qualifiedTableName("user_account") + " u"
+				+ " ON u.user_account_id = s.user_account_id"
+				+ " WHERE s.client_session_uuid = ? AND u.login_email LIKE 'test-%' AND u.login_email LIKE ?",
+			Long.class, clientSessionUuid, "%" + EMAIL_SUFFIX);
+		if (account.isEmpty()) {
+			return 0;
+		}
+		int deletedRows = jdbc.update("DELETE FROM " + qualifiedTableName("monitor_session")
+			+ " WHERE client_session_uuid = ?",
+			clientSessionUuid);
+		jdbc.update("DELETE FROM " + qualifiedTableName("user_account") + " WHERE user_account_id = ? AND NOT EXISTS"
+			+ " (SELECT 1 FROM " + qualifiedTableName("monitor_session") + " WHERE user_account_id = ?) AND NOT EXISTS"
+			+ " (SELECT 1 FROM " + qualifiedTableName("deletion_request") + " WHERE user_account_id = ?)",
+			account.get(0), account.get(0), account.get(0));
+		return deletedRows;
+	}
+}

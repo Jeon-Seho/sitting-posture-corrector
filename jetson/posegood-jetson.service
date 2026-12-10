@@ -1,0 +1,18 @@
+[Unit]
+Description=PoseGood Jetson measurement terminal
+Wants=nvargus-daemon.service
+After=nvargus-daemon.service
+
+[Service]
+Type=simple
+User=ubuntu
+Environment=HOME=/home/ubuntu
+WorkingDirectory=/home/ubuntu/posegood-mp-check
+ExecStart=/home/ubuntu/posegood-mp-check/.venv/bin/python -u -m jetson --model pose_landmarker_lite.task --buzzer-hz 1000
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGINT
+SuccessExitStatus=130
+
+[Install]
+WantedBy=multi-user.target

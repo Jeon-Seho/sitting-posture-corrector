@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://posegood.local/contracts/inference-request.schema.json",
+  "title": "Single-frame coordinate inference request",
+  "description": "Shared by POST /infer and Kafka features. Receivers enforce a 1..1500 ms interval and t_ms in [start_ms, end_ms).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "baseline_id",
+    "sequence",
+    "start_ms",
+    "end_ms",
+    "phase",
+    "baseline"
+  ],
+  "properties": {
+    "baseline_id": {
+      "description": "Baseline UUID derived from the session UUID (nameUUIDFromBytes of \"posegood:baseline:\" + session UUID, plan 0107). Never a participant identifier and not used for scoring.",
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "start_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 86400000
+    },
+    "end_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 86400000
+    },
+    "phase": {
+      "enum": [
+        "running",
+        "unmeasurable",
+        "rest",
+        "away"
+      ]
+    },
+    "t_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "p": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "minItems": 9,
+          "maxItems": 9,
+          "items": {
+            "$ref": "#/$defs/joint"
+          }
+        }
+      ]
+    },
+    "baseline": {
+      "description": "Nine averaged baseline [x, y] points in the same joint order as the frames, without visibility.",
+      "type": "array",
+      "minItems": 9,
+      "maxItems": 9,
+      "items": {
+        "$ref": "#/$defs/baseline_point"
+      }
+    }
+  },
+  "$defs": {
+    "joint": {
+      "type": "array",
+      "minItems": 3,
+      "prefixItems": [
+        {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 2
+        },
+        {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 2
+        },
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      ],
+      "items": false
+    },
+    "baseline_point": {
+      "description": "[x, y]",
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "minItems": 2,
+      "maxItems": 2
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "phase": {
+            "const": "running"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "t_ms",
+          "p"
+        ],
+        "properties": {
+          "p": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "phase": {
+            "const": "unmeasurable"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "p"
+        ],
+        "properties": {
+          "p": {
+            "const": null
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "phase": {
+            "enum": [
+              "rest",
+              "away"
+            ]
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "t_ms"
+              ]
+            },
+            {
+              "required": [
+                "p"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

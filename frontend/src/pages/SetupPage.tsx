@@ -1,288 +1,274 @@
-import { VisualControls } from '../components/VisualControls'
-import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Check, Play, VideoCameraSlash, WarningCircle } from '@phosphor-icons/react'
-import { POSES } from '../data/posture'
-import { PoseStage } from '../components/PoseStage'
+import { ThemeIllustration } from '../features/appearance/ThemeIllustration'
+import { useEffect, useRef } from 'react'
+import { Square, VideoCamera } from '../components/icons'
 import { CameraStage } from '../components/CameraStage'
+import { PoseGuide } from '../components/PoseGuide'
+import { Ring } from '../components/Ring'
+import { PreparationSteps } from '../components/PreparationSteps'
 import type { CameraController } from '../hooks/useCamera'
-import { Card, DemoNote, Meter } from '../components/ui'
+import { usePostureRegistration } from '../features/camera/usePostureRegistration'
+import { CameraPicker } from '../features/camera/CameraPicker'
+import { CAPTURE_MS } from '../features/baseline/landmarkCapture'
 
-type Permission = 'granted' | 'denied' | 'nodevice'
+/** Seconds of steady upper-body input needed for the baseline (see calibration.ts). */
+const CALIBRATION_SECONDS = CAPTURE_MS / 1000
 
-const CAMERAS = [
-  { id: 'cam-builtin', name: '내장 웹캠 (720p)' },
-  { id: 'cam-usb', name: 'USB 웹캠 (1080p)' },
-]
+/**
+ * 「측정하기」 (2026-10-13: registration and measuring are one flow; ADR 0055, 12/01: every time).
+ * Once the face and both shoulders are visible it counts down 3·2·1, remembers the posture for
+ * 3 s and starts measuring by itself. The app forgets the posture when the measurement ends, so
+ * the next 「측정하기」 registers again. A start that stops before a session (the person left the
+ * view at that moment) drops the posture too and registers again; server failures (W1) show the
+ * error page instead of this screen. An account or tab that cannot measure never registers.
+ */
+export function SetupPage({
+  camera,
+  onStart,
+  measuring = false,
+  onOpenSession,
+  startWhenReady = false,
+  blocked = null,
+}: {
+  camera: CameraController
+  onStart: () => void
+  measuring?: boolean
+  onOpenSession?: () => void
+  /**
+   * Why this account or tab cannot start a measurement at all (developer account, read-only tab).
+   * It would fail the same way after every registration, so nothing is registered.
+   */
+  blocked?: string | null
+  /**
+   * Came from the result's 「다시 측정」: turn the camera on and start as soon as it is ready,
+   * without a second 「측정 시작」 (11/17 test).
+   */
+  startWhenReady?: boolean
+}) {
+  const on = camera.state === 'on'
+  const registered = !!camera.baseline
+  // A tab that cannot measure holds the flow like a running measurement does: nothing is captured.
+  const flow = usePostureRegistration(camera, measuring || !!blocked)
+  const calibrating = camera.progress !== null
+  const counting = flow.phase === 'countdown'
+  const capturing = flow.phase === 'capturing' && calibrating
+  const registering = flow.armed
+  const ready = registered && !registering && on && camera.quality && !calibrating
+  const left = Math.max(1, Math.ceil(CALIBRATION_SECONDS * (1 - (camera.progress ?? 0))))
 
-const CALIBRATE_SECONDS = 3
-
-function DemoSetupPage({ onStart, onCancel, startLabel }: { startLabel: string; onStart: () => void; onCancel: () => void }) {
-  const [permission, setPermission] = useState<Permission>('granted')
-  const [camera, setCamera] = useState(CAMERAS[0].id)
-  const [progress, setProgress] = useState(0)
-  const [calibrated, setCalibrated] = useState(false)
-  const [running, setRunning] = useState(false)
-  const raf = useRef(0)
-
-  // 기준 자세 보정. 실제 캡처 대신 3초 동안 진행률만 채운다.
+  // Every measurement registers its own posture first (ADR 0055): the app holds none until this
+  // screen registers one, and forgets it when the measurement ends.
+  const latest = useRef({ flow, onStart })
+  latest.current = { flow, onStart }
   useEffect(() => {
-    if (!running) return
-    let start = 0
-    const tick = (ts: number) => {
-      if (!start) start = ts
-      const p = Math.min((ts - start) / 1000 / CALIBRATE_SECONDS, 1)
-      setProgress(p)
-      if (p >= 1) {
-        setCalibrated(true)
-        setRunning(false)
-        return
-      }
-      raf.current = requestAnimationFrame(tick)
+    if (!registered && !measuring && !blocked && !latest.current.flow.armed) latest.current.flow.start()
+    // Only when the posture goes missing (a measurement ended, a start stopped before a session
+    // and dropped it, or the page opened) or measuring becomes possible.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [registered, blocked])
+  // A registration that finished here starts the measurement right away.
+  useEffect(() => {
+    if (flow.phase === 'done' && !measuring) latest.current.onStart()
+  }, [flow.phase, measuring])
+  // 「다시 측정」: the camera once, then the measurement once it is ready (a missing posture
+  // registers first and starts by itself above).
+  const again = useRef({ connected: false, started: false })
+  useEffect(() => {
+    if (!startWhenReady || measuring) return
+    if (camera.state === 'off' && !again.current.connected) {
+      again.current.connected = true
+      void camera.connect()
+      return
     }
-    raf.current = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf.current)
-  }, [running])
+    if (ready && !again.current.started) {
+      again.current.started = true
+      latest.current.onStart()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startWhenReady, measuring, camera.state, ready])
+  // Registered and not measuring yet: only while the start is reading the rules (W1). There is no
+  // auto start and no 「측정 시작」 button (ADR 0055).
+  const starting = ready && !measuring
+  // Leaving this screen cancels an unfinished registration.
+  const cameraRef = useRef(camera)
+  cameraRef.current = camera
+  useEffect(() => () => cameraRef.current.cancelCalibration(), [])
 
-  useEffect(() => {
-    // 권한이 바뀌면 보정 결과를 버린다
-    setCalibrated(false)
-    setProgress(0)
-    setRunning(false)
-  }, [permission, camera])
-
-  const ok = permission === 'granted'
-  const steps = [
-    {
-      title: '카메라 권한 확인',
-      desc:
-        permission === 'granted'
-          ? '브라우저에서 카메라 사용이 허용되었습니다.'
-          : permission === 'denied'
-            ? '카메라 권한이 거부되었습니다. 주소창 옆 자물쇠 아이콘에서 카메라 권한을 허용해 주세요.'
-            : '연결된 카메라를 찾지 못했습니다. 카메라를 연결한 뒤 다시 시도해 주세요.',
-      state: ok ? 'done' : 'fail',
-    },
-    {
-      title: '카메라 선택',
-      desc: ok
-        ? `${CAMERAS.find((c) => c.id === camera)?.name} 사용`
-        : '권한 확인 후 선택할 수 있습니다.',
-      state: ok ? 'done' : 'idle',
-    },
-    {
-      title: '촬영 안내',
-      desc: '상반신이 모두 보이도록 앉고, 얼굴에 역광이 생기지 않게 조명을 조정해 주세요.',
-      state: ok ? 'done' : 'idle',
-    },
-    {
-      title: '기준 자세 보정',
-      desc: calibrated
-        ? '기준 자세가 저장되었습니다. 이후 판정은 이 자세를 기준으로 계산됩니다.'
-        : '바르게 앉은 상태에서 3초간 유지하면 개인별 기준 자세를 저장합니다.',
-      state: calibrated ? 'done' : running ? 'active' : 'idle',
-    },
-  ] as const
+  const step = !on ? 0 : !camera.quality ? 1 : registering || !registered ? 2 : 3
+  const [title, desc] = headline({
+    on,
+    quality: camera.quality,
+    blocked,
+    starting,
+    failed: flow.phase === 'failed',
+    failure: flow.error,
+    capturing,
+    counting,
+    registering: registering || !registered,
+    registered,
+    framingLow: camera.framing === 'low',
+  })
+  const pill = !on
+    ? null
+    : !camera.quality
+      ? { tone: 'unknown', text: '얼굴과 양쪽 어깨를 찾고 있어요' }
+      : registering && camera.framing === 'low'
+        ? { tone: 'unknown', text: '어깨가 화면 아래 끝에 가까워요' }
+        : registered && !registering
+        ? { tone: 'good', text: '기준 자세와 비교할 준비가 됐어요' }
+        : { tone: 'good', text: '얼굴과 양쪽 어깨가 잘 보여요' }
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1 className="page-title">측정 준비</h1>
-          <p className="page-desc">
-            체격과 카메라 거리 차이를 보정하기 위해 측정 전에 기준 자세를 한 번 저장합니다.
-          </p>
+          <h1 className="page-title">{title}</h1>
+          <p className="page-desc">{desc}</p>
         </div>
-        <button className="btn" onClick={onCancel}>
-          <ArrowLeft size={17} weight="bold" className="icon" />
-          홈으로
-        </button>
+        <div className="page-actions">
+          {on && (
+            <button className="chip" onClick={camera.stop}>
+              <Square size={14} weight="bold" className="icon" />
+              카메라 끄기
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="grid split">
-        <Card title="미리보기" note="시연용 화면이라 실제 카메라를 켜지 않습니다.">
+      <div className="measure">
+        <div className="stage-col">
+          {/* Same choice as settings, right above the camera view so it never covers the video, and
+              shown even with the camera off (2026-10-16). Locked while registering or measuring,
+              since the posture belongs to one camera. */}
+          <div className="stage-bar">
+            <CameraPicker camera={camera} disabled={calibrating || counting || measuring} />
+          </div>
           <div className="stage">
-            <PoseStage
-              keypoints={POSES.upright.keypoints}
-              state="good"
-              confidence={ok ? 0.96 : 0}
-              showSkeleton={ok}
-            />
-            {!ok && (
-              <div
-                className="stage-overlay"
-                style={{ justifyContent: 'center', alignItems: 'center', textAlign: 'center' }}
-              >
-                <div className="preview-block">
-                  <VideoCameraSlash size={40} weight="bold" className="icon" />
-                  <div className="preview-title">
-                    {permission === 'denied' ? '카메라 권한 없음' : '카메라를 찾을 수 없음'}
-                  </div>
-                  <div style={{ fontSize: 14, color: 'var(--panel-muted)' }}>
-                    {permission === 'denied'
-                      ? '브라우저 설정에서 권한을 허용해 주세요.'
-                      : '카메라 연결 상태를 확인해 주세요.'}
-                  </div>
-                </div>
+            <CameraStage camera={camera} />
+            {on && !ready && !capturing && <PoseGuide camera={camera} />}
+            <div className="stage-overlay">
+              <div className="stage-top">
+                {pill ? (
+                  <span className={`pill ${pill.tone}`} role="status">
+                    <span className="dot" />
+                    {pill.text}
+                  </span>
+                ) : (
+                  <span />
+                )}
+
               </div>
-            )}
-          </div>
-
-          <div className="divider" />
-          <div className="stat-label" style={{ marginBottom: 10 }}>
-            권한 상태 전환 (시연용)
-          </div>
-          <div className="segmented" role="group" aria-label="권한 상태 전환">
-            {(
-              [
-                ['granted', '권한 허용'],
-                ['denied', '권한 거부'],
-                ['nodevice', '장치 없음'],
-              ] as const
-            ).map(([v, label]) => (
-              <button
-                key={v}
-                className="chip"
-                aria-pressed={permission === v}
-                onClick={() => setPermission(v)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </Card>
-
-        <div className="stack">
-          <Card title="준비 단계">
-            {steps.map((s, i) => (
-              <div className="step" key={s.title}>
-                <span
-                  className={`step-mark ${s.state === 'idle' ? '' : s.state}`}
-                >
-                  {s.state === 'done' ? (
-                    <Check size={26} weight="bold" aria-label="완료" />
-                  ) : s.state === 'fail' ? (
-                    <WarningCircle size={28} weight="bold" aria-label="실패" />
-                  ) : (
-                    i + 1
-                  )}
-                </span>
-                <div>
-                  <div className="step-title">{s.title}</div>
-                  <div className="step-desc">{s.desc}</div>
-                </div>
+              <div className="stage-bottom">
+                {camera.state === 'off' || camera.state === 'error' ? (
+                  <button className="btn btn-primary btn-lg" onClick={() => void camera.connect()}>
+                    <VideoCamera size={20} weight="fill" className="icon" />
+                    {camera.state === 'error' ? '다시 연결' : '카메라 켜기'}
+                  </button>
+                ) : camera.state === 'loading' ? (
+                  <button className="btn btn-lg" onClick={camera.stop}>
+                    카메라 준비 취소
+                  </button>
+                ) : counting ? (
+                  <div className="calibrate-card" role="status">
+                    <span className="ring-value" style={{ fontSize: 40, minWidth: 64, textAlign: 'center' }}>
+                      {flow.countdownLeft}
+                    </span>
+                    <div>
+                      <div className="nudge-title">3초 뒤 기준 자세를 등록해요</div>
+                      <div className="nudge-desc">편하게 바로 앉아 화면을 봐 주세요</div>
+                    </div>
+                    <button className="btn" onClick={flow.stop}>
+                      등록 취소
+                    </button>
+                  </div>
+                ) : capturing ? (
+                  <div className="calibrate-card" role="status">
+                    <Ring value={camera.progress} size={64} stroke={7}>
+                      <span className="ring-value" style={{ fontSize: 22 }}>
+                        {left}
+                      </span>
+                    </Ring>
+                    <div>
+                      <div className="nudge-title">기준 자세를 기억하는 중</div>
+                      <div className="nudge-desc">
+                        {camera.quality
+                          ? `${left}초 남았어요 · 끝나면 바로 측정을 시작해요`
+                          : '어깨가 다시 보이면 처음부터 시작해요'}
+                      </div>
+                    </div>
+                    <button className="btn" onClick={flow.stop}>
+                      등록 취소
+                    </button>
+                  </div>
+                ) : measuring ? (
+                  // A measurement is still open (also after 「카메라 준비 다시 확인」): go back to it.
+                  onOpenSession && (
+                    <button className="btn btn-primary btn-lg" onClick={onOpenSession}>
+                      측정 화면으로
+                    </button>
+                  )
+                ) : starting ? (
+                  <div className="calibrate-card" role="status">
+                    <div className="nudge-title">측정을 시작하고 있어요</div>
+                  </div>
+                ) : !registering && !registered && on && !measuring && !blocked ? (
+                  <button className="btn btn-primary btn-lg" onClick={flow.start}>
+                    기준 자세 등록 다시 시작
+                  </button>
+                ) : null}
               </div>
-            ))}
-          </Card>
-
-          <Card title="카메라">
-            <select
-              className="input"
-              value={camera}
-              disabled={!ok}
-              onChange={(e) => setCamera(e.target.value)}
-            >
-              {CAMERAS.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </Card>
-
-          <Card title="기준 자세 보정">
-            <div className="row spread" style={{ marginBottom: 8 }}>
-              <span style={{ fontSize: 14, color: 'var(--ink-2)' }}>
-                {calibrated
-                  ? '보정 완료'
-                  : running
-                    ? '자세를 유지해 주세요...'
-                    : `바르게 앉은 뒤 ${CALIBRATE_SECONDS}초간 유지`}
-              </span>
-              <span className="figure" style={{ fontSize: 26 }}>
-                {Math.round(progress * 100)}%
-              </span>
             </div>
-            <Meter
-              value={progress}
-              color={calibrated ? 'var(--good-fill)' : 'var(--accent)'}
-            />
-            <button
-              className="btn"
-              style={{ width: '100%', marginTop: 12 }}
-              disabled={!ok || running}
-              onClick={() => {
-                setProgress(0)
-                setCalibrated(false)
-                setRunning(true)
-              }}
-            >
-              {calibrated ? '다시 보정' : '보정 시작'}
-            </button>
-          </Card>
+          </div>
+        </div>
 
-          <button
-            className="btn btn-primary btn-lg"
-            disabled={!ok || !calibrated}
-            onClick={onStart}
-          >
-            <Play size={18} weight="fill" className="icon" />
-            {startLabel}
-          </button>
+        <div className="measure-panel">
+          <section className="card">
+            <h3 className="card-title" style={{ marginBottom: 16 }}>
+              준비 단계
+            </h3>
+            <PreparationSteps step={step} labels={['카메라 연결', '얼굴·어깨 확인', registered && !registering ? '기준 자세 등록됨' : '기준 자세 등록']} />
+          </section>
 
-          <DemoNote>
-            발표용 UI 데모입니다. 카메라를 실제로 켜지 않고 미리 정해둔 시나리오를 재생합니다.
-          </DemoNote>
+          <div className="posture-note">
+            <ThemeIllustration kind="baseline" />
+            <span>편하게 앉은 자세를 기억해요.</span>
+          </div>
+
         </div>
       </div>
     </>
   )
 }
 
-
-export function SetupPage({ camera, mode, onMode, onStart, onCollect, onCancel, startLabel = '측정 시작' }: {
-  startLabel?: string
-  camera: CameraController; mode: 'camera' | 'demo'; onMode: (mode: 'camera' | 'demo') => void;
-  onStart: () => void; onCollect: () => void; onCancel: () => void;
-}) {
-  return <>
-    <div className="controls" style={{ marginBottom: 24 }}>
-      <div className="segmented" role="group" aria-label="측정 입력 선택">
-        <button className="chip" aria-pressed={mode === 'camera'} onClick={() => onMode('camera')}>실제 웹캠</button>
-        <button className="chip" aria-pressed={mode === 'demo'} onClick={() => onMode('demo')}>발표용 시연</button>
-      </div>
-      <span className="stat-label">{mode === 'camera' ? 'MediaPipe + 개인 기준 비교 · LSTM 미연결' : '합성 시나리오 · 실제 카메라 미사용'}</span>
-    </div>
-    {mode === 'demo' ? <DemoSetupPage startLabel={startLabel} onStart={onStart} onCancel={onCancel} /> : <>
-      <div className="page-head"><div><h1 className="page-title">측정 준비</h1><p className="page-desc">얼굴과 양쪽 어깨가 보이도록 앉고, 편안한 기준 자세를 등록하세요.</p></div><button className="btn" onClick={onCancel}><ArrowLeft size={17} weight="bold" />홈으로</button></div>
-      <div className="grid split">
-        <Card title="실제 웹캠 미리보기" note="MediaPipe Lite · 준비 중에는 저장하지 않습니다. 자세 등록에서 촬영하면 관절 위치만 기기에 저장합니다.">
-          <div className="stage"><CameraStage camera={camera} /></div>
-          <VisualControls camera={camera} />
-          <p className="capture-note">{camera.state === 'on' ? `실제 추적 ${camera.metrics.fps.toFixed(0)} FPS · 추론 ${camera.metrics.inferenceMs.toFixed(0)}ms · ${camera.metrics.delegate}` : '연결 후 실제 추적 속도가 표시됩니다'}</p>
-          <div className="controls"><span className="badge unknown">{camera.state === 'on' ? camera.quality ? '상체 감지됨' : '얼굴·양쪽 어깨 확인 필요' : '카메라 연결 필요'}</span>
-            {camera.state === 'on' ? <button className="btn" onClick={camera.stop}>카메라 끄기</button> : <button className="btn btn-primary" disabled={camera.state === 'loading'} onClick={() => void camera.connect()}>{camera.state === 'loading' ? '준비 중…' : camera.state === 'error' ? '다시 연결' : '카메라 켜기'}</button>}
-          </div>
-          <p className="capture-note">정면 카메라용 체험 규칙입니다. 깊이 방향 자세나 거북목을 진단하지 않습니다. 카메라를 움직였다면 다시 보정하세요.</p>
-        </Card>
-        <div className="stack">
-          <Card title="준비 단계">
-            {[
-              ['카메라 연결', camera.state === 'on', '권한을 허용하면 영상은 브라우저 안에서만 처리됩니다.'],
-              ['얼굴과 양쪽 어깨 확인', camera.quality, '가림 없이 정면을 바라보고 편안하게 앉아주세요.'],
-              ['개인 기준 등록', !!camera.baseline, '연속 5초간 상체가 감지되어야 기준 등록이 완료됩니다.'],
-            ].map(([title, done, desc], i) => <div className="step" key={String(title)}><span className={`step-mark ${done ? 'done' : ''}`}>{done ? <Check size={26} weight="bold" /> : i + 1}</span><div><div className="step-title">{title}</div><div className="step-desc">{desc}</div></div></div>)}
-          </Card>
-          <Card title="카메라 선택"><select className="input" aria-label="실제 카메라 선택" disabled={camera.state !== 'on'} value={camera.deviceId} onChange={e => void camera.connect(e.target.value)}>{camera.devices.length ? camera.devices.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `카메라 ${i + 1}`}</option>) : <option value="">연결 후 장치를 확인할 수 있습니다</option>}</select></Card>
-          <Card title="5초 간편 기준 등록" note="체험용 등록입니다. 연구용 20~30초 등록은 후속 단계입니다.">
-            <div className="row spread"><span>{camera.baseline ? '기준 등록 완료' : camera.progress !== null ? camera.quality ? '편안한 자세를 유지해 주세요' : '상체가 보이면 처음부터 다시 등록합니다' : '등록 준비'}</span><strong className="figure">{camera.baseline ? 100 : Math.round((camera.progress ?? 0) * 100)}%</strong></div>
-            <Meter value={camera.baseline ? 1 : camera.progress ?? 0} />
-            <button className="btn" style={{ width: '100%', marginTop: 12 }} disabled={camera.state !== 'on' || !camera.quality || camera.progress !== null} onClick={camera.calibrate}>{camera.baseline ? '다시 보정' : '기준 등록 시작'}</button>
-          </Card>
-          <button className="btn btn-primary btn-lg" disabled={!camera.baseline || camera.state !== 'on'} onClick={onStart}><Play size={18} weight="fill" />{startLabel}</button>
-          <button className="btn btn-lg" disabled={!camera.baseline || camera.state !== 'on'} onClick={onCollect}>자세 등록으로 이동</button>
-          <DemoNote>실제 웹캠은 학습된 LSTM 대신 개인 기준과의 위치 차이를 비교합니다. 알림 기본값은 3초 지속·60초 재알림이며 설정에서 변경할 수 있습니다.</DemoNote>
-        </div>
-      </div>
-    </>}
-  </>
+/** Page title and description, in the order the user meets each state. */
+function headline(s: {
+  /** This account or tab cannot measure (developer account, read-only tab). */
+  blocked: string | null
+  /** Registered; the start is reading the rules (W1). */
+  starting: boolean
+  on: boolean
+  quality: boolean
+  failed: boolean
+  /** Why the server did not save it (out of frame, signed out, server error). */
+  failure: string | null
+  capturing: boolean
+  counting: boolean
+  registering: boolean
+  registered: boolean
+  framingLow: boolean
+}): [string, string] {
+  if (s.blocked) return ['지금은 측정할 수 없어요', s.blocked]
+  if (s.starting) return ['측정을 시작하고 있어요', '기준 자세를 등록했어요. 잠시만 기다려 주세요.']
+  if (!s.on) return ['카메라를 켜 주세요', '얼굴과 양쪽 어깨가 보이면 기준 자세를 등록하고 바로 측정을 시작해요.']
+  if (s.failed && s.failure) return ['기준 자세를 등록하지 못했어요', s.failure]
+  if (s.failed)
+    return ['자세를 알아보기 어려워요', '얼굴과 양쪽 어깨가 화면 안에 들어오게 앉고, 잠시 움직이지 말아 주세요.']
+  if (s.capturing) return ['그대로 편하게 있어 주세요', '기준 자세를 기억하고 있어요. 영상은 저장하지 않아요.']
+  if (s.counting) return ['편하게 바로 앉아 주세요', '곧 기준 자세 등록을 시작해요.']
+  if (!s.quality)
+    return ['얼굴과 양쪽 어깨가 보이게 앉아 주세요', '점선은 거리에 맞춰 따라오니 억지로 맞추지 않아도 돼요.']
+  if (s.registering && s.framingLow)
+    return ['조금 뒤로 앉아 주세요', '어깨가 화면 아래 끝에 걸려 있어요. 어깨가 화면 안쪽에 오면 등록을 시작해요.']
+  if (s.registering)
+    return ['기준 자세를 등록해요', `측정할 때마다 먼저 등록해요. 3초 뒤 자동으로 시작해 ${CALIBRATION_SECONDS}초 동안 기억하고, 끝나면 바로 측정을 시작해요.`]
+  return ['준비됐어요', '측정을 시작하면 기준 자세에서 멀어질 때 알려드려요.']
 }

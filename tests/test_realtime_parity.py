@@ -1,0 +1,30 @@
+"""Historical rule-score parity for the shared delta fixtures."""
+
+import json
+import math
+import unittest
+from pathlib import Path
+
+from model.inference.schemas import FeatureDeltaRequest
+from model.inference.service import predict_feature_observation
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CASES = ROOT / "contracts/realtime/parity/inference-cases.json"
+
+
+class InferenceParityTests(unittest.TestCase):
+    def test_team_inference_matches_the_shared_cases(self):
+        cases = json.loads(CASES.read_text(encoding="utf-8"))["cases"]
+        self.assertGreaterEqual(len(cases), 100)
+        for case in cases:
+            with self.subTest(sequence=case["request"]["sequence"]):
+                actual = dict(predict_feature_observation(FeatureDeltaRequest.model_validate(case["request"])))
+                expected = dict(case["expected"])
+                self.assertTrue(math.isclose(actual.pop("collapse_probability"),
+                                             expected.pop("collapse_probability"), rel_tol=0, abs_tol=1e-12))
+                self.assertEqual(expected, actual)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,13 @@
+{
+  "type": "observation",
+  "observation": {
+    "schema_version": "4.0",
+    "sequence": 43,
+    "valid": false,
+    "posture": null,
+    "collapse_probability": null,
+    "hold_ms": 0,
+    "recovery_ms": 0,
+    "invalid_reason": "unmeasurable"
+  }
+}

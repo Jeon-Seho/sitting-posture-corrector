@@ -1,29 +1,48 @@
+# Every target runs tools/dev.py so Windows, macOS and Linux share one implementation.
+# Without make: python tools/dev.py <target>
+ifeq ($(OS),Windows_NT)
+PYTHON ?= python
+else
 PYTHON ?= python3
-VENV_PYTHON := .venv/bin/python
+endif
 
-.PHONY: setup setup-python setup-frontend check check-repo test check-frontend dev
+.PHONY: setup setup-python setup-frontend check check-local init-compose test check-frontend check-backend dev dev-api dev-inference dev-server
 
-setup: setup-python setup-frontend
+setup:
+	$(PYTHON) tools/dev.py setup
 
 setup-python:
-	$(PYTHON) -m venv .venv
-	$(VENV_PYTHON) -m pip install -r requirements-dev.txt
+	$(PYTHON) tools/dev.py setup-python
 
 setup-frontend:
-	npm --prefix frontend ci
-	npm --prefix frontend run assets
+	$(PYTHON) tools/dev.py setup-frontend
 
-check: check-repo test check-frontend
+check:
+	$(PYTHON) tools/dev.py check
 
-check-frontend:
-	npm --prefix frontend run check
+check-local:
+	$(PYTHON) tools/dev.py check-local
 
-dev:
-	npm --prefix frontend run dev
-
-check-repo:
-	$(PYTHON) tools/check_repository.py
+init-compose:
+	$(PYTHON) tools/dev.py init-compose
 
 test:
-	@test -x $(VENV_PYTHON) || (echo "Run make setup first"; exit 1)
-	$(VENV_PYTHON) -m unittest discover -s tests -v
+	$(PYTHON) tools/dev.py test
+
+check-frontend:
+	$(PYTHON) tools/dev.py check-frontend
+
+dev:
+	$(PYTHON) tools/dev.py dev
+
+check-backend:
+	$(PYTHON) tools/dev.py check-backend
+
+dev-api:
+	$(PYTHON) tools/dev.py dev-api
+
+dev-inference:
+	$(PYTHON) tools/dev.py dev-inference
+
+dev-server:
+	$(PYTHON) tools/dev.py dev-server

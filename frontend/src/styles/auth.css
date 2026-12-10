@@ -1,0 +1,297 @@
+/* Sign-up consent step (docs/design/fe/fe-feature-spec.md 회원가입). */
+.consent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.consent-all[aria-pressed='true'] {
+  border-color: var(--primary);
+  color: var(--primary-ink);
+}
+
+.consent-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.consent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.consent-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.consent-tag {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.consent-tag.required {
+  color: var(--primary-ink);
+}
+
+.consent-choice {
+  flex: none;
+}
+
+.consent-choice button {
+  height: 30px;
+  padding: 0 12px;
+}
+
+.consent-more {
+  align-self: flex-start;
+}
+
+.consent-notice {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.consent-notice dt {
+  color: var(--muted);
+}
+
+.consent-notice dd {
+  margin: 0;
+}
+
+.consent-warning {
+  color: var(--alert-ink);
+}
+
+.signup-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Sign-up step 3 hosts the 「자세 등록」 page without the app sidebar. */
+.signup-posture {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--titlebar-h) + 16px) var(--main-pad-x) var(--main-pad-bottom);
+  gap: 12px;
+}
+
+.signup-posture-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.signup-posture-note {
+  margin: 0;
+}
+
+/*
+ * Narrower than the in-app 「자세 등록」 page: the width is set so the 4:3 camera ends level with
+ * the side panel (「이렇게 앉으면 좋아요」 card). Until the panel is measured, about 70%.
+ */
+.signup-posture-main {
+  width: min(100%, calc(var(--signup-panel-h, 0px) * 4 / 3 + var(--side-w) + var(--view-gap)));
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--view-gap);
+}
+
+/* 「이전」·「건너뛰기」 sit at the bottom right. */
+.signup-posture-foot {
+  margin-top: auto;
+  justify-content: flex-end;
+}
+
+.signup-posture-main:not([style]) {
+  width: 70%;
+}
+
+@media (max-width: 900px) {
+  .signup-posture-main,
+  .signup-posture-main:not([style]) {
+    width: 100%;
+  }
+}
+
+/* Developer options of the reused 측정하기 page (server mode, collection) do not belong in sign-up. */
+.signup-posture-main details.more {
+  display: none;
+}
+
+/* 「자세히」 popup: X at the top right, 동의|비동의 at the bottom. */
+.consent-dialog {
+  gap: 14px;
+}
+
+.consent-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.consent-dialog-head h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+.consent-dialog-close {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin: -6px -8px 0 0;
+}
+
+.consent-dialog-choice {
+  align-self: flex-end;
+  margin-top: 4px;
+}
+
+/* Discord sign-in (brand blurple with white text, 4.6:1). Same shape as .btn so it sits with the other actions. */
+:root {
+  --discord: #5865f2;
+  --discord-hover: #4752c4;
+}
+.btn-discord {
+  background: var(--discord);
+  border-color: var(--discord);
+  color: #fff;
+}
+.btn-discord:hover:not(:disabled) {
+  background: var(--discord-hover);
+  border-color: var(--discord-hover);
+}
+.btn-discord:focus-visible {
+  outline: 2px solid var(--discord);
+  outline-offset: 2px;
+}
+
+.password-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 6px;
+}
+.password-field > .input { grid-area: 1 / 1; padding-inline-end: 48px; }
+.password-field > .input::-ms-reveal { display: none; }
+.password-toggle {
+  grid-area: 1 / 1;
+  place-self: center end;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-inline-end: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.password-toggle:hover:not(:disabled) { background: var(--surface-2); }
+.password-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.password-toggle:disabled { cursor: default; opacity: .5; }
+.social-link-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+}
+.social-link-row p {
+  margin: 2px 0 0;
+}
+
+/* "또는 다른 계정으로 로그인" divider and a row of round provider icons under the main sign-in action. */
+.social-login {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+}
+.social-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 2px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.social-divider::before,
+.social-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line-strong);
+}
+.social-icons {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Brand colours: Discord blurple, Kakao yellow with dark mark, Google white with border, GitHub near-black. */
+.social-icon {
+  --brand-bg: var(--surface);
+  --brand-ink: var(--ink);
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--brand-bg);
+  color: var(--brand-ink);
+  cursor: pointer;
+  transition: transform .12s ease, filter .12s ease, opacity .12s ease;
+}
+.social-icon:hover:not(:disabled) { filter: brightness(.94); transform: translateY(-1px); }
+.social-icon:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.social-icon:disabled { cursor: default; }
+/* Not ready yet: still visible and clickable (it explains why), but faded. */
+.social-icon[data-ready='false'] { opacity: .45; }
+.social-icon[data-ready='false']:hover:not(:disabled) { opacity: .6; transform: none; }
+/* Official logo files (public/branding/social); only the container colour comes from CSS. */
+.social-icon img { display: block; pointer-events: none; }
+.social-discord { --brand-bg: #5865f2; }
+.social-discord img { width: 26px; }
+.social-kakao { --brand-bg: #fee500; }
+.social-kakao img { width: 24px; }
+/* Google ships the whole round button (white, #747775 ring), so the container stays clear. */
+.social-google { --brand-bg: transparent; padding: 0; }
+.social-google img { width: 48px; height: 48px; }
+.social-github { --brand-bg: #000; }
+.social-github img { width: 26px; }
+:root[data-theme='dark'] .social-github { border-color: #3d444d; }
+
+/* Verified account summary, sharing the input/card hierarchy. */
+.mail-account {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}

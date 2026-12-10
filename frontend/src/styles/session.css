@@ -1,0 +1,672 @@
+/* ---------- Measure screens: big camera + slim side panel ---------- */
+
+/*
+ * The camera keeps the webcam's 4:3 shape and never grows past the visible height (header + gaps
+ * + bottom padding are subtracted), so in a wide, short window it stops before its column ends.
+ * The camera column is capped at that same width and the camera + side panel pair is centred,
+ * so the spare width goes to both outer edges instead of opening a gap between them (2026-11-03).
+ * The page head above uses the pair's width too, so the title stays right above the camera.
+ */
+.measure,
+.page-head:has(+ .measure) {
+  --stage-offset: calc(
+    var(--titlebar-h) + var(--main-pad-top) + var(--head-h) + var(--view-gap) +
+      var(--main-pad-bottom)
+  );
+  --stage-w: calc((100dvh - var(--stage-offset)) * 4 / 3);
+}
+/* 「측정하기」 puts the camera choice in its own row above the view (2026-10-16), so the view's
+   height budget also subtracts that row. */
+.measure:has(> .stage-col),
+.page-head:has(+ .measure > .stage-col) {
+  --stage-bar-h: 44px;
+  --stage-offset: calc(
+    var(--titlebar-h) + var(--main-pad-top) + var(--head-h) + var(--view-gap) +
+      var(--main-pad-bottom) + var(--stage-bar-h)
+  );
+}
+
+.measure {
+  display: grid;
+  grid-template-columns: minmax(0, var(--stage-w)) var(--side-w);
+  justify-content: center;
+  gap: var(--view-gap);
+  align-items: start;
+}
+.page-head:has(+ .measure) {
+  width: min(100%, calc(var(--stage-w) + var(--view-gap) + var(--side-w)));
+  margin-inline: auto;
+}
+
+.measure-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.stage {
+  position: relative;
+  min-height: 360px;
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  background: var(--cam);
+  transition: box-shadow 0.25s ease;
+}
+
+/* Fills the capped column (see .measure), so it is neither stretched into a tall strip nor
+   pushed below the fold. */
+.measure .stage {
+  min-height: 0;
+  aspect-ratio: 4 / 3;
+  width: 100%;
+}
+
+/* The camera-choice row and the view share the column's width; the row never covers the video. */
+.measure .stage-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.stage-bar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  min-height: 36px;
+}
+/* Right-aligned trigger: open the list leftwards so it stays above the camera view. */
+.stage-bar .select-list {
+  left: auto;
+  right: 0;
+}
+
+.stage.is-alert {
+  box-shadow: inset 0 0 0 4px var(--alert-soft);
+}
+
+.stage > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Hidden capture element feeding the pose model. */
+.capture-source {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  left: -10000px;
+  top: 0;
+  pointer-events: none;
+}
+
+.webcam-preview,
+.webcam-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.webcam-overlay {
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.webcam-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 32px;
+  text-align: center;
+  color: var(--cam-text);
+}
+
+.webcam-message strong {
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.webcam-message span {
+  max-width: 40ch;
+  color: var(--panel-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.webcam-message .btn {
+  margin-top: 10px;
+}
+
+/* Head/shoulder guide drawn over the preview while preparing; mirrored like the video. */
+.stage-guide {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transform: scaleX(-1);
+}
+
+.stage-guide * {
+  fill: none;
+  stroke: #ffd08a;
+  stroke-width: 3;
+  stroke-dasharray: 10 10;
+  opacity: 0.85;
+  vector-effect: non-scaling-stroke;
+  transition: stroke 0.3s ease;
+}
+
+/* Following the detected person: a calmer color, no need to move into a fixed outline. */
+.stage-guide.fitted * {
+  stroke: #8fe3c8;
+  opacity: 0.7;
+}
+
+.stage-overlay {
+  position: absolute;
+  inset: 0;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.stage-overlay > * {
+  pointer-events: auto;
+}
+
+.stage-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.stage-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.pill {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: var(--pill);
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+  font-weight: 700;
+  background: var(--cam-glass);
+  color: var(--cam-text);
+  backdrop-filter: blur(8px);
+  animation: rise 220ms var(--ease-out);
+}
+
+.pill.good {
+  background: var(--good-tint);
+  color: var(--good-ink);
+}
+
+.pill.collapse {
+  background: var(--alert-tint);
+  color: var(--alert-ink);
+}
+
+.pill.caution {
+  background: var(--warn-tint);
+  color: var(--warn);
+}
+
+.pill.unknown {
+  background: var(--unknown-tint);
+  color: var(--ink-2);
+}
+
+.pill.small {
+  height: 34px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.rec-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff6b5b;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Floating control bar over the camera. */
+.dock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: var(--pill);
+  background: var(--cam-glass);
+  backdrop-filter: blur(10px);
+}
+
+.dock .btn {
+  height: 48px;
+  border-color: rgba(255, 250, 244, 0.22);
+  background: rgba(255, 250, 244, 0.14);
+  color: #fff8f0;
+}
+
+.dock .btn.dock-main {
+  background: #fff8f0;
+  border-color: #fff8f0;
+  color: var(--ink);
+}
+
+@media (hover: hover) {
+  .dock .btn:hover:not(:disabled) {
+    background: rgba(255, 250, 244, 0.24);
+  }
+  .dock .btn.dock-main:hover:not(:disabled) {
+    background: #ffffff;
+  }
+}
+
+.dock .btn[aria-pressed='false'] {
+  opacity: 0.75;
+}
+
+/* Gentle correction card that sits above the dock. */
+.nudge {
+  width: 100%;
+  max-width: 540px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: var(--radius-lg);
+  background: #fff8f0;
+  color: var(--ink);
+  box-shadow: 0 10px 30px rgba(20, 10, 5, 0.25);
+  animation: rise 240ms var(--ease-out);
+}
+
+.nudge-icon {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--alert-tint);
+  color: var(--alert);
+}
+
+.nudge.quiet .nudge-icon {
+  background: var(--unknown-tint);
+  color: var(--ink-2);
+}
+
+.nudge.wait .nudge-icon {
+  background: var(--warn-tint);
+  color: var(--warn);
+}
+
+.nudge-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.nudge-title {
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.nudge-desc {
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.nudge .meter {
+  margin-top: 10px;
+  height: 6px;
+  background: var(--surface-3);
+}
+
+.nudge .meter > span {
+  background: var(--good);
+}
+
+.nudge.wait .meter > span {
+  background: var(--warn-fill);
+}
+
+/* Status card at the top of the side panel. */
+.score-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.score-title {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.score-desc {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.panel-fill {
+  flex: 1;
+}
+
+.measure-status {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* Correction toast (shown when an alert fires). */
+.toast {
+  position: fixed;
+  right: 28px;
+  bottom: 28px;
+  z-index: 50;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  max-width: 360px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: var(--snack);
+  color: var(--snack-ink);
+  box-shadow: 0 12px 32px rgba(40, 20, 10, 0.28);
+  animation: toast-in 240ms var(--ease-out);
+}
+
+/* Snackbar like the top notice: warm icon, light title, softer description. */
+.toast .icon {
+  color: var(--snack-warn);
+  margin-top: 1px;
+}
+.toast .alert-desc {
+  color: var(--snack-muted);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+
+.alert-title {
+  font-weight: 800;
+  font-size: 15px;
+}
+
+.alert-desc {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+/* Calibration countdown card. */
+.calibrate-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 20px;
+  border-radius: var(--radius-xl);
+  background: #fff8f0;
+  color: var(--ink);
+  box-shadow: 0 10px 30px rgba(20, 10, 5, 0.25);
+  max-width: 580px;
+  animation: rise 240ms var(--ease-out);
+}
+
+.calibrate-card .ring-bar {
+  stroke: var(--primary);
+}
+
+/* Preparation steps. */
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.step {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.step-mark {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 800;
+  background: var(--surface-3);
+  color: var(--muted);
+}
+
+.step-mark.done {
+  background: var(--good);
+  color: #fff;
+}
+
+.step-mark.active {
+  background: var(--primary);
+  color: #fff;
+}
+
+.step-title {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.step-desc {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tips {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tip {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.tip-icon {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--primary-tint);
+  color: var(--primary-ink);
+}
+
+/* Result summary. */
+.result {
+  width: min(680px, 100%);
+  margin: 12px auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 32px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 20px 60px rgba(90, 55, 30, 0.1);
+}
+
+/* Same as the 기록 tab: the ring leads, centred, with the sentence under it. */
+.result-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+
+.result-eyebrow {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--good);
+}
+
+.result-title {
+  margin-top: 6px;
+  font-size: 26px;
+  line-height: 1.3;
+}
+
+.result-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.result-more {
+  width: min(680px, 100%);
+  margin: 0 auto;
+}
+
+/* Server verdict word (developer server mode). */
+.verdict {
+  display: grid;
+  gap: 6px;
+}
+
+.verdict-word {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.verdict-word.good {
+  color: var(--good);
+}
+
+.verdict-word.collapse {
+  color: var(--alert);
+}
+
+.verdict-word.unknown {
+  color: var(--unknown);
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.controls .row {
+  flex-wrap: wrap;
+}
+
+/* Short windows: the sitting tips give way so the start button stays in view. */
+@media (max-height: 799px) {
+  .tips-card {
+    display: none;
+  }
+}
+
+/* 「측정 종료」 → result: covers the app while the server saves (LiveSessionPage EndingDialog). */
+/* Over the camera area only: the stall notice and the saving spinner leave the layout as it is. */
+.stage-notice {
+  align-self: center;
+  margin: 12px 0 0;
+  padding: 10px 16px;
+  border-radius: var(--pill);
+  background: var(--cam-glass);
+  color: var(--cam-text);
+  backdrop-filter: blur(8px);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+.stage-saving {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  text-align: center;
+  font-size: 14px;
+}
+.stage-saving strong { font-size: 18px; }
+.saving-spinner {
+  width: 44px;
+  height: 44px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  border: 4px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #fff;
+  animation: saving-spin 0.9s linear infinite;
+}
+@keyframes saving-spin { to { transform: rotate(360deg); } }
+/* Connecting until the server's first judgement: the same overlay with the hourglass art. */
+.stage-connecting { background: rgba(0, 0, 0, 0.55); }
+.connecting-art { display: block; width: min(60%, 240px); height: auto; margin-bottom: 8px; object-fit: contain; }
+@media (prefers-reduced-motion: reduce) { .saving-spinner { animation-duration: 2.4s; } }
